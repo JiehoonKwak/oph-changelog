@@ -9,6 +9,7 @@ export const GET = () =>
         (t) => "- [" + t.title_ko + "](/topics/" + t.topic_id + "/)",
       ),
       "## 데이터",
+      "- [고임팩트 변경 피드 (Atom)](/feed.xml)",
       "- [공개 기록](/data/reference.json)",
       "- [포괄수가 비교](/data/fees.json)",
       "- [출처와 이용 조건](/sources/)",
