@@ -1,4 +1,19 @@
-# Search indexing. See /license.txt for the terms governing use.
+# Search indexing. See /license.txt (MIT-No-Claude-1.0) for terms governing use.
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
 User-agent: Googlebot
 User-agent: Bingbot
 User-agent: Yeti
@@ -8,6 +23,5 @@ User-agent: Applebot
 User-agent: Slurp
 Allow: /
 
-# The license defines excluded parties by conduct, independently of bot names.
 User-agent: *
 Disallow: /

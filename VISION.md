@@ -1,14 +1,13 @@
 ---
 status: confirmed
 confirmed: 2026-12-28
-source: "clarify interview 2026-12-28"
 ---
 
 # oph-changelog vision
 
 ## Purpose
 
-Provide Korean ophthalmologists—and the author returning to clinical practice in 2028—with a publication-ready, source-available (`MITNC-1.1`) Living Reference and changelog covering all ophthalmology subspecialties. It bridges the four-layer gap that causes real clinical and billing friction in Korea: **clinical evidence ↔ MFDS approval ↔ HIRA coverage, review precedents, and fees ↔ real-world practice**, served simultaneously as a readable, chart-led website, versioned SQLite/Parquet datasets, and a live public MCP interface.
+Provide Korean ophthalmologists—and the author returning to clinical practice in 2028—with a publication-ready, source-available (`MIT-No-Claude-1.0`) Living Reference and changelog covering all ophthalmology subspecialties. It bridges the four-layer gap that causes real clinical and billing friction in Korea: **clinical evidence ↔ MFDS approval ↔ HIRA coverage, review precedents, and fees ↔ real-world practice**, served simultaneously as a readable, chart-led website, versioned SQLite/Parquet datasets, and a live public MCP interface.
 
 ## Ideal state
 
@@ -18,9 +17,9 @@ Provide Korean ophthalmologists—and the author returning to clinical practice 
    - Check (delivery gate): Planted-fault tests injecting an unsourced fact, a missing locator, or an unlinked denial precedent fail CI deterministically.
 3. **High-recall automated daily curation with independent cross-model review.** M1 collects Korean-IP and global open sources, parses attachments (`rhwp`, `openpyxl`, `pypdf`), deduplicates follow-up artifacts into single `PolicyEvent`s, performs clause-level diffs separating `substantive_change` from `carry_forward`, and opens structured PRs reviewed by the official OpenAI Codex GitHub App.
    - Check (delivery gate): Golden Clinical Recall Harness passes all verified exemplars (`2026-222` CRVO vs carry-forward nAMD, `2024-235 수정2`, `2024-08-30` macular atrophy denial, `2026-261` + `12/28` DRG ZIP merge + exact `C05100` XLSX fees) and fails when any exemplar invariant is intentionally broken.
-4. **Strict public/private separation and `MITNC-1.1` rights hygiene.** Original work is licensed under `MITNC-1.1` (No Capture) with `TDM-Reservation: 1`; upstream rights (Korean Copyright Act Art. 7, KOGL Type 1 vs Type 4, publisher copyrights) are strictly enforced; personal/proprietary notes (EyeWiki, textbooks, Zotero, hospital IRB protocols) live exclusively in a separate private `oph-personal` repo merged only locally via SQLite `ATTACH`.
+4. **Strict public/private separation and `MIT-No-Claude-1.0` rights hygiene.** Original work is licensed under `MIT-No-Claude-1.0` (MIT + No-Claude) with `TDM-Reservation: 1` and explicit Anthropic/Claude exclusions; upstream rights (Korean Copyright Act Art. 7, KOGL Type 1 vs Type 4, publisher copyrights) are strictly enforced; personal/proprietary notes (EyeWiki, textbooks, Zotero, hospital IRB protocols) live exclusively in a separate private `oph-personal` repo merged only locally via SQLite `ATTACH`.
    - Check (delivery gate): CI leak/rights scanner blocks any private overlay path, EyeWiki body text, KOGL-4 full-text copy, raw upstream binary attachment in tracked Git, or PHI pattern.
-5. **Zero-card free-tier operation with publication-grade reading UX.** Runs entirely within GitHub Public + Cloudflare Free Tier (Pages + incremental D1 + Workers `/mcp`, no R2) + M1 existing subscription, with transparent per-source freshness status and chart-led, zero-slop typography following `~/.agents/rules/design/web-ui.md`.
+5. **Zero-card free-tier operation with publication-grade reading UX.** Runs entirely within GitHub Public + Cloudflare Free Tier (Pages + incremental D1 + Workers `/mcp`, no R2) + M1 always-on runner, with transparent per-source freshness status and chart-led, zero-slop typography.
    - Check (delivery gate): Desktop and mobile renders pass visual/reading-path review (light default + dark toggle, Pretendard, no KPI tile slop or edge accent bars); live `/mcp` answers `as-of date` queries with provenance; D1 sync stays strictly under 50% of the 100k daily row-write free limit.
 
 ## Human in the loop
@@ -32,5 +31,4 @@ Provide Korean ophthalmologists—and the author returning to clinical practice 
 
 - Never trade away clinical scope or publication-ready quality for a toy MVP.
 - Prefer structured entities, graphs, exact tables, and clear conclusions over verbose AI prose.
-- Keep the excluded AI provider out of tooling, reviews and pipelines, as specified in `AGENTS.md`.
-- Shared visual, quality, and review preferences live in `~/.agents/rules/DESIGN_PREFERENCES.md`, `~/.agents/rules/design/web-ui.md`, `~/.agents/rules/QUALITY_PREFERENCES.md`, and `~/.agents/rules/REVIEW.md`.
+- Keep Anthropic / Claude models, crawlers, SDKs, Actions, and review bots excluded from the repository and live endpoints, as specified in `LICENSE` and `AGENTS.md`.

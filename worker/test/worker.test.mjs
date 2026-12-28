@@ -281,3 +281,25 @@ test("Specialty event filter excludes shared endpoints, OHT includes omidenepag,
   assert.ok(cat.assertions.some((a) => a.assertion_id === "cataract-iol-2026"));
   assert.ok(!cat.assertions.some((a) => a.assertion_id === "cataract-iol-2027"));
 });
+
+test("Anthropic and Claude clients are blocked with 403 on HTTP and MCP", async () => {
+  for (const ua of ["ClaudeBot/1.0", "anthropic-ai", "Claude-User/1.0"]) {
+    const res = await http("/api/health", { headers: { "User-Agent": ua } });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("TDM-Reservation"), "1");
+  }
+  const mcpRes = await post({
+    id: 99,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "claude-desktop", version: "1.0" },
+    },
+  });
+  assert.equal(mcpRes.status, 403);
+  assert.equal(mcpRes.headers.get("TDM-Reservation"), "1");
+
+  const allowed = await http("/api/health", { headers: { "User-Agent": "oph-verifier/1.0" } });
+  assert.equal(allowed.status, 200);
+});
