@@ -428,13 +428,7 @@ def recall(c: Catalog):
         )
 
 
-def validate(c: Catalog, *, strict_sources: bool = False):
-    if strict_sources:
-        for source in c.sources.values():
-            _require(
-                source.status == "ok",
-                f"{source.source_id}: upstream-failure, retaining last good snapshot",
-            )
+def validate(c: Catalog):
     _provenance(c)
     _assertions(c)
     _fees(c)

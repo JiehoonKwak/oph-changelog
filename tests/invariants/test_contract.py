@@ -130,9 +130,11 @@ def test_carry_over_is_not_a_new_restriction(catalog):
 
 
 def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
+    prior = tmp_path / "prior.db"
     target = tmp_path / "oph.db"
+    compile_db(catalog, prior)
     compile_db(catalog, target)
-    source = catalog.sources["hira"]
+    source = catalog.sources["mohw"]
     failure = source.after_attempt(
         source.last_attempt_at + timedelta(days=1), status_code=500
     )
@@ -140,28 +142,54 @@ def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
     assert failure.status == "upstream-failure"
     # A failed crawl cannot be disguised as "ok" when last_attempt_at > last_success_at
     with pytest.raises(ValidationError, match="inconsistent freshness"):
-        type(source).model_validate(
-            failure.model_dump() | {"status": "ok"}
-        )
-    # Publishing source freshness failure preserves the verified clinical snapshot visibly
-    catalog.sources["hira"] = failure
-    compile_db(catalog, target)
+        type(source).model_validate(failure.model_dump() | {"status": "ok"})
+    # Publishing source freshness failure with intact clinical records succeeds cleanly
+    catalog.sources["mohw"] = failure
+    plan = compile_db(catalog, target, previous=prior)
+    assert plan.count == 1
     with closing(sqlite3.connect(target)) as db:
         row = db.execute(
-            "SELECT status, last_success_at, last_attempt_at FROM sources WHERE source_id='hira'"
+            "SELECT status, last_success_at, last_attempt_at FROM sources WHERE source_id='mohw'"
         ).fetchone()
     assert row[0] == "upstream-failure"
     assert datetime.fromisoformat(row[1]) == source.last_success_at
     assert datetime.fromisoformat(row[2]) == failure.last_attempt_at
-    # Strict source check still catches the upstream failure for collector alerts
-    with pytest.raises(ValueError, match="upstream-failure"):
-        validate(catalog, strict_sources=True)
-    # An unverified artifact newer than last_success_at is still rejected
+    # Dropping a previously verified clinical record under a failed source MUST fail
     before_bytes = target.read_bytes()
-    catalog.artifacts["hira-222-hwp"].retrieved_at = failure.last_attempt_at
-    with pytest.raises(ValueError, match="artifact newer than successful fetch"):
-        compile_db(catalog, target)
+    dropped = catalog.assertions.pop("dme-2023-184")
+    with pytest.raises(ValueError, match="failed source cannot modify retained clinical snapshot"):
+        compile_db(catalog, target, previous=prior)
     assert target.read_bytes() == before_bytes
+    catalog.assertions["dme-2023-184"] = dropped
+    # Sneaking in an artifact newer than last_success_at is also rejected
+    catalog.artifacts["mohw-222-annex"].retrieved_at = failure.last_attempt_at
+    with pytest.raises(ValueError, match="artifact newer than successful fetch"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+
+
+def test_strabismus_2010_cutoff_does_not_leak_2015_denial(catalog, tmp_path):
+    from oph_changelog.compile_db import as_of
+
+    target = tmp_path / "oph.db"
+    compile_db(catalog, target)
+    with closing(sqlite3.connect(target)) as db:
+        early = as_of(
+            db,
+            date(2010, 1, 1),
+            entity_id="disease:strabismus",
+            known_at=date(2010, 1, 1),
+        )
+        assert len(early["assertions"]) == 1
+        assert "인정하지 않았다" not in early["assertions"][0]["summary_ko"]
+        assert not any(e["role"] == "precedent" for e in early["assertions"][0]["evidence"])
+        later = as_of(
+            db,
+            date(2020, 2, 5),
+            entity_id="disease:strabismus",
+            known_at=date(2020, 2, 5),
+        )
+        assert any(e["role"] == "precedent" for e in later["assertions"][0]["evidence"])
 
 
 def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog):

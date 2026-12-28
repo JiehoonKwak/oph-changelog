@@ -206,6 +206,59 @@ class Delta:
         return "\n".join(self.upserts + list(reversed(self.deletes)))
 
 
+def _check_failed_source_retention(db: sqlite3.Connection):
+    """Ensure a failed source cannot delete or mutate its previously verified clinical records."""
+    failed = [
+        r[0]
+        for r in db.execute(
+            "SELECT source_id FROM main.sources WHERE status != 'ok'"
+        )
+    ]
+    if not failed:
+        return
+    placeholders = ",".join("?" for _ in failed)
+    checks = [
+        (
+            "artifacts",
+            f"SELECT * FROM {{s}}.artifacts WHERE source_id IN ({placeholders})",
+        ),
+        (
+            "evidence",
+            f"SELECT e.* FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
+            "assertions",
+            f"""SELECT DISTINCT r.* FROM {{s}}.assertions r WHERE r.assertion_id IN (
+                SELECT ae.assertion_id FROM {{s}}.assertion_evidence ae
+                JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id)
+                WHERE a.source_id IN ({placeholders})
+                UNION SELECT ca.assertion_id FROM {{s}}.checked_artifacts ca
+                JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})
+            )""",
+        ),
+        (
+            "fees",
+            f"SELECT f.* FROM {{s}}.fees f JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+    ]
+    for label, template in checks:
+        params = failed * (2 if label == "assertions" else 1)
+        m_sql = template.format(s="main")
+        p_sql = template.format(s="prior")
+        dropped = db.execute(
+            f"SELECT 1 FROM ({p_sql} EXCEPT {m_sql}) LIMIT 1",
+            params * 2,
+        ).fetchone()
+        added = db.execute(
+            f"SELECT 1 FROM ({m_sql} EXCEPT {p_sql}) LIMIT 1",
+            params * 2,
+        ).fetchone()
+        if dropped or added:
+            raise ValueError(
+                f"failed source cannot modify retained clinical snapshot ({label})"
+            )
+
+
 def delta(db: sqlite3.Connection, previous: Path | None = None) -> Delta:
     """Compare by primary key. Never send the local FTS index or a table reset."""
     result = Delta([], [])
@@ -214,6 +267,8 @@ def delta(db: sqlite3.Connection, previous: Path | None = None) -> Delta:
             "ATTACH DATABASE ? AS prior", (previous.resolve().as_uri() + "?mode=ro",)
         )
     try:
+        if previous:
+            _check_failed_source_retention(db)
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
             keys = [r[1] for r in info if r[5]]

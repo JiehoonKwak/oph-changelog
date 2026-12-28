@@ -99,13 +99,13 @@ try {
         assert(await visible("#dme-2022 .warning"));
         await page.check("#known");
         assert(!(await visible("#dme-2022 .warning")));
-        const dmeCaseLink = page.locator('article a.note[href="#file-hira-dme"]').first();
+        const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();
         assert(await dmeCaseLink.isVisible(), "DME denial paragraph must cite hira-dme case artifact");
         await dmeCaseLink.click();
         assert(await visible("#references li#file-hira-dme:target"));
         await fit();
       } else if (slug === "pediatric-strabismus") {
-        const strabCaseLink = page.locator('article a.note[href="#file-hira-strabismus-20151028"]').first();
+        const strabCaseLink = page.locator('article p:has-text("고개를 기울인다는 기록") a.note[href="#file-hira-strabismus-20151028"]').first();
         assert(await strabCaseLink.isVisible(), "Strabismus denial paragraph must cite case artifact");
         await strabCaseLink.click();
         assert(await visible("#references li#file-hira-strabismus-20151028:target"));

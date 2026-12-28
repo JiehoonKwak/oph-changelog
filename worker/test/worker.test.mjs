@@ -260,7 +260,7 @@ test("Specialty event filter excludes shared endpoints, OHT includes omidenepag,
     limit: 30,
   });
   const neuroIds = neuroEvents.map((e) => e.event_id);
-  for (const leaked of ["trial-pulsar-96w", "trial-photon-96w", "trial-visual-1"]) {
+  for (const leaked of ["pubmed-40876598", "pubmed-41223900", "study-27602665"]) {
     assert.ok(!neuroIds.includes(leaked), `Shared endpoint leaked ${leaked} into neuro_oph`);
   }
   assert.ok(neuroIds.some((id) => id.includes("nmosd") || id.includes("mogad") || id.includes("2026-269")));
