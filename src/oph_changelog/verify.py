@@ -45,11 +45,17 @@ _PRIVATE = re.compile(
     r"eyewiki(?:\.aao\.org|\.org)?|oph-personal|(?:^|[\s/'\"(])synced/|(?:환자명|환자등록번호|의무기록번호)\s*[:：]|(?:kogl[_ -]?4|공공누리\s*제?4유형).{0,30}(?:full[_ -]?text|전문|본문)",
     re.IGNORECASE | re.MULTILINE,
 )
+_LOCAL_WORKFLOW = re.compile(
+    r"\.agents/interview/|~/\.agents/|\bm1pro\b|\bm3max\b|daily-interview|session\s+m[13](?:pro|max):",
+    re.IGNORECASE,
+)
 
 
 def scan_file(path: Path, raw: bytes):
     _require(
-        not {"synced", "oph-personal"}.intersection(path.parts), f"private path: {path}"
+        not {"synced", "oph-personal"}.intersection(path.parts)
+        and not (len(path.parts) >= 2 and path.parts[:2] == (".agents", "interview")),
+        f"private path: {path}",
     )
     _require(
         path.suffix.lower() not in _BINARY
@@ -84,6 +90,14 @@ def scan_file(path: Path, raw: bytes):
         "src/oph_changelog/verify.py",
     }:
         _require(not _PRIVATE.search(body), f"private or restricted text: {path}")
+    if path.as_posix() not in {
+        ".gitignore",
+        "src/oph_changelog/verify.py",
+        "tests/invariants/test_contract.py",
+    }:
+        _require(
+            not _LOCAL_WORKFLOW.search(body), f"local workflow reference in public file: {path}"
+        )
 
 
 def scan_tree(root: Path):

@@ -1,0 +1,882 @@
+"""Deterministic candidate signal fetcher, clause diff helper, and notice parser entrypoint.
+
+Separates deterministic upstream retrieval/parsing from clinical editorial curation.
+Never mirrors copyrighted or KOGL Type 4 source bodies into tracked Git; every signal carries its
+upstream license policy and whether full-text archiving belongs in a separate private overlay.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+import xml.etree.ElementTree as ET
+from dataclasses import asdict, dataclass
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from bs4 import BeautifulSoup
+
+from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
+from .parsers.hira_html import parse_dme_case, parse_mfds_review
+from .parsers.hira_html import parse_notice as parse_hira_html_notice
+from .parsers.hira_hwp import parse_hwp
+
+_USER_AGENT = (
+    "oph-changelog-collector/0.2 (+https://github.com/JiehoonKwak/oph-changelog)"
+)
+
+OPHTHO_KO_KEYWORDS = (
+    "안과",
+    "망막",
+    "황반",
+    "맥락막",
+    "유리체",
+    "안구내",
+    "백내장",
+    "인공수정체",
+    "녹내장",
+    "안압",
+    "각막",
+    "결막",
+    "안구건조",
+    "사시",
+    "약시",
+    "안검하수",
+    "포도막",
+    "시신경",
+    "아플리버셉트",
+    "라니비주맙",
+    "파리시맙",
+    "브롤루시주맙",
+    "베바시주맙",
+    "아일리아",
+    "루센티스",
+    "바비스모",
+    "오미데네팍",
+    "테프로투무맙",
+    "시력교정",
+    "안내염",
+    "S5070",
+    "C05100",
+    "C05101",
+    "H00",
+    "H35",
+    "H40",
+)
+
+OPHTHO_EN_KEYWORDS = (
+    "ophthalm",
+    "intravitreal",
+    "retina",
+    "macula",
+    "choroid",
+    "glaucoma",
+    "cataract",
+    "intraocular",
+    "cornea",
+    "uveitis",
+    "optic neuritis",
+    "aflibercept",
+    "ranibizumab",
+    "faricimab",
+    "brolucizumab",
+    "teprotumumab",
+    "pegcetacoplan",
+    "avacincaptad",
+    "eylea",
+    "vabysmo",
+)
+
+# High-signal Tier-1 PubMed query (explicitly excludes low-impact local journals such as KJO/JKOS)
+PUBMED_TIER1_QUERY = (
+    '('
+    '("Ophthalmology"[ta] OR "JAMA Ophthalmol"[ta] OR "Am J Ophthalmol"[ta] OR '
+    '"Retina"[ta] OR "Br J Ophthalmol"[ta] OR "Ophthalmol Retina"[ta] OR '
+    '"Ophthalmol Glaucoma"[ta] OR "Prog Retin Eye Res"[ta] OR '
+    '"J Cataract Refract Surg"[ta] OR "Cornea"[ta] OR "J AAPOS"[ta] OR '
+    '"J Neuroophthalmol"[ta] OR "Ophthalmic Plast Reconstr Surg"[ta]) '
+    'AND ("Practice Guideline"[pt] OR "Guideline"[pt] OR "Randomized Controlled Trial"[pt] '
+    'OR "Meta-Analysis"[pt] OR "Preferred Practice Pattern"[ti] OR "guideline*"[ti] '
+    'OR "consensus"[ti] OR "DRCR"[tiab] OR "PEDIG"[tiab] OR "EURETINA"[tiab] '
+    'OR "ESCRS"[tiab] OR "TFOS"[tiab])'
+    ') OR ('
+    '("N Engl J Med"[ta] OR "Lancet"[ta] OR "JAMA"[ta] OR "BMJ"[ta] OR '
+    '"Lancet Neurol"[ta] OR "Neurology"[ta] OR "J Neurol Neurosurg Psychiatry"[ta] OR '
+    '"Ann Rheum Dis"[ta] OR "Arthritis Care Res"[ta] OR "ESMO Open"[ta] OR '
+    '"Eur J Endocrinol"[ta] OR "Cochrane Database Syst Rev"[ta]) '
+    'AND ("Eye Diseases"[MeSH] OR "Ophthalmologic Surgical Procedures"[MeSH] OR '
+    '"Optic Nerve Diseases"[MeSH] OR "Graves Ophthalmopathy"[MeSH] OR '
+    '"Uveal Neoplasms"[MeSH] OR "Retinoblastoma"[MeSH] OR "Pseudotumor Cerebri"[MeSH]) '
+    'AND ("Practice Guideline"[pt] OR "Guideline"[pt] OR "Randomized Controlled Trial"[pt] '
+    'OR "Systematic Review"[pt] OR "Meta-Analysis"[pt] OR "consensus"[ti] OR "guideline*"[ti])'
+    ')'
+)
+
+
+@dataclass(frozen=True)
+class SourceSpec:
+    source_id: str
+    name_ko: str
+    category: str
+    url: str
+    license_class: str
+    private_fulltext_only: bool
+    requires_env: str | None = None
+    notes: str = ""
+
+
+SOURCE_REGISTRY: dict[str, SourceSpec] = {
+    "hira_drug_price_api": SourceSpec(
+        "hira_drug_price_api",
+        "심평원 약제급여목록(약가기준정보 OpenAPI)",
+        "kr_pricing",
+        "https://apis.data.go.kr/B551182/dgamtCrtrInfoService1.2/getDgamtList",
+        "kogl_1",
+        False,
+        "DATA_GO_KR_KEY",
+        "약가유연계약 약제는 공개 표시가와 비공개 실제가가 다르므로 마진 추정 금지",
+    ),
+    "hira_fee_api": SourceSpec(
+        "hira_fee_api",
+        "심평원 비포괄 행위수가(수가기준정보 OpenAPI)",
+        "kr_fee",
+        "https://apis.data.go.kr/B551182/mdfeeCrtrInfoService/getMdfeeList",
+        "kogl_1",
+        False,
+        "DATA_GO_KR_KEY",
+        "안구내주사(S5070)·유리체절제·레이저·OCT/FA 상대가치·급여구분",
+    ),
+    "hira_material_api": SourceSpec(
+        "hira_material_api",
+        "심평원 치료재료 상한금액표(치료재료정보 OpenAPI)",
+        "kr_material",
+        "https://apis.data.go.kr/B551182/mcatInfoService1.2/getMcatInfoList",
+        "kogl_1",
+        False,
+        "DATA_GO_KR_KEY",
+        "IOL·MIGS 선별급여(별지4 50%/80%)·유리체절제 재료 상한가",
+    ),
+    "hira_drug_committee": SourceSpec(
+        "hira_drug_committee",
+        "심평원 약제급여평가위원회(약평위) 심의결과",
+        "kr_pipeline",
+        "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014040000",
+        "proprietary_metadata_only",
+        True,
+        None,
+        "고시 전 급여적정성·조건부 약가 수용 여부 선행 신호",
+    ),
+    "hira_notices": SourceSpec(
+        "hira_notices",
+        "심평원 공지사항(수가파일·Q&A·선별집중심사)",
+        "kr_coverage",
+        "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA020002000100",
+        "copyright_exempt_kr_law",
+        False,
+        None,
+        "DRG 일자별 수가 ZIP, 행위수가파일, 연말 선별집중심사 대상항목",
+    ),
+    "mohw_health_policy_committee": SourceSpec(
+        "mohw_health_policy_committee",
+        "보건복지부 건강보험정책심의위원회(건정심) 의결",
+        "kr_pipeline",
+        "https://www.mohw.go.kr/board.es?act=list&bid=0045&cg_code=&list_depth=1&list_no=355787&mid=a10107010000&tag=",
+        "kogl_4_link_only",
+        True,
+        None,
+        "공공누리 제4유형 — 공개 저장소는 구조화 의결 사실·링크만, PDF 원문은 개인 오버레이",
+    ),
+    "moleg_prenotice": SourceSpec(
+        "moleg_prenotice",
+        "국민참여입법센터 부처 행정예고",
+        "kr_prenotice",
+        "https://opinion.lawmaking.go.kr/gcom/admpp",
+        "copyright_exempt_kr_law",
+        False,
+        None,
+        "공고번호 → 최종 고시번호 매핑 대상; 시행 전 변경 예고",
+    ),
+    "law_admrul_api": SourceSpec(
+        "law_admrul_api",
+        "법제처 국가법령정보 행정규칙 OpenAPI",
+        "kr_law",
+        "https://www.law.go.kr/DRF/lawSearch.do",
+        "copyright_exempt_kr_law",
+        False,
+        "MOLEG_OC",
+        "복지부·식약처 행정규칙(고시) 개정 이력 및 신구법 비교",
+    ),
+    "mfds_safety_api": SourceSpec(
+        "mfds_safety_api",
+        "식약처 의약품 안전성서한(OpenAPI/RSS)",
+        "kr_safety",
+        "https://apis.data.go.kr/1471000/DrugSafeLetterService02/getDrugSafeLetterList02",
+        "cc0",
+        False,
+        "DATA_GO_KR_KEY",
+        "미설정 시 MFDS 안전성서한 RSS 자동 폴백",
+    ),
+    "mfds_drug_recall_api": SourceSpec(
+        "mfds_drug_recall_api",
+        "식약처 의약품 회수·판매중지(OpenAPI)",
+        "kr_safety",
+        "https://apis.data.go.kr/1471000/MdcinRtrvlSleStpgeInfoService05/getMdcinRtrvlSleStpgeEtcItem05",
+        "cc0",
+        False,
+        "DATA_GO_KR_KEY",
+        "점안제·유리체강내 프리필드 시린지 오염·회수 감지",
+    ),
+    "mfds_device_recall_api": SourceSpec(
+        "mfds_device_recall_api",
+        "식약처 의료기기 회수·판매중지(OpenAPI/RSS)",
+        "kr_safety",
+        "https://apis.data.go.kr/1471000/MdlpRtrvlSleStpgeInfoService04/getCompanyNameList04",
+        "cc0",
+        False,
+        "DATA_GO_KR_KEY",
+        "인공수정체·점탄물질·수술팩 제조번호 단위 리콜; 미설정 시 RSS 폴백",
+    ),
+    "neca_nhta": SourceSpec(
+        "neca_nhta",
+        "NECA 신의료기술·혁신의료기술 평가결과",
+        "kr_device_hta",
+        "https://nhta.neca.re.kr/nhta/notice/nhtaU0401L.ecg?boardno=all",
+        "proprietary_metadata_only",
+        True,
+        None,
+        "AI 안저 SaMD·소아근시 DTx·신장비 합법 비급여 vs 임의비급여 경계",
+    ),
+    "nhis_copay": SourceSpec(
+        "nhis_copay",
+        "건보공단 본인일부부담금 산정특례 기준(희귀안질환)",
+        "kr_coverage",
+        "https://www.nhis.or.kr/lm/lmxsrv/law/lawFullContent.do?SEQ=45",
+        "copyright_exempt_kr_law",
+        False,
+        None,
+        "희귀안질환 필수검사조합 및 산정특례 본인부담률 변동",
+    ),
+    "fss_dispute": SourceSpec(
+        "fss_dispute",
+        "금융감독원 실손보험 분쟁조정사례",
+        "kr_dispute",
+        "https://fss.or.kr/fss/job/fncCnflCase/list.do?menuNo=200516",
+        "proprietary_metadata_only",
+        True,
+        None,
+        "다초점 IOL·비급여 시술 실손 불인정 기준; 원문 HWP는 개인 오버레이",
+    ),
+    "kmedi_dispute": SourceSpec(
+        "kmedi_dispute",
+        "한국의료분쟁조정중재원 안과 조정·감정 사례",
+        "kr_dispute",
+        "https://www.k-medi.or.kr/web/lay1/program/S1T118C291/dispute/list.do",
+        "proprietary_metadata_only",
+        True,
+        None,
+        "안과는 웹 테이블 '기타 진료과'에 혼재하므로 안과 키워드 필터 필수",
+    ),
+    "openfda_drugs": SourceSpec(
+        "openfda_drugs",
+        "FDA Drugs@FDA & Labeling (Ophthalmic/Intravitreal)",
+        "intl_regulatory",
+        "https://api.fda.gov/drug/drugsfda.json",
+        "cc0",
+        False,
+        None,
+        "미국 FDA 안과 신약·적응증·라벨 변경 일간 JSON",
+    ),
+    "fda_medwatch": SourceSpec(
+        "fda_medwatch",
+        "FDA MedWatch Safety Alerts RSS",
+        "intl_safety",
+        "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml",
+        "cc0",
+        False,
+        None,
+        "안과 안전성 경고·리콜 실시간 RSS",
+    ),
+    "ema_medicines": SourceSpec(
+        "ema_medicines",
+        "EMA Centrally Authorised Medicines JSON (ATC S01)",
+        "intl_regulatory",
+        "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines_json-report_en.json",
+        "cc_by",
+        False,
+        None,
+        "유럽 EMA 안과용제(S01) 1일 2회 구조화 JSON (출처표시 필수)",
+    ),
+    "pubmed_tier1": SourceSpec(
+        "pubmed_tier1",
+        "PubMed Tier-1 안과·종합의학·Cochrane 가이드라인/RCT",
+        "intl_evidence",
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+        "proprietary_metadata_only",
+        True,
+        None,
+        "KJO/한안지 제외; 상위 안과·종합지 RCT/가이드라인/메타분석 메타데이터만",
+    ),
+}
+
+
+def _env(name: str) -> str | None:
+    """Resolve optional API key from process env, falling back to ~/.env without printing values."""
+    if val := os.environ.get(name, "").strip():
+        return val
+    dotenv = Path.home() / ".env"
+    if dotenv.is_file():
+        for line in dotenv.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                if k.strip() == name and v.strip():
+                    return v.strip().strip('"').strip("'")
+    return None
+
+
+def _http_get(url: str, *, timeout: float = 20.0) -> str:
+    """Fetch text using system curl with strict OS TLS verification (handles Korean gov CAs)."""
+    proc = subprocess.run(
+        [
+            "curl",
+            "-g",
+            "-sS",
+            "-L",
+            "--fail-with-body",
+            "--max-time",
+            str(timeout),
+            "-A",
+            _USER_AGENT,
+            "-H",
+            "Accept-Language: ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+            url,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"HTTP fetch failed (rc={proc.returncode}): {proc.stderr.strip()[:200]}"
+        )
+    return proc.stdout
+
+
+def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
+    low = text.lower()
+    return [kw for kw in keywords if kw.lower() in low]
+
+
+def _fetch_pubmed_tier1(since: date, timeout: float) -> list[dict[str, Any]]:
+    mindate = since.strftime("%Y/%m/%d")
+    maxdate = date.today().strftime("%Y/%m/%d")
+    esearch_url = (
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?"
+        + urllib.parse.urlencode(
+            {
+                "db": "pubmed",
+                "term": PUBMED_TIER1_QUERY,
+                "datetype": "edat",
+                "mindate": mindate,
+                "maxdate": maxdate,
+                "retmax": 25,
+                "sort": "pub_date",
+                "retmode": "json",
+            }
+        )
+    )
+    ids = json.loads(_http_get(esearch_url, timeout=timeout)).get("esearchresult", {}).get("idlist", [])
+    if not ids:
+        return []
+    esum_url = (
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?"
+        + urllib.parse.urlencode({"db": "pubmed", "id": ",".join(ids), "retmode": "json"})
+    )
+    summary = json.loads(_http_get(esum_url, timeout=timeout)).get("result", {})
+    out = []
+    for pmid in ids:
+        item = summary.get(pmid) or {}
+        out.append(
+            {
+                "source_id": "pubmed_tier1",
+                "title": item.get("title", "").strip(),
+                "journal": item.get("source", ""),
+                "published_at": item.get("pubdate", ""),
+                "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+                "pmid": pmid,
+            }
+        )
+    return out
+
+
+def _fetch_fda_medwatch(timeout: float) -> list[dict[str, Any]]:
+    xml_text = _http_get(SOURCE_REGISTRY["fda_medwatch"].url, timeout=timeout)
+    root = ET.fromstring(xml_text)
+    out = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        desc = (item.findtext("description") or "").strip()
+        hits = _matches(f"{title} {desc}", OPHTHO_EN_KEYWORDS)
+        if hits:
+            out.append(
+                {
+                    "source_id": "fda_medwatch",
+                    "title": title,
+                    "published_at": (item.findtext("pubDate") or "").strip(),
+                    "url": (item.findtext("link") or "").strip(),
+                    "matched_keywords": hits[:5],
+                }
+            )
+    return out
+
+
+def _fetch_openfda_drugs(since: date, timeout: float) -> list[dict[str, Any]]:
+    since_str = since.strftime("%Y%m%d")
+    today_str = date.today().strftime("%Y%m%d")
+    search = f'(products.route:"OPHTHALMIC"+OR+products.route:"INTRAVITREAL")+AND+submissions.submission_status_date:[{since_str}+TO+{today_str}]'
+    url = f"https://api.fda.gov/drug/drugsfda.json?search={search}&limit=20"
+    try:
+        data = json.loads(_http_get(url, timeout=timeout))
+    except RuntimeError as exc:
+        if "404" in str(exc) or "No matches" in str(exc):
+            return []
+        raise
+    out = []
+    for row in data.get("results", []):
+        products = row.get("products") or []
+        names = sorted({p.get("brand_name", "") for p in products if p.get("brand_name")})
+        latest_sub = max(
+            row.get("submissions") or [{}],
+            key=lambda s: s.get("submission_status_date", ""),
+        )
+        out.append(
+            {
+                "source_id": "openfda_drugs",
+                "title": f"{', '.join(names[:3])} ({row.get('application_number', '')}) — {latest_sub.get('submission_type', '')} {latest_sub.get('submission_status', '')}",
+                "published_at": latest_sub.get("submission_status_date", ""),
+                "url": f"https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo={re.sub(r'^[A-Za-z]+', '', str(row.get('application_number', '')))}",
+            }
+        )
+    return out
+
+
+def _fetch_ema_medicines(since: date, timeout: float) -> list[dict[str, Any]]:
+    raw = json.loads(_http_get(SOURCE_REGISTRY["ema_medicines"].url, timeout=max(timeout, 30.0)))
+    since_iso = since.isoformat()
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        atc = str(item.get("atc_code_human") or "")
+        if not atc.startswith("S01"):
+            continue
+        updated = str(
+            item.get("last_updated_date")
+            or item.get("revision_date")
+            or item.get("marketing_authorisation_date")
+            or ""
+        )
+        if updated and updated[:10] < since_iso:
+            continue
+        out.append(
+            {
+                "source_id": "ema_medicines",
+                "title": f"{item.get('name_of_medicine', '')} ({item.get('active_substance', '')}) [{atc}]",
+                "published_at": updated[:10],
+                "status": item.get("medicine_status", ""),
+                "url": item.get("medicine_url", ""),
+            }
+        )
+    return out
+
+
+def _fetch_mfds_rss(source_id: str, brd_id: str, timeout: float) -> list[dict[str, Any]]:
+    xml_text = _http_get(
+        f"https://www.mfds.go.kr/www/rss/brd.do?brdId={brd_id}", timeout=timeout
+    )
+    root = ET.fromstring(xml_text)
+    out = []
+    for item in root.findall(".//item")[:40]:
+        title = (item.findtext("title") or "").strip()
+        desc = (item.findtext("description") or "").strip()
+        hits = _matches(f"{title} {desc}", OPHTHO_KO_KEYWORDS)
+        if hits:
+            out.append(
+                {
+                    "source_id": source_id,
+                    "title": title,
+                    "published_at": (item.findtext("pubDate") or "").strip(),
+                    "url": (item.findtext("link") or "").strip(),
+                    "matched_keywords": hits[:5],
+                }
+            )
+    return out
+
+
+def _fetch_data_go_kr_xml(
+    source_id: str,
+    endpoint: str,
+    title_tags: tuple[str, ...],
+    date_tags: tuple[str, ...],
+    timeout: float,
+    *,
+    fallback_rss: str | None = None,
+    server_queries: tuple[dict[str, str], ...] = ({},),
+    max_pages: int = 3,
+    rows_per_page: int = 100,
+) -> list[dict[str, Any]]:
+    key = _env("DATA_GO_KR_KEY")
+    if not key:
+        if fallback_rss:
+            return _fetch_mfds_rss(source_id, fallback_rss, timeout)
+        raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
+    q = urllib.parse.quote(key, safe="")
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for extra in server_queries:
+        extra_qs = ("&" + urllib.parse.urlencode(extra)) if extra else ""
+        for page in range(1, max_pages + 1):
+            url = (
+                f"{endpoint}?serviceKey={q}&numOfRows={rows_per_page}&pageNo={page}"
+                f"{extra_qs}"
+            )
+            xml_text = _http_get(url, timeout=timeout)
+            root = ET.fromstring(xml_text)
+            code = root.findtext(".//resultCode") or ""
+            if code and code != "00":
+                msg = (root.findtext(".//resultMsg") or "").strip()
+                if fallback_rss and not out:
+                    return _fetch_mfds_rss(source_id, fallback_rss, timeout)
+                raise RuntimeError(f"data.go.kr error {code}: {msg[:120]}")
+            items = root.findall(".//item")
+            for item in items:
+                blob = " ".join((el.text or "").strip() for el in item)
+                hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+                if not hits:
+                    continue
+                title = next(
+                    ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
+                    blob[:120],
+                )
+                pub = next(
+                    ((item.findtext(t) or "").strip() for t in date_tags if item.findtext(t)),
+                    "",
+                )
+                dedupe = (title, pub)
+                if dedupe in seen:
+                    continue
+                seen.add(dedupe)
+                out.append(
+                    {
+                        "source_id": source_id,
+                        "title": title,
+                        "published_at": pub,
+                        "url": endpoint,
+                        "matched_keywords": hits[:5],
+                    }
+                )
+            total_text = (root.findtext(".//totalCount") or "").strip()
+            total = int(total_text) if total_text.isdigit() else 0
+            if not items or len(items) < rows_per_page or (total and page * rows_per_page >= total):
+                break
+    return out
+
+
+def _fetch_law_admrul(timeout: float) -> list[dict[str, Any]]:
+    oc = _env("MOLEG_OC")
+    if not oc:
+        raise RuntimeError("MOLEG_OC not set in environment or ~/.env")
+    out = []
+    for query in ("요양급여", "안과"):
+        url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
+            {"OC": oc, "target": "admrul", "type": "XML", "query": query, "display": 15}
+        )
+        root = ET.fromstring(_http_get(url, timeout=timeout))
+        for item in root.findall(".//admrul"):
+            name = (item.findtext("행정규칙명") or "").strip()
+            ministry = (item.findtext("소관부처명") or "").strip()
+            if "보건복지부" not in ministry and "식품의약품안전처" not in ministry:
+                continue
+            out.append(
+                {
+                    "source_id": "law_admrul_api",
+                    "title": f"{name} ({ministry} {item.findtext('발령번호') or ''})".strip(),
+                    "published_at": (item.findtext("발령일자") or "").strip(),
+                    "url": "https://www.law.go.kr"
+                    + (item.findtext("행정규칙상세링크") or "").strip(),
+                }
+            )
+    return out
+
+
+def _fetch_html_links(
+    source_id: str, url: str, timeout: float, *, keywords: tuple[str, ...] = OPHTHO_KO_KEYWORDS
+) -> list[dict[str, Any]]:
+    html = _http_get(url, timeout=timeout)
+    soup = BeautifulSoup(html, "html.parser")
+    seen: set[str] = set()
+    out = []
+    for a in soup.find_all("a", href=True):
+        text = " ".join(a.get_text(" ", strip=True).split())
+        if len(text) < 4:
+            continue
+        hits = _matches(text, keywords)
+        if not hits:
+            continue
+        href = urllib.parse.urljoin(url, str(a["href"]))
+        if href in seen:
+            continue
+        seen.add(href)
+        out.append(
+            {
+                "source_id": source_id,
+                "title": text[:200],
+                "url": href,
+                "matched_keywords": hits[:5],
+            }
+        )
+    return out
+
+
+def fetch_signals(
+    *,
+    since: date | None = None,
+    only: set[str] | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Deterministically collect candidate ophthalmology signals across configured sources."""
+    cutoff = since or (date.today() - timedelta(days=14))
+    selected = sorted(only) if only else sorted(SOURCE_REGISTRY.keys())
+    unknown = set(selected) - set(SOURCE_REGISTRY.keys())
+    if unknown:
+        raise ValueError(f"unknown signal source_id: {', '.join(sorted(unknown))}")
+
+    signals: list[dict[str, Any]] = []
+    errors: dict[str, str] = {}
+    for sid in selected:
+        spec = SOURCE_REGISTRY[sid]
+        try:
+            if sid == "pubmed_tier1":
+                items = _fetch_pubmed_tier1(cutoff, timeout)
+            elif sid == "fda_medwatch":
+                items = _fetch_fda_medwatch(timeout)
+            elif sid == "openfda_drugs":
+                items = _fetch_openfda_drugs(cutoff, timeout)
+            elif sid == "ema_medicines":
+                items = _fetch_ema_medicines(cutoff, timeout)
+            elif sid == "mfds_safety_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("SJ", "TITLE", "ITEM_NAME"),
+                    ("WRITNG_DT", "NOTICE_DT"),
+                    timeout,
+                    fallback_rss="seohan001",
+                )
+            elif sid == "mfds_drug_recall_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("PRDUCT", "RTRVL_RESN"),
+                    ("RECALL_COMMAND_DATE", "OPEN_END_DT"),
+                    timeout,
+                )
+            elif sid == "mfds_device_recall_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
+                    ("RECALL_COMMAND_DATE", "COMMAND_DATE"),
+                    timeout,
+                    fallback_rss="plc0139",
+                )
+            elif sid == "hira_drug_price_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("itmNm", "gnlNmCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=(
+                        {"itmNm": "아일리아"},
+                        {"itmNm": "바비스모"},
+                        {"itmNm": "루센티스"},
+                        {"itmNm": "오미데네팍"},
+                    ),
+                    max_pages=2,
+                )
+            elif sid == "hira_fee_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("korNm", "mdfeeCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=(
+                        {"mdfeeCd": "S5070"},
+                        {"mdfeeCd": "S5121"},
+                        {"mdfeeCd": "S5160"},
+                        {"mdfeeCd": "EZ796"},
+                    ),
+                    max_pages=2,
+                )
+            elif sid == "hira_material_api":
+                items = _fetch_data_go_kr_xml(
+                    sid,
+                    spec.url,
+                    ("itmNm", "mcatCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=({"itmNm": "인공수정체"}, {"itmNm": "녹내장"}),
+                    max_pages=2,
+                )
+            elif sid == "law_admrul_api":
+                items = _fetch_law_admrul(timeout)
+            elif sid == "moleg_prenotice":
+                items = _fetch_html_links(
+                    sid,
+                    spec.url,
+                    timeout,
+                    keywords=("보건복지부", "식품의약품안전처", "요양급여", "안과", "의료기기"),
+                )
+            else:
+                items = _fetch_html_links(sid, spec.url, timeout)
+            for item in items:
+                item.setdefault("license_class", spec.license_class)
+                item.setdefault("private_fulltext_only", spec.private_fulltext_only)
+            signals.extend(items)
+        except Exception as exc:  # noqa: BLE001 — isolate per-source upstream faults
+            errors[sid] = str(exc)[:240]
+
+    return {
+        "since": cutoff.isoformat(),
+        "sources_checked": selected,
+        "signal_count": len(signals),
+        "signals": signals,
+        "errors": errors,
+    }
+
+
+def _normalize_clause(text: str) -> str:
+    """Normalize cosmetic whitespace/punctuation while preserving numeric decimals and range hyphens."""
+    # Remove spaces and non-numeric punctuation, but keep `.` and `-`/`–`/`—`/`~` between digits (e.g. 1.0 mg, 1-2주).
+    cleaned = re.sub(r"\s+", "", text)
+    cleaned = re.sub(r"[·•ㆍ(),]+", "", cleaned)
+    cleaned = re.sub(r"(?<!\d)[.\-–—]+|[.\-–—]+(?!\d)", "", cleaned)
+    return cleaned.strip()
+
+
+_CLAUSE_MARKER = re.compile(r"^([가-힣]|[0-9]+|[①-⑳]|[a-zA-Z])[.)]\s*")
+
+
+def _clause_marker(text: str) -> str | None:
+    m = _CLAUSE_MARKER.match(text.strip())
+    return m.group(1) if m else None
+
+
+def diff_clauses(old_text: str, new_text: str) -> list[dict[str, str]]:
+    """Classify line/clause changes into new, rescinded, carry_forward, editorial_wording, or substantive_change."""
+    old_lines = [ln.strip() for ln in old_text.splitlines() if ln.strip()]
+    new_lines = [ln.strip() for ln in new_text.splitlines() if ln.strip()]
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines)
+    changes: list[dict[str, str]] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for ln in new_lines[j1:j2]:
+                changes.append({"change_kind": "carry_forward", "before": ln, "after": ln})
+        elif tag == "insert":
+            for ln in new_lines[j1:j2]:
+                changes.append({"change_kind": "new", "before": "", "after": ln})
+        elif tag == "delete":
+            for ln in old_lines[i1:i2]:
+                changes.append({"change_kind": "rescinded", "before": ln, "after": ""})
+        elif tag == "replace":
+            old_chunk = old_lines[i1:i2]
+            new_chunk = new_lines[j1:j2]
+            paired = min(len(old_chunk), len(new_chunk))
+            for idx in range(paired):
+                before, after = old_chunk[idx], new_chunk[idx]
+                m_old, m_new = _clause_marker(before), _clause_marker(after)
+                if m_old and m_new and m_old != m_new:
+                    changes.append({"change_kind": "rescinded", "before": before, "after": ""})
+                    changes.append({"change_kind": "new", "before": "", "after": after})
+                else:
+                    kind = (
+                        "editorial_wording"
+                        if _normalize_clause(before) == _normalize_clause(after)
+                        else "substantive_change"
+                    )
+                    changes.append({"change_kind": kind, "before": before, "after": after})
+            for ln in old_chunk[paired:]:
+                changes.append({"change_kind": "rescinded", "before": ln, "after": ""})
+            for ln in new_chunk[paired:]:
+                changes.append({"change_kind": "new", "before": "", "after": ln})
+    return changes
+
+
+def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
+    """Unified deterministic parser for cached HIRA HWP, DRG ZIP/XLSX, and HTML notices/cases."""
+    resolved = path.resolve(strict=True)
+    suffix = resolved.suffix.lower()
+    mode = kind
+    if mode == "auto":
+        if suffix == ".hwp":
+            mode = "hwp"
+        elif suffix == ".zip":
+            mode = "drg-zip"
+        elif suffix == ".xlsx":
+            mode = "drg-xlsx"
+        elif suffix in {".html", ".htm"}:
+            mode = "html"
+        else:
+            raise ValueError(f"cannot infer notice kind from extension: {suffix}")
+
+    if mode == "hwp":
+        rows = parse_hwp(resolved)
+        return {
+            "kind": "hwp",
+            "path": str(resolved),
+            "clause_count": len(rows),
+            "clauses": [asdict(r) for r in rows],
+        }
+    if mode == "drg-zip":
+        rows = parse_drg_zip(resolved)
+        return {
+            "kind": "drg-zip",
+            "path": str(resolved),
+            "row_count": len(rows),
+            "sample": [asdict(r) for r in rows[:10]],
+        }
+    if mode == "drg-xlsx":
+        rows = parse_drg_xlsx(resolved)
+        return {
+            "kind": "drg-xlsx",
+            "path": str(resolved),
+            "row_count": len(rows),
+            "sample": [asdict(r) for r in rows[:10]],
+        }
+    if mode == "html":
+        html = resolved.read_text(encoding="utf-8", errors="replace")
+        if "공개심의사례" in html or "심의내용" in html:
+            parsed = parse_dme_case(html)
+            return {
+                "kind": "hira_case_html",
+                "path": str(resolved),
+                "case": asdict(parsed),
+            }
+        if "의약품안전나라" in html or "심사결과" in html:
+            parsed = parse_mfds_review(html)
+            return {
+                "kind": "mfds_review_html",
+                "path": str(resolved),
+                "review": asdict(parsed),
+            }
+        parsed = parse_hira_html_notice(html)
+        return {
+            "kind": "hira_notice_html",
+            "path": str(resolved),
+            "notice": asdict(parsed),
+        }
+    raise ValueError(f"unsupported notice kind: {mode}")

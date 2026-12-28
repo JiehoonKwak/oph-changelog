@@ -26,7 +26,14 @@ def personal_query(personal_dir: Path, day: date, *, database: Path = DB, **filt
         db.execute("CREATE TABLE notes(entity_id TEXT,path TEXT,body TEXT)")
         db.execute("CREATE INDEX by_entity ON notes(entity_id)")
         ids = {row[0] for row in db.execute("SELECT entity_id FROM public.entities")}
+        skip_dirs = {".git", ".agents", "synced", "templates", "node_modules", ".venv"}
+        skip_root_docs = {"README.md", "VISION.md", "AGENTS.md", "STATE.md", "CHANGELOG.md"}
         for path in sorted(root.rglob("*.md")):
+            rel = path.relative_to(root)
+            if skip_dirs.intersection(rel.parts) or (
+                len(rel.parts) == 1 and rel.name in skip_root_docs
+            ):
+                continue
             if not path.resolve().is_relative_to(root):
                 raise ValueError("note outside selected directory")
             raw = path.read_text(encoding="utf-8")
@@ -40,6 +47,8 @@ def personal_query(personal_dir: Path, day: date, *, database: Path = DB, **filt
                 or ("entity_ids" in metadata and "entity_id" in metadata)
             ):
                 raise ValueError(f"invalid note entity: {path.name}")
+            if "entity_ids" not in metadata and "entity_id" not in metadata:
+                continue
             keys = metadata.get("entity_ids", [metadata.get("entity_id")])
             if (
                 not isinstance(keys, list)
