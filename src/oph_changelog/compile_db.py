@@ -230,6 +230,27 @@ def _check_failed_source_retention(
         attached_temp = True
     try:
         placeholders = ",".join("?" for _ in failed)
+        prior_sources = dict(
+            db.execute(
+                f"SELECT source_id, last_success_at FROM prior.sources WHERE source_id IN ({placeholders})",
+                failed,
+            ).fetchall()
+        )
+        main_sources = dict(
+            db.execute(
+                f"SELECT source_id, last_success_at FROM main.sources WHERE source_id IN ({placeholders})",
+                failed,
+            ).fetchall()
+        )
+        for sid in failed:
+            if sid not in prior_sources:
+                raise ValueError(
+                    f"failed source missing from previous snapshot ({sid})"
+                )
+            if main_sources[sid] != prior_sources[sid]:
+                raise ValueError(
+                    f"failed source cannot alter last_success_at ({sid})"
+                )
         checks = [
             (
                 "artifacts",
@@ -366,7 +387,12 @@ def _parquet(db, folder):
         )
 
 
-def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> Delta:
+def compile_db(
+    c: Catalog,
+    target: Path = DB,
+    previous: Path | None = None,
+    baseline: Path | None = None,
+) -> Delta:
     folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder) as temp:
@@ -374,8 +400,8 @@ def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> D
         path = staging / target.name
         with closing(sqlite3.connect(path, uri=True)) as db:
             populate(db, c)
-            baseline = previous or (target if target.exists() else None)
-            plan = delta(db, previous, retention_baseline=baseline)
+            retention = previous or baseline or (target if target.exists() else None)
+            plan = delta(db, previous, retention_baseline=retention)
             _parquet(db, staging / "parquet")
             export_web(staging / "web", db, c)
         path.with_suffix(".sha256").write_text(

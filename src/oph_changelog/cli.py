@@ -9,6 +9,7 @@ from typing import get_args
 
 from .catalog import Catalog
 from .compile_db import DB, as_of, compile_db, delta, populate, readonly
+from .freshness import SOURCES_PATH, check_sources
 from .models import Specialty, Tier
 from .personal_overlay import personal_query
 from .verify import check_cache, scan_tree, verify_snapshot
@@ -25,6 +26,25 @@ def _parser():
             type=Path,
             help="D1 mirror from the previous successful sync (default: empty)",
         )
+        cmd.add_argument(
+            "--baseline",
+            type=Path,
+            help="Trusted last-published snapshot used to verify failed-source retention without changing d1.sql mode",
+        )
+    check = commands.add_parser("check-sources")
+    check.set_defaults(func=_check_sources)
+    check.add_argument(
+        "--sources",
+        nargs="+",
+        help="Subset of source_ids to probe (default: all configured sources)",
+    )
+    check.add_argument("--timeout", type=float, default=20.0)
+    check.add_argument("--dry-run", action="store_true")
+    check.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="Return non-zero exit code if any probed source recorded upstream-failure",
+    )
     public = commands.add_parser("query")
     public.set_defaults(func=_query)
     personal = commands.add_parser("personal-query")
@@ -91,7 +111,7 @@ def _catalog():
 
 
 def _compile(args):
-    plan = compile_db(_catalog(), previous=args.previous)
+    plan = compile_db(_catalog(), previous=args.previous, baseline=args.baseline)
     print(
         f"{DB} + {DB.parent}/parquet/*.parquet + {DB.parent}/web/*.json + {DB.parent}/d1*.sql"
     )
@@ -103,12 +123,35 @@ def _verify(args):
     verify_snapshot(DB)
     with closing(sqlite3.connect(":memory:", uri=True)) as db:
         populate(db, c)
-        baseline = args.previous or (DB if DB.exists() else None)
+        baseline = args.previous or args.baseline or (DB if DB.exists() else None)
         plan = delta(db, args.previous, retention_baseline=baseline)
     print(
         f"OK | 6 invariants | {len(get_args(Specialty))} subspecialties | {len(c.entities)} entities | {len(c.fees)} fees"
     )
     _show_plan(plan)
+
+
+def _check_sources(args):
+    updated = check_sources(
+        SOURCES_PATH,
+        only=set(args.sources) if args.sources else None,
+        timeout=args.timeout,
+        dry_run=args.dry_run,
+    )
+    failed = []
+    for source in updated:
+        print(
+            source.source_id,
+            source.status,
+            "success",
+            source.last_success_at.isoformat(),
+            "attempt",
+            source.last_attempt_at.isoformat(),
+        )
+        if source.status != "ok":
+            failed.append(source.source_id)
+    if args.fail_on_error and failed:
+        raise ValueError(f"upstream-failure recorded for: {', '.join(failed)}")
 
 
 def _show_plan(plan):
