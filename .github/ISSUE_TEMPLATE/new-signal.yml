@@ -1,0 +1,39 @@
+name: 새 안과 고시·가이드라인·분쟁사례 제안
+description: 임상의의 진료·처방·청구 판단에 영향을 주는 새로운 1차 원천 항목 추가를 제안합니다.
+title: "[제안] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: 유형
+      options:
+        - 복지부 고시 / 행정예고
+        - 심평원 급여기준 / 심사지침 / 공개심의사례
+        - 약가 / 비포괄 행위수가 / 치료재료·DRG
+        - 식약처 허가·안전성 서한 / NECA 신의료기술
+        - 실손보험 분쟁(금감원) / 의료분쟁(의료중재원·판례)
+        - 국제 1차 가이드라인 / 핵심 RCT
+    validations:
+      required: true
+  - type: textarea
+    id: clinical_impact
+    attributes:
+      label: 임상·청구 판단에 어떤 영향이 있나요?
+      description: 뉴스 헤드라인이 아니라 실제 진료실·청구 현장에서 바뀌는 판단 포인트를 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: source_url
+    attributes:
+      label: 공식 1차 원문 링크 또는 DOI/PMID
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 공개 저장소 안전 확인
+      options:
+        - label: 환자 개인정보나 저작권 제한 원문 전문을 붙여 넣지 않았습니다.
+          required: true
