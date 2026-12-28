@@ -23,11 +23,13 @@ const metadata = z.object({
   "io.modelcontextprotocol/clientCapabilities": z.object({}),
 });
 
-function json(body: unknown, status = 200) {
-  return Response.json(body, { status, headers: { "TDM-Reservation": "1" } });
+const tdmHeader = { "TDM-Reservation": "1" };
+
+function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
+  return Response.json(body, { status, headers: { ...tdmHeader, ...extra } });
 }
 function methodNotAllowed(allow: string) {
-  return new Response(null, { status: 405, headers: { Allow: allow } });
+  return new Response(null, { status: 405, headers: { ...tdmHeader, Allow: allow } });
 }
 
 function decodeName(value: string | null) {
@@ -48,10 +50,10 @@ async function mcp(request: Request, db: D1Database) {
   const h = request.headers;
   const origin = h.get("Origin");
   if (origin !== null && origin !== new URL(request.url).origin)
-    return new Response(null, { status: 403 });
+    return new Response(null, { status: 403, headers: tdmHeader });
   if (request.method !== "POST") return methodNotAllowed("POST");
   if (h.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json")
-    return new Response(null, { status: 415 });
+    return new Response(null, { status: 415, headers: tdmHeader });
 
   let id: string | number | null = null;
   const error = (code: number, message: string, status = 400, data?: object) =>
@@ -96,7 +98,7 @@ async function mcp(request: Request, db: D1Database) {
       requested: version,
     });
   }
-  if (id === null) return new Response(null, { status: 202 });
+  if (id === null) return new Response(null, { status: 202, headers: tdmHeader });
 
   const result = (value: object) =>
     json({
@@ -172,7 +174,7 @@ async function rest(url: URL, db: D1Database) {
       if (typeof value === "string" && /^\d+$/.test(value)) args[key] = Number(value);
     }
     const tool = url.searchParams.has("code") ? feeTool : crosswalkTool;
-    return json(await tool.call(db, args));
+    return json(await tool.call(db, args), 200, { "Cache-Control": "public, max-age=300" });
   } catch (e) {
     if (e instanceof z.ZodError) return json({ error: z.prettifyError(e) }, 400);
     return json({ status: "unavailable" }, 503);

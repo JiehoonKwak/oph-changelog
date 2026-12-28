@@ -9,7 +9,8 @@
 ```sh
 notes="$HOME/eye-notes"
 git init -b main "$notes"
-cat > "$notes/rvo.md" <<'MARKDOWN'
+if [ ! -e "$notes/rvo.md" ]; then
+  cat > "$notes/rvo.md" <<'MARKDOWN'
 ---
 entity_ids:
   - disease:rvo
@@ -19,7 +20,10 @@ entity_ids:
 
 반대 눈 시력과 발병 시점을 함께 확인하기.
 MARKDOWN
+fi
 ```
+
+이미 `$notes/rvo.md`가 있으면 기존 메모를 덮어쓰지 않고 그대로 유지합니다.
 
 식별자는 공개 프로젝트의 [용어 사전](../data/ontology/entities.jsonl)에서 복사하세요. 같은 약제라도 용량별로 식별자가 다를 수 있습니다. 한 항목에만 연결할 때는 기존 형식인 `entity_id: disease:rvo`도 쓸 수 있습니다. 두 형식을 한 파일에 섞거나 등록되지 않은 식별자를 쓰면 조회를 중단합니다. 머리말이 없는 파일은 건너뜁니다.
 

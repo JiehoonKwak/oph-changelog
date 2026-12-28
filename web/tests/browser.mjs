@@ -1,11 +1,14 @@
 import { preview } from "astro";
 import { chromium } from "playwright";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { topics, fees } from "../src/data.js";
 
-const folder = join("..", "synced", "raw-cache", "ui-verify");
+const folder = process.env.CI
+  ? join(tmpdir(), "oph-changelog-ui-verify")
+  : join("..", "synced", "raw-cache", "ui-verify");
 await mkdir(folder, { recursive: true });
 const errors = [];
 const browser = await chromium.launch();
@@ -96,8 +99,27 @@ try {
         assert(await visible("#dme-2022 .warning"));
         await page.check("#known");
         assert(!(await visible("#dme-2022 .warning")));
+        const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();
+        assert(await dmeCaseLink.isVisible(), "DME denial paragraph must cite hira-dme case artifact");
+        await dmeCaseLink.click();
+        assert(await visible("#references li#file-hira-dme:target"));
+        await fit();
+      } else if (slug === "pediatric-strabismus") {
+        const strabCaseLink = page.locator('article p:has-text("고개를 기울인다는 기록") a.note[href="#file-hira-strabismus-20151028"]').first();
+        assert(await strabCaseLink.isVisible(), "Strabismus denial paragraph must cite case artifact");
+        await strabCaseLink.click();
+        assert(await visible("#references li#file-hira-strabismus-20151028:target"));
+        await fit();
+      } else if (slug === "glaucoma") {
+        await page.selectOption("#indication", "disease:ocular_hypertension");
+        assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        await page.fill("#as-of", "2026-06-01");
+        await page.check("#known");
+        assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");
+        await page.uncheck("#known");
+        await page.fill("#as-of", "2027-01-01");
         await page.locator(".jump").click();
         await page.screenshot({ path: join(folder, width + "-chart.png") });
         assert.match(await page.locator("#fee-chart").innerText(), /1,037,190/);

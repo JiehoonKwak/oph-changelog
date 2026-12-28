@@ -1,7 +1,7 @@
 import sqlite3
 import subprocess
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -129,20 +129,123 @@ def test_carry_over_is_not_a_new_restriction(catalog):
         validate(catalog)
 
 
-def test_upstream_500_cannot_replace_good_snapshot(catalog, tmp_path):
+def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
+    prior = tmp_path / "prior.db"
     target = tmp_path / "oph.db"
+    compile_db(catalog, prior)
     compile_db(catalog, target)
-    original = target.read_bytes()
-    source = catalog.sources["hira"]
+    source = catalog.sources["mohw"]
     failure = source.after_attempt(
         source.last_attempt_at + timedelta(days=1), status_code=500
     )
     assert failure.last_success_at == source.last_success_at
     assert failure.status == "upstream-failure"
-    catalog.sources["hira"] = failure
-    with pytest.raises(ValueError, match="upstream-failure"):
+    # A failed crawl cannot be disguised as "ok" when last_attempt_at > last_success_at
+    with pytest.raises(ValidationError, match="inconsistent freshness"):
+        type(source).model_validate(failure.model_dump() | {"status": "ok"})
+    # Publishing a failed source with no baseline snapshot at all MUST fail
+    catalog.sources["mohw"] = failure
+    with pytest.raises(ValueError, match="requires a previous snapshot"):
+        compile_db(catalog, tmp_path / "fresh.db")
+    # Publishing source freshness failure against existing target (no --previous) retains snapshot
+    compile_db(catalog, target)
+    before_bytes = target.read_bytes()
+    dropped_no_prev = catalog.assertions.pop("dme-2023-184")
+    with pytest.raises(ValueError, match="failed source cannot modify retained clinical snapshot"):
         compile_db(catalog, target)
-    assert target.read_bytes() == original
+    assert target.read_bytes() == before_bytes
+    catalog.assertions["dme-2023-184"] = dropped_no_prev
+    # Publishing source freshness failure with intact clinical records and explicit --previous succeeds
+    plan = compile_db(catalog, target, previous=prior)
+    assert plan.count == 1
+    with closing(sqlite3.connect(target)) as db:
+        row = db.execute(
+            "SELECT status, last_success_at, last_attempt_at FROM sources WHERE source_id='mohw'"
+        ).fetchone()
+    assert row[0] == "upstream-failure"
+    assert datetime.fromisoformat(row[1]) == source.last_success_at
+    assert datetime.fromisoformat(row[2]) == failure.last_attempt_at
+    # Dropping a previously verified clinical record under a failed source MUST fail
+    before_bytes = target.read_bytes()
+    dropped = catalog.assertions.pop("dme-2023-184")
+    with pytest.raises(ValueError, match="failed source cannot modify retained clinical snapshot"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+    catalog.assertions["dme-2023-184"] = dropped
+    # Removing a dependent claim span under a failed source MUST fail
+    removed_span = catalog.evidence["dme-2023-184"].claim_spans.pop()
+    with pytest.raises(ValueError, match="claim_spans"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+    catalog.evidence["dme-2023-184"].claim_spans.append(removed_span)
+    # Removing a checked artifact link under a failed source MUST fail
+    gap = catalog.assertions["cosopt-current-gap"]
+    orig_checked = list(gap.checked_artifact_ids)
+    gap.checked_artifact_ids = [a for a in orig_checked if a != "list-2024-177"]
+    with pytest.raises(ValueError, match="checked_artifacts"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+    gap.checked_artifact_ids = orig_checked
+    # Sneaking in an artifact newer than last_success_at is also rejected
+    catalog.artifacts["mohw-222-annex"].retrieved_at = failure.last_attempt_at
+    with pytest.raises(ValueError, match="artifact newer than successful fetch"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+
+
+def test_strabismus_2010_cutoff_does_not_leak_2015_denial(catalog, tmp_path):
+    from oph_changelog.compile_db import as_of
+
+    target = tmp_path / "oph.db"
+    compile_db(catalog, target)
+    with closing(sqlite3.connect(target)) as db:
+        early = as_of(
+            db,
+            date(2010, 1, 1),
+            entity_id="disease:strabismus",
+            known_at=date(2010, 1, 1),
+        )
+        assert len(early["assertions"]) == 1
+        assert "인정하지 않았다" not in early["assertions"][0]["summary_ko"]
+        assert not any(e["role"] == "precedent" for e in early["assertions"][0]["evidence"])
+        later = as_of(
+            db,
+            date(2020, 2, 5),
+            entity_id="disease:strabismus",
+            known_at=date(2020, 2, 5),
+        )
+        assert any(e["role"] == "precedent" for e in later["assertions"][0]["evidence"])
+
+
+def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog):
+    catalog.assertions["cataract-iol-2026"].observed_at = date(2026, 12, 28)
+    with pytest.raises(ValueError, match="postdates all supporting publications"):
+        validate(catalog)
+
+
+def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(catalog, tmp_path):
+    from oph_changelog.compile_db import as_of
+
+    target = tmp_path / "oph.db"
+    compile_db(catalog, target)
+    with closing(sqlite3.connect(target)) as db:
+        cat = as_of(
+            db,
+            date(2026, 6, 1),
+            entity_id="disease:cataract",
+            known_at=date(2026, 6, 1),
+        )
+        cat_ids = {a["assertion_id"] for a in cat["assertions"]}
+        assert "cataract-iol-2026" in cat_ids
+        assert "cataract-iol-2027" not in cat_ids
+
+        oht = as_of(
+            db,
+            date(2026, 11, 5),
+            entity_id="disease:ocular_hypertension",
+        )
+        oht_ids = {a["assertion_id"] for a in oht["assertions"]}
+        assert "omidenepag-oht" in oht_ids
 
 
 def test_abort_actual_oversize_plan():

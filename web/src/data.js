@@ -102,6 +102,12 @@ export const sourcesFor = (a) => [
     ...a.checked_artifact_ids.map((id) => artifacts[id]),
   ]),
 ];
+export const inlineSourcesFor = (a) => [
+  ...new Set([
+    ...sourcesFor(a),
+    ...a.linked_precedent_ids.map(fileFor),
+  ]),
+];
 export const subjects = {
   retina: "disease:rvo",
   cataract_refractive: "disease:cataract",

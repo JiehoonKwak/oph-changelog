@@ -207,8 +207,9 @@ async function listEvents(db: D1Database, { subspecialty, limit }: z.infer<typeo
     FROM events p
     WHERE ? IS NULL OR p.event_id IN (
       SELECT a.event_id FROM artifacts a JOIN evidence e USING(artifact_id)
-      JOIN evidence_entities x USING(evidence_id) JOIN specialties s USING(entity_id)
-      WHERE s.subspecialty=?
+      JOIN evidence_entities x USING(evidence_id) JOIN entities n USING(entity_id)
+      JOIN specialties s USING(entity_id)
+      WHERE s.subspecialty=? AND n.entity_type != 'endpoint'
     )
     ORDER BY p.issued_at DESC,p.event_id LIMIT ?`,
     subspecialty ?? null,

@@ -31,9 +31,13 @@ jobs:
           uv run oph verify
           uv run pytest -q
           uv run oph compile
-      - name: Build Astro
+      - name: Build Astro and run browser verification
         working-directory: web
-        run: npm ci && npm run build
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run test:ui
       - name: Test the Worker against the compiled D1 data
         working-directory: worker
         run: npm ci && npm run typecheck && npm test
