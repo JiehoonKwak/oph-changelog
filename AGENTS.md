@@ -9,7 +9,7 @@
 ## Non-Negotiable Constraints
 
 - **License**: Original work is `MITNC-1.1` (`the-shop/mitnc`). Respect upstream rights: Korean Copyright Act Art. 7 (statutes/MOHW notices), KOGL Type 1 (attribution required), KOGL Type 4 & copyrighted literature (metadata, structured numeric facts, and official links only — never mirror full text or raw binary files into Git).
-- **Zero Anthropic**: Do not add Anthropic SDKs, Claude Actions, Claude review bots, or Anthropic API calls anywhere in this repository.
+- **Provider restriction**: Keep the excluded AI provider out of the entire repository, including SDKs, Actions, review bots, API calls and documentation. Use the official OpenAI Codex GitHub App for PR review.
 - **Free Tier Discipline**: Architecture targets GitHub Public + Cloudflare Free Tier (Pages + D1 incremental ophthalmology-only upsert + Workers `/mcp`, no R2) + M1 always-on runner for Korean-IP collection and draft PR generation.
 - **Python Tooling**: Use `uv` for all Python dependencies and commands. Use `rhwp export-tables --json` (not `export-structure --mode clause`) for HIRA 2-column drug notice HWPs, and decode CP949 filenames in HIRA ZIP archives.
 

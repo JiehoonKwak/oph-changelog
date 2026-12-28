@@ -1,0 +1,69 @@
+---
+import Layout from "../components/Layout.astro";
+import Search from "../components/Search.astro";
+import Timeline from "../components/Timeline.astro";
+import {
+  labels,
+  entities,
+  assertions,
+  events,
+  topics,
+  keyword,
+  grouped,
+  related,
+} from "../data.js";
+const size = (o) => Object.keys(o).length;
+---
+
+<Layout title="분야별 진료 기준">
+  <section class="intro">
+    <p class="date">{topics[0].as_of} 기준</p>
+    <h1>안과 진료 기준과 변경 이력</h1>
+    <p>
+      진료일에 맞춰 임상 근거와 허가사항, 급여 기준과 심의사례를 대조하세요.
+    </p>
+    <Search placeholder="질환, 약제, 수술명 또는 고시 번호 검색" />
+    <p class="meta">
+      용어 {size(entities)}개 · 기준과 근거 {size(assertions)}건 · 변경 및 연구
+      기록 {size(events)}건
+    </p>
+  </section>
+  <div class="columns">
+    <section data-group>
+      <h2>분야별 기준</h2>
+      <ul class="directory">
+        {
+          topics.map((t) => (
+            <li
+              data-search={
+                keyword(t.entity_ids) +
+                " " +
+                t.summary_ko +
+                " " +
+                t.body +
+                " " +
+                grouped
+                  .filter((e) => related(e, t))
+                  .map((e) => e.notice_number)
+                  .join(" ")
+              }
+            >
+              <a href={"/topics/" + t.topic_id + "/"}>
+                <>
+                  <strong>{labels[t.subspecialty]}</strong>
+                  <span>{t.title_ko}</span>
+                  <span aria-hidden="true">→</span>
+                </>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+    <section data-group>
+      <h2>최근 변경 <a href="/changelog/">전체 이력 →</a></h2><Timeline
+        compact
+      />
+    </section>
+  </div></Layout
+>

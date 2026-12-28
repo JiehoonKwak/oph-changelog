@@ -1,0 +1,19 @@
+---
+import Layout from "../components/Layout.astro";
+import Timeline from "../components/Timeline.astro";
+import Search from "../components/Search.astro";
+---
+
+<Layout title="변경 이력"
+  ><div class="read">
+    <div class="intro">
+      <h1>변경 이력</h1>
+      <p>
+        발령일과 공개일 순으로 정리했습니다. 수정 첨부와 후속 수가표는 해당
+        고시에서 함께 볼 수 있습니다.
+      </p>
+      <Search placeholder="고시 번호, 자료명 또는 약제 검색" />
+    </div>
+    <Timeline />
+  </div></Layout
+>

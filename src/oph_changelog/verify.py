@@ -63,6 +63,8 @@ def scan_file(path: Path, raw: bytes):
     body = raw.decode("utf-8")
     if path.parts[:2] == ("tests", "recall") and path.suffix == ".py":
         body = body.replace("synced/raw-cache", "")
+    if path.as_posix() == "docs/personal-overlay.md":
+        body = body.replace("`oph-personal`", "")
     _require(not _RRN.search(body), f"RRN: {path}")
     if path.suffix == ".md":
         _require(

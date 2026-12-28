@@ -2,7 +2,7 @@
 
 import csv
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -17,6 +17,7 @@ from .models import (
     PolicyEvent,
     SourceFreshness,
 )
+from .publication import read_topics
 
 
 def _index(path, model, key):
@@ -54,6 +55,8 @@ class Catalog:
     sources: dict[str, SourceFreshness]
     fees: list[FeeRecord]
     assumptions: FormulaNotes
+    topics: list[dict] = field(default_factory=list)
+    titles: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def read(cls, data: Path = Path("data")):
@@ -72,10 +75,19 @@ class Catalog:
         )
         if unexpected:
             raise ValueError(f"unvalidated data files: {sorted(unexpected)}")
-        return cls(
+        result = cls(
             *(_index(data / path, *config) for path, config in tables.items()),
             list(_fees(data / "fees/drg.csv")),
             FormulaNotes.model_validate(
                 yaml.safe_load((data / "fees/assumptions.yaml").read_text())
             ),
         )
+        result.titles = yaml.safe_load(
+            (data.parent / "content/events.yaml").read_text()
+        )
+        if result.titles.keys() != result.events.keys() or not all(
+            isinstance(s, str) and s.strip() for s in result.titles.values()
+        ):
+            raise ValueError("missing or orphaned event headline")
+        result.topics = read_topics(data.parent / "content" / "topics", result)
+        return result

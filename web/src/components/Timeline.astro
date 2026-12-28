@@ -1,0 +1,89 @@
+---
+import {
+  grouped,
+  related,
+  eventLabel,
+  eventTypes,
+  keyword,
+  topics,
+  labels,
+} from "../data.js";
+import Files from "./Files.astro";
+const { compact = false } = Astro.props;
+const latest = grouped
+  .filter(
+    (e) =>
+      !["pivotal_trial", "observational_study", "guideline_update"].includes(
+        e.event_type,
+      ),
+  )
+  .slice(0, 5);
+---
+
+<ol class:list={["timeline", { compact }]}>
+  {
+    grouped.map((e) => {
+      const { issued_at, effective_from } = e.lifecycle_dates;
+      const links = topics.filter((t) => related(e, t));
+      return (
+        <li
+          id={e.event_id}
+          hidden={compact && !latest.includes(e)}
+          data-extra={(compact && !latest.includes(e)) || undefined}
+          data-search={
+            e.event_id +
+            " " +
+            (e.summary || "") +
+            " " +
+            keyword(e.ids) +
+            " " +
+            (e.notice_number || "") +
+            " " +
+            e.files.map((a) => a.filename_raw).join(" ")
+          }
+        >
+          <div class="event-date">
+            <time>{issued_at}</time>{" "}
+            {e.notice_number ? eventLabel(e) : eventTypes[e.event_type]}
+          </div>
+          {compact ? (
+            <a class="short" href={"/changelog/#" + e.event_id}>
+              {e.title}
+            </a>
+          ) : (
+            <>
+              <h2>{e.title}</h2>
+              {issued_at !== effective_from && (
+                <p class="meta">시행일 {effective_from}</p>
+              )}
+              {e.summary && <p>{e.summary}</p>}
+              {e.files.some((f) => f.published_at > issued_at) && (
+                <p class="meta">
+                  후속 자료{" "}
+                  {Array.from(
+                    new Set(
+                      e.files
+                        .filter((f) => f.published_at > issued_at)
+                        .map((f) => f.published_at),
+                    ),
+                  ).join(", ")}
+                </p>
+              )}
+              <div class="event-actions">
+                <details>
+                  <summary>원문과 첨부 {e.files.length}건</summary>
+                  <Files files={e.files} />
+                </details>
+                {links.map((t) => (
+                  <a href={"/topics/" + t.topic_id + "/"}>
+                    {labels[t.subspecialty]}
+                  </a>
+                ))}
+              </div>
+            </>
+          )}
+        </li>
+      );
+    })
+  }
+</ol>

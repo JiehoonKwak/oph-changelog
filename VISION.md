@@ -16,7 +16,7 @@ Provide Korean ophthalmologists—and the author returning to clinical practice 
    - Check (delivery gate): `oph-verify` passes with 0 schema, foreign-key, or bi-temporal overlap errors across all 9 subspecialties at baseline (`as-of 2027-01-01`).
 2. **Provenance-enforced separation of facts, precedents, and interpretation.** Every factual claim carries a verifiable upstream artifact SHA-256 and exact locator (`claim_spans`); numeric coverage cutoffs are paired with linked HIRA public review precedents (`공개심의사례`) so the site never falsely implies unconditional reimbursement.
    - Check (delivery gate): Planted-fault tests injecting an unsourced fact, a missing locator, or an unlinked denial precedent fail CI deterministically.
-3. **High-recall automated daily curation with independent cross-model review.** M1 collects Korean-IP and global open sources, parses attachments (`rhwp`, `openpyxl`, `pypdf`), deduplicates follow-up artifacts into single `PolicyEvent`s, performs clause-level diffs separating `substantive_change` from `carry_forward`, and opens structured PRs reviewed by the official OpenAI Codex GitHub App (zero Anthropic).
+3. **High-recall automated daily curation with independent cross-model review.** M1 collects Korean-IP and global open sources, parses attachments (`rhwp`, `openpyxl`, `pypdf`), deduplicates follow-up artifacts into single `PolicyEvent`s, performs clause-level diffs separating `substantive_change` from `carry_forward`, and opens structured PRs reviewed by the official OpenAI Codex GitHub App.
    - Check (delivery gate): Golden Clinical Recall Harness passes all verified exemplars (`2026-222` CRVO vs carry-forward nAMD, `2024-235 수정2`, `2024-08-30` macular atrophy denial, `2026-261` + `12/28` DRG ZIP merge + exact `C05100` XLSX fees) and fails when any exemplar invariant is intentionally broken.
 4. **Strict public/private separation and `MITNC-1.1` rights hygiene.** Original work is licensed under `MITNC-1.1` (No Capture) with `TDM-Reservation: 1`; upstream rights (Korean Copyright Act Art. 7, KOGL Type 1 vs Type 4, publisher copyrights) are strictly enforced; personal/proprietary notes (EyeWiki, textbooks, Zotero, hospital IRB protocols) live exclusively in a separate private `oph-personal` repo merged only locally via SQLite `ATTACH`.
    - Check (delivery gate): CI leak/rights scanner blocks any private overlay path, EyeWiki body text, KOGL-4 full-text copy, raw upstream binary attachment in tracked Git, or PHI pattern.
@@ -32,5 +32,5 @@ Provide Korean ophthalmologists—and the author returning to clinical practice 
 
 - Never trade away clinical scope or publication-ready quality for a toy MVP.
 - Prefer structured entities, graphs, exact tables, and clear conclusions over verbose AI prose.
-- Zero Anthropic anywhere in tooling, reviews, or pipelines.
+- Keep the excluded AI provider out of tooling, reviews and pipelines, as specified in `AGENTS.md`.
 - Shared visual, quality, and review preferences live in `~/.agents/rules/DESIGN_PREFERENCES.md`, `~/.agents/rules/design/web-ui.md`, `~/.agents/rules/QUALITY_PREFERENCES.md`, and `~/.agents/rules/REVIEW.md`.

@@ -1,0 +1,121 @@
+"""Validate the Korean reference and export only public, date-selectable records."""
+
+import json
+import re
+from datetime import date
+from pathlib import Path
+from typing import get_args
+
+import yaml
+from pydantic import Field
+
+from .models import Record, Specialty, Text
+
+
+class Topic(Record):
+    subspecialty: Specialty
+    topic_id: Text
+    entity_ids: list[Text] = Field(min_length=1)
+    as_of: date
+    title_ko: Text
+    summary_ko: Text
+
+
+def read_topics(folder: Path, catalog):
+    topics = {}
+    for path in sorted(folder.glob("*.md")):
+        raw = path.read_text()
+        if not raw.startswith("---\n"):
+            raise ValueError(f"missing frontmatter: {path}")
+        header, _, body = raw[4:].partition("\n---\n")
+        topic = Topic.model_validate(yaml.safe_load(header))
+        key = topic.subspecialty
+        if key in topics or topic.topic_id != key.replace("_", "-") or not body.strip():
+            raise ValueError(f"duplicate or incomplete topic: {path}")
+        if not set(topic.entity_ids) <= catalog.entities.keys():
+            raise ValueError(
+                f"unknown topic entity: {set(topic.entity_ids) - catalog.entities.keys()}"
+            )
+        rules = [
+            r
+            for r in catalog.assertions.values()
+            if r.subject_entity_id in topic.entity_ids
+            and r.indication_entity_id in topic.entity_ids
+        ]
+        cited = set(re.findall(r"\{\{([^{}]+)\}\}", body))
+        for paragraph in body.strip().split("\n\n"):
+            if not paragraph.startswith("## ") and "{{" not in paragraph:
+                raise ValueError(f"missing paragraph citation: {key}")
+        missing = cited - {r.assertion_id for r in rules}
+        active = {
+            r.assertion_id
+            for r in rules
+            if r.valid_from <= topic.as_of <= (r.valid_to or date.max)
+        }
+        if active - cited:
+            raise ValueError(f"uncited active records: {key} {active - cited}")
+        if missing or not cited:
+            raise ValueError(f"invalid topic citations: {key} {missing}")
+        if not any(r.status == "verified" and r.assertion_id in active for r in rules):
+            raise ValueError(f"no verified baseline: {key}")
+        if re.search(r"<[a-zA-Z!/]|\[|https?://", body):
+            raise ValueError(
+                f"use evidence links, not raw HTML or external embeds: {key}"
+            )
+        topics[key] = dict(
+            topic.model_dump(mode="json"),
+            body=body.strip(),
+            assertion_ids=[r.assertion_id for r in rules],
+        )
+    if (
+        set(topics) != set(get_args(Specialty))
+        or len({t["as_of"] for t in topics.values()}) != 1
+    ):
+        raise ValueError("incomplete nine-specialty baseline")
+    return [topics[k] for k in get_args(Specialty)]
+
+
+def export_web(folder, db, c):
+    folder.mkdir()
+
+    def write(name, value):
+        (folder / name).write_text(
+            json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n"
+        )
+
+    def records(collection):
+        return {
+            key: record.model_dump(mode="json", exclude_none=True)
+            for key, record in collection.items()
+        }
+
+    flags = dict(db.execute("SELECT assertion_id,gap_flags FROM assertions"))
+    rules = records(c.assertions)
+    for key, row in rules.items():
+        row["gap_flags"] = json.loads(flags[key])
+    write(
+        "reference.json",
+        {
+            "topics": c.topics,
+            "entities": records(c.entities),
+            "events": {
+                key: event | {"title_ko": c.titles[key]}
+                for key, event in records(c.events).items()
+            },
+            "artifacts": records(c.artifacts),
+            "evidence": records(c.evidence),
+            "assertions": rules,
+            "sources": records(c.sources),
+        },
+    )
+    cursor = db.execute(
+        "SELECT * FROM fees WHERE stay_days<=6 AND time_modifier='기본' AND copay_rate_pct=20 ORDER BY code,stay_days,total_krw DESC"
+    )
+    columns = [r[0] for r in cursor.description]
+    write(
+        "fees.json",
+        {
+            "rows": [dict(zip(columns, row, strict=True)) for row in cursor],
+            "assumptions": c.assumptions.model_dump(),
+        },
+    )

@@ -1,0 +1,92 @@
+---
+import "../styles/site.css";
+import { topics } from "../data.js";
+const {
+  title,
+  description = "안과 진료일에 맞춘 임상 근거, 허가사항, 급여 기준과 심의사례",
+} = Astro.props;
+const path = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="ko">
+  <head
+    ><meta charset="utf-8" /><meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    /><title>{title} | 안과 기준서</title><meta
+      name="description"
+      content={description}
+    /><link rel="icon" href="/eye.svg" /></head
+  >
+  <body
+    ><a class="skip" href="#main">본문으로</a>
+    <header class="bar">
+      <nav class="wrap" aria-label="주 메뉴">
+        <a href="/" class="brand"
+          ><img src="/eye.svg" alt="" width="40" height="36" />안과 기준서</a
+        >
+        <div class="navlinks">
+          {
+            [
+              ["/", "분야별 기준"],
+              ["/changelog/", "변경 이력"],
+              ["/sources/", "출처"],
+            ].map(([url, label]) => (
+              <a
+                href={url}
+                aria-current={
+                  path === url || (url === "/" && path.startsWith("/topics/"))
+                    ? "page"
+                    : undefined
+                }
+              >
+                {label}
+              </a>
+            ))
+          }
+        </div>
+        <button
+          type="button"
+          id="theme"
+          aria-label="어두운 화면으로 전환"
+          aria-pressed="false"
+          ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"
+            ><circle
+              cx="12"
+              cy="12"
+              r="9"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"></circle><path
+              d="M12 3a9 9 0 010 18Z"
+              fill="currentColor"></path></svg
+          ></button
+        >
+      </nav>
+    </header>
+    <main class="wrap" id="main"><slot /></main>
+    <footer class="wrap">
+      <div>
+        <a href="/">안과 기준서</a>
+        <span>기준일 {topics[0].as_of}</span>
+        <a href="/license.txt">MITNC-1.1</a>
+      </div>
+      <p>
+        수록 범위 밖의 자료는 조회되지 않습니다. 진료와 청구 전에는 해당 날짜의
+        고시 원문과 품목별 허가사항을 확인하세요.
+      </p>
+    </footer>
+    <script>
+      const toggle = document.querySelector("#theme");
+      toggle.addEventListener("click", () => {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        toggle.setAttribute("aria-pressed", String(dark));
+        toggle.setAttribute(
+          "aria-label",
+          dark ? "밝은 화면으로 전환" : "어두운 화면으로 전환",
+        );
+      });
+    </script></body>
+</html>

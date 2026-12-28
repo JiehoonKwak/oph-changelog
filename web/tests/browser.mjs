@@ -1,0 +1,140 @@
+import { preview } from "astro";
+import { chromium } from "playwright";
+import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { topics, fees } from "../src/data.js";
+
+const folder = join("..", "synced", "raw-cache", "ui-verify");
+await mkdir(folder, { recursive: true });
+const errors = [];
+const browser = await chromium.launch();
+const site = await preview({ server: { host: "127.0.0.1", port: 0 } });
+try {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({
+      viewport: { width, height: width > 400 ? 1000 : 844 },
+      locale: "ko-KR",
+      colorScheme: "dark",
+      baseURL: "http://127.0.0.1:" + site.port,
+    });
+    page.setDefaultTimeout(4500);
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    const fit = async () =>
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+        page.url(),
+      );
+    const visible = (selector) => page.locator(selector).isVisible();
+    for (const path of [
+      "/",
+      "/changelog/",
+      "/sources/",
+      ...topics.map((t) => "/topics/" + t.topic_id + "/"),
+    ]) {
+      assert.equal((await page.goto(path)).status(), 200);
+      assert.doesNotMatch(
+        await page.locator("body").innerText(),
+        /undefined|NaN|\{\{/,
+      );
+      const slug = path.split("/").at(-2) || "home";
+      const capture = [
+        "home",
+        "retina",
+        "cataract-refractive",
+        "sources",
+        "changelog",
+      ].includes(slug);
+      for (const theme of ["light", "dark"]) {
+        if (theme === "dark") await page.locator("#theme").click();
+        assert.equal(
+          await page.evaluate(
+            () => getComputedStyle(document.documentElement).colorScheme,
+          ),
+          theme,
+        );
+        await fit();
+        if (capture)
+          await page.screenshot({
+            path: join(folder, [width, theme, slug].join("-") + ".png"),
+          });
+      }
+      if (path === "/") {
+        await page.fill("#search", "2026-222");
+        assert(await visible('a[href="/topics/retina/"]'));
+        assert(await visible("#mohw-notice-2026-222"));
+        await page.fill("#search", "");
+        assert.equal(await page.locator(".directory a:visible").count(), 9);
+      } else if (path === "/changelog/") {
+        const drg = page.locator("#mohw-notice-2026-261");
+        await drg.locator("summary").click();
+        for (const n of ["12423", "12448"])
+          assert(
+            await drg
+              .locator('a[href*="' + n + '"]')
+              .first()
+              .isVisible(),
+          );
+        await fit();
+      } else if (slug === "retina") {
+        await page.fill("#as-of", "2026-10-15");
+        assert(await visible("#rvo-2024"));
+        assert(!(await visible("#rvo-2026")));
+        await page.fill("#as-of", "2026-11-05");
+        assert(!(await visible("#rvo-2024")));
+        assert.match(
+          await page.locator("#rvo-2026:visible").innerText(),
+          /CRVO/,
+        );
+        assert(await visible("#hira-8"));
+        await page.selectOption("#indication", "disease:dme");
+        await page.fill("#as-of", "2022-08-19");
+        assert(await visible("#dme-2022 .warning"));
+        await page.check("#known");
+        assert(!(await visible("#dme-2022 .warning")));
+        await fit();
+      } else if (slug === "cataract-refractive") {
+        await page.locator(".jump").click();
+        await page.screenshot({ path: join(folder, width + "-chart.png") });
+        assert.match(await page.locator("#fee-chart").innerText(), /1,037,190/);
+        for (const code of new Set(fees.rows.map((r) => r.code))) {
+          await page.selectOption("#code", code);
+          for (const day of new Set(fees.rows.map((r) => r.stay_days))) {
+            await page.selectOption("#days", String(day));
+            const expected = fees.rows.filter(
+              (r) => r.code === code && r.stay_days === day,
+            );
+            assert.equal(expected.length, 5);
+            assert.deepEqual(
+              await page.locator(".values td").allTextContents(),
+              expected.flatMap((r) =>
+                [r.insurer_krw, r.patient_krw, r.total_krw].map((n) =>
+                  n.toLocaleString("ko-KR"),
+                ),
+              ),
+            );
+            await fit();
+          }
+        }
+        await page.fill("#as-of", "2026-12-31");
+        assert(!(await visible("#fee-chart")));
+      }
+      if (path.startsWith("/topics/")) {
+        await page.locator(".note").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      }
+    }
+    console.log(width + "px · all routes, both themes and controls OK");
+    await page.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log("No console or page errors");
+} finally {
+  await browser.close();
+  await site.stop();
+}

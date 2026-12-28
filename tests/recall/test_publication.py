@@ -1,0 +1,134 @@
+"""Regressions where a product, dose, or procedure might silently inherit a rule."""
+
+import json
+import shutil
+import subprocess
+from contextlib import closing
+from datetime import date
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+
+from oph_changelog.compile_db import as_of, readonly
+from oph_changelog.publication import read_topics
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_cli_by_indication(snapshot):
+    output = subprocess.check_output(
+        ["oph", "query", "--as-of", "2026-11-05", "--entity", "disease:rvo"],
+        cwd=snapshot.parent.parent,
+    )
+    rows = {a["assertion_id"]: a["status"] for a in json.loads(output)["assertions"]}
+    assert rows["rvo-2026"] == rows["mfds-8"] == "verified"
+    assert rows["hira-8"] == "unverified_gap" and "rvo-2024" not in rows
+
+
+def test_vabysmo_pfs_listing_and_criteria(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def pfs(day):
+            return as_of(db, day, entity_id="drug:faricimab_pfs")["assertions"]
+
+        assert not pfs(date(2026, 3, 31))
+        rows = pfs(date(2026, 4, 1))
+    assert {a["assertion_id"] for a in rows} == {"vabysmo-pfs-namd", "vabysmo-pfs-dme"}
+    for rule in rows:
+        citations = {e["evidence_id"]: e for e in rule["evidence"]}
+        assert citations["listing-645001661"]["event_id"] == "mohw-notice-2026-58"
+        assert citations["vabysmo-pfs-basis"]["event_id"] == "mohw-notice-2026-69"
+        assert (
+            citations["faricimab-2026-" + rule["indication_entity_id"].split(":")[1]][
+                "change_kind"
+            ]
+            == "carry_forward"
+        )
+        assert all(e["locators"] and len(e["sha256"]) == 64 for e in citations.values())
+
+
+@pytest.mark.parametrize(
+    ("name", "pmid", "nct", "treated", "enrolled"),
+    [
+        ("pulsar", "40876598", "NCT04423718", 1009, 1011),
+        ("photon", "41223900", "NCT04429503", 658, 660),
+    ],
+)
+def test_publication_vs_registry(catalog, name, pmid, nct, treated, enrolled):
+    paper, registry = [
+        catalog.evidence[name + suffix] for suffix in ("-96w", "-registry")
+    ]
+    p, r = paper.structured_payload, registry.structured_payload
+    assert p.pmid == pmid and p.nct_id == r.nct_id == nct
+    assert "96w" in p.endpoint and "48w" in r.endpoint
+    assert p.population_n == treated and r.population_n == enrolled
+    for key, record in [(pmid, paper), (nct, registry)]:
+        file = catalog.artifacts[record.artifact_id]
+        assert key in file.source_url and file.sha256 == record.artifact_sha256
+    cache = ROOT / "synced/raw-cache/retina"
+    xml = cache / (pmid + ".xml")
+    if xml.exists():
+        root = ElementTree.parse(xml)
+        assert root.findtext(".//MedlineCitation/PMID") == pmid
+        assert nct in "".join(root.getroot().itertext())
+    study = cache / (nct + ".json")
+    if study.exists():
+        protocol = json.loads(study.read_text())["protocolSection"]
+        assert protocol["identificationModule"]["nctId"] == nct
+        assert protocol["designModule"]["enrollmentInfo"]["count"] == enrolled
+
+
+def test_nine_specialty_publication(snapshot):
+    data = json.loads((snapshot.parent / "web/reference.json").read_text())
+    assert len(data["topics"]) == 9
+    assert {k for t in data["topics"] for k in t["assertion_ids"]} == data[
+        "assertions"
+    ].keys()
+    rules = data["assertions"]
+    assert rules["strabismus-surgery-criteria"]["linked_precedent_ids"] == [
+        "strabismus-head-tilt-denial"
+    ]
+    assert rules["tepezza-coverage"]["gap_flags"] == ["label_without_reimbursement"]
+    assert rules["fundus-drnoon-007"]["valid_from"] == "2026-12-01"
+    assert "비급여" in rules["fundus-drnoon-007"]["summary_ko"]
+    for key in (
+        "hydrus-product-gap",
+        "ipl-coverage-gap",
+        "cataract-iol-products",
+        "myopia-atropine-coverage",
+        "mogad-rituximab-gap",
+        "optic-neuritis-plex-gap",
+        "uveitis-anterior-adalimumab-gap",
+        "ogi-vitrectomy-coverage",
+    ):
+        assert (
+            rules[key]["status"] == "unverified_gap"
+            and rules[key]["checked_artifact_ids"]
+        )
+    evidence = data["evidence"]
+    assert (
+        evidence["iol-deduction-2026"]["structured_payload"]["iol_exclusion_krw"]
+        == 129300
+    )
+    assert (
+        evidence["iol-deduction-2027"]["structured_payload"]["iol_exclusion_krw"]
+        == 139400
+    )
+    assert evidence["piggyback-note-2027"]["change_kind"] == "carry_forward"
+    for key, values in [
+        ("schlemm-copay-evidence", {"자504차(1)", "50%", "250098"}),
+        ("mogad-plex-269", {"acute_MOGAD", "concurrent_IVIG_excluded"}),
+        ("uveitis-adalimumab-2026", {"first_assessment_wk6", "reassess_every_8w"}),
+        ("uveitis-dex-700", {"one_per_eye", "additional_requires_opinion"}),
+        ("vabysmo-pfs-basis", {"2026-42", "2026-69", "2026-04-01"}),
+    ]:
+        assert values <= {s["quote_or_value"] for s in evidence[key]["claim_spans"]}
+
+
+def test_unrelated_citation_rejected(catalog, tmp_path):
+    shutil.copytree(ROOT / "content/topics", tmp_path / "topics")
+    retina = tmp_path / "topics/retina.md"
+    retina.write_text(retina.read_text() + "\n{{ipl-coverage-gap}}\n")
+    with pytest.raises(ValueError, match="invalid topic citations"):
+        read_topics(retina.parent, catalog)

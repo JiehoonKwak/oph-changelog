@@ -86,7 +86,13 @@ def test_revisions_and_search(db):
     assert (key,) in db.execute(
         "SELECT entity_id FROM search WHERE search MATCH '히알루론산'"
     ).fetchall()
-    (rule,) = as_of(db, date(2024, 12, 1), entity_id=key)["assertions"]
+    rules = {
+        r["assertion_id"]: r
+        for r in as_of(db, date(2024, 12, 1), entity_id=key)["assertions"]
+    }
+    assert rules.keys() == {"ha-dry-eye", "ha-multidose"}
+    assert rules["ha-multidose"]["qualifiers"] == {"form": "multidose"}
+    rule = rules["ha-dry-eye"]
     assert any(
         e["structured_payload"].get("tubes_per_day") == 6 for e in rule["evidence"]
     )
@@ -220,7 +226,9 @@ def test_evidence_cache_matches(catalog):
             (facts,) = [
                 e
                 for e in catalog.evidence.values()
-                if e.artifact_id == key and e.structured_payload.scope == "dme"
+                if e.artifact_id == key
+                and A2 in e.entity_ids
+                and e.structured_payload.scope == "dme"
             ]
             assert facts.clause_path == item.locator + "/나."
             assert ("10%" in item.clauses.get("나./1)/가)", "")) == (

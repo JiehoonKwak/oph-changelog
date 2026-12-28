@@ -1,0 +1,201 @@
+---
+import {
+  entities,
+  events,
+  citationLabel,
+  fileFor,
+  sourcesFor,
+  subjects,
+} from "../data.js";
+const { topic, rules } = Astro.props;
+const tracks = {
+  clinical_evidence: "임상 근거",
+  mfds_label: "식약처 허가",
+  hira_coverage: "심평원 급여·심의사례",
+  real_world_practice: "현장 관행",
+};
+const states = {
+  verified: "확인",
+  unverified_gap: "미확인",
+  institution_specific: "기관별 판단",
+  disputed: "이견 있음",
+};
+const indications = [...new Set(rules.map((a) => a.indication_entity_id))];
+const initial = subjects[topic.subspecialty] || indications[0];
+---
+
+<section aria-labelledby="compare" id="crosswalk">
+  <h2 id="compare">진료일별 기준 대조</h2>
+  <div class="controls">
+    <label
+      >질환·행위 <select id="indication"
+        >{
+          indications.map((id) => (
+            <option value={id} selected={id === initial}>
+              {entities[id].names.ko}
+            </option>
+          ))
+        }</select
+      ></label
+    >
+    <label
+      >진료일 <input
+        type="date"
+        id="as-of"
+        value={topic.as_of}
+        required
+      /></label
+    >
+    <label><input type="checkbox" id="known" /> 진료일까지 공개된 자료만</label>
+  </div>
+  <p class="meta" role="status" id="range">미확인은 비급여 판정이 아닙니다.</p>
+  <table class="crosswalk">
+    <thead
+      ><tr
+        >{
+          Object.values(tracks).map((label) => <th scope="col">{label}</th>)
+        }</tr
+      ></thead
+    >
+    <tbody
+      ><tr
+        >{
+          Object.entries(tracks).map(([track, label]) => (
+            <td>
+              <strong class="mobile-label">{label}</strong>
+              {rules
+                .filter((a) => a.track === track)
+                .sort(
+                  (a, b) =>
+                    Number(
+                      b.gap_flags.includes("label_without_reimbursement"),
+                    ) -
+                    Number(a.gap_flags.includes("label_without_reimbursement")),
+                )
+                .map((a) => {
+                  const coverage = track === "hira_coverage";
+                  const verified = a.status === "verified";
+                  const files = sourcesFor(a);
+                  const caseWarning = a.gap_flags.includes(
+                    "precedent_denial_despite_cutoff",
+                  );
+                  return (
+                    <article
+                      id={a.assertion_id}
+                      data-indication={a.indication_entity_id}
+                      data-from={a.valid_from}
+                      data-to={a.valid_to}
+                      data-end={a.end_observed_at}
+                      data-observed={a.observed_at}
+                      hidden={
+                        a.indication_entity_id !== initial ||
+                        a.valid_from > topic.as_of ||
+                        a.valid_to < topic.as_of
+                      }
+                    >
+                      <strong>{entities[a.subject_entity_id].names.ko}</strong>
+                      <div class:list={["state", { warning: !verified }]}>
+                        {states[a.status]} ·{" "}
+                        {verified
+                          ? a.valid_from + "부터"
+                          : a.observed_at + " 확인 시점"}
+                      </div>
+                      <p>
+                        {coverage && (
+                          <b>{verified ? "공식 기준" : "확인 범위"}　</b>
+                        )}
+                        {a.summary_ko}
+                      </p>
+                      {coverage && (
+                        <div class="cases">
+                          <b>심의사례　</b>
+                          {a.linked_precedent_ids.map((id) => {
+                            const file = fileFor(id);
+                            return (
+                              <a
+                                data-published={file.published_at}
+                                class="warning"
+                                href={file.source_url}
+                              >
+                                {caseWarning
+                                  ? "수치 충족에도 불인정"
+                                  : "불인정 사례"}{" "}
+                                (
+                                {
+                                  events[file.event_id].lifecycle_dates
+                                    .issued_at
+                                }
+                                )
+                              </a>
+                            );
+                          })}
+                          <span hidden={!!a.linked_precedent_ids.length}>
+                            연결된 사례 없음
+                          </span>
+                        </div>
+                      )}
+                      <div class="citations">
+                        <b>
+                          {verified
+                            ? coverage
+                              ? "고시·원문"
+                              : "원문"
+                            : "검토 자료"}
+                          　
+                        </b>
+                        {files.map((f) => (
+                          <a
+                            data-published={f.published_at}
+                            title={f.filename_raw}
+                            href={f.source_url}
+                          >
+                            {citationLabel(f)}
+                          </a>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              <span class="empty">미수록</span>
+            </td>
+          ))
+        }</tr
+      ></tbody
+    >
+  </table>
+</section>
+<script>
+  const date = document.querySelector<HTMLInputElement>("#as-of")!;
+  const known = document.querySelector<HTMLInputElement>("#known")!;
+  const indication = document.querySelector<HTMLSelectElement>("#indication")!;
+  const all = (selector: string) =>
+    document.querySelectorAll<HTMLElement>(selector);
+  function showDay() {
+    const day = date.value;
+    const cutoff = known.checked ? day : "9999-12-31";
+    for (const el of all("[data-published]"))
+      el.hidden = el.dataset.published! > cutoff;
+    for (const el of all(".cases span"))
+      el.hidden = !!el.parentNode!.querySelector("a:not([hidden])");
+    for (const el of all("[data-from]")) {
+      const { from, to, observed, end, indication: id } = el.dataset;
+      el.hidden =
+        !day ||
+        !!(id && id !== indication.value) ||
+        from! > day ||
+        !!(to && to < day && (!end || end <= cutoff)) ||
+        !!(observed && observed > cutoff);
+    }
+    const n = all(".crosswalk article:not([hidden])").length;
+    document.querySelector("#range")!.textContent = !day
+      ? "진료일을 입력하세요."
+      : n
+        ? day + " 기준 " + n + "건 · 미확인은 비급여 판정이 아닙니다."
+        : "이 날짜에 수록된 자료가 없습니다. 비급여를 뜻하지 않습니다.";
+    for (const el of all("[data-baseline]"))
+      el.hidden = el.dataset.baseline === day;
+  }
+  for (const el of [date, known, indication])
+    el.addEventListener("input", showDay);
+  showDay();
+</script>

@@ -1,0 +1,31 @@
+name: 내용 정정
+description: 기준일, 수치, 인용 근거 또는 표현이 잘못된 곳을 알려 주세요.
+title: "[정정] "
+body:
+  - type: markdown
+    attributes:
+      value: 이 글은 공개됩니다. 환자 정보나 진료기록을 올리지 마세요. 원문 파일 대신 공개된 출처의 링크를 남겨 주세요.
+  - type: input
+    id: location
+    attributes:
+      label: 정정할 위치
+      description: 페이지 주소와 표의 행, 항목명 또는 고시 번호를 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: 화면에서 선택한 기준일
+      placeholder: "YYYY-MM-DD"
+  - type: textarea
+    id: correction
+    attributes:
+      label: 현재 표시와 정정 의견
+      description: 어떤 부분이 잘못됐고 어떻게 고쳐야 하는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: 확인할 근거
+      description: 공식 문서의 주소와 해당 조항, 쪽수 또는 표 번호를 알면 적어 주세요.

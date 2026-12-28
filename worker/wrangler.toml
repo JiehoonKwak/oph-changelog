@@ -1,0 +1,9 @@
+name = "oph-changelog"
+main = "src/index.ts"
+compatibility_date = "2026-07-28"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "oph-changelog"
+# Local development only. CI substitutes the existing database ID at deployment.
+database_id = "00000000-0000-0000-0000-000000000000"

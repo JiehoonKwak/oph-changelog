@@ -136,6 +136,7 @@ class PolicyEvent(Record):
         "court_ruling",
         "guideline_update",
         "pivotal_trial",
+        "observational_study",
     ]
     notice_number: Annotated[str, Field(pattern=r"^\d{4}-\d+$")] | None = None
     lifecycle_dates: Lifecycle
@@ -155,6 +156,7 @@ class Artifact(Record):
         "review_report",
         "case_decision",
         "paper_abstract",
+        "trial_registry",
     ]
     source_url: Annotated[str, Field(pattern=r"^https?://[^\s/]+/\S+$")]
     filename_raw: Text
@@ -205,7 +207,15 @@ class Facts(Record):
         "rvo_label",
         "denial",
         "clinical_evidence",
+        "coverage",
+        "label",
+        "assessment",
     ]
+    pmid: Annotated[str, Field(pattern=r"^[0-9]+$")] | None = None
+    nct_id: Annotated[str, Field(pattern=r"^NCT[0-9]{8}$")] | None = None
+    endpoint: Annotated[Text, Field(max_length=64)] | None = None
+    population_n: PositiveInt | None = None
+    iol_exclusion_krw: PositiveInt | None = None
     per_eye_max: PositiveInt | None = None
     includes_ranibizumab: bool | None = None
     fellow_bcva_max: float | None = None

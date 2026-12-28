@@ -92,7 +92,9 @@ def _catalog():
 
 def _compile(args):
     plan = compile_db(_catalog(), previous=args.previous)
-    print(f"{DB} + {DB.parent}/parquet/*.parquet")
+    print(
+        f"{DB} + {DB.parent}/parquet/*.parquet + {DB.parent}/web/*.json + {DB.parent}/d1*.sql"
+    )
     _show_plan(plan)
 
 

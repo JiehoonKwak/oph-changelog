@@ -1,0 +1,89 @@
+---
+import Layout from "../components/Layout.astro";
+import { sources, artifacts, rights, time } from "../data.js";
+const names = {
+  hira: "건강보험심사평가원",
+  hira_drg: "심평원 포괄수가",
+  mfds: "식품의약품안전처",
+  mohw: "보건복지부",
+  pubmed: "PubMed",
+  clinicaltrials: "ClinicalTrials.gov",
+  law_go_kr: "국가법령정보센터",
+};
+---
+
+<Layout title="출처와 수집 현황"
+  ><div class="read">
+    <div class="intro">
+      <h1>출처와 수집 현황</h1><p>
+        각 출처에서 수록 자료를 마지막으로 확인한 시각입니다. 시각은 한국
+        표준시로 표시합니다.
+      </p>
+    </div>
+    <table class="source-table">
+      <thead><tr><th>출처</th><th>마지막 성공 시각</th><th>상태</th></tr></thead
+      >
+      <tbody
+        >{
+          Object.values(sources).map((s) => {
+            const a = Object.values(artifacts).find(
+              (a) => a.source_id === s.source_id,
+            );
+            return (
+              <tr>
+                <>
+                  <th>
+                    <a href={a.source_url}>{names[s.source_id]}</a>
+                  </th>
+                  <td>
+                    {time(s.last_success_at)}
+                    {s.last_attempt_at !== s.last_success_at && (
+                      <div>시도 {time(s.last_attempt_at)}</div>
+                    )}
+                  </td>
+                  <td>{s.status === "ok" ? "확인" : "수집 실패"}</td>
+                </>
+              </tr>
+            );
+          })
+        }</tbody>
+    </table>
+    <h2>출처별 이용 범위</h2>
+    <table class="source-table">
+      <tbody
+        >{
+          Object.entries(rights).map(([id, name]) => (
+            <tr>
+              <>
+                <th>{name}</th>
+                <td>
+                  {
+                    {
+                      copyright_exempt_kr_law:
+                        "법령과 고시의 조항, 수치와 원문 링크",
+                      kogl_1: "제공 기관과 원문 출처 표시",
+                      kogl_4_link_only: "원문 링크와 서지 정보, 구조화한 수치",
+                      proprietary_metadata_only:
+                        "서지 정보, 수치와 원문 링크. 원문 재배포 제외",
+                      cc_by: "저작자, 원문과 이용 조건 표시",
+                      cc0: "공개된 사실과 원문 링크",
+                    }[id]
+                  }
+                </td>
+              </>
+            </tr>
+          ))
+        }</tbody>
+    </table>
+    <h2>데이터와 라이선스</h2>
+    <p>
+      자체 코드와 해설, 구조화한 데이터에는 <a href="/license.txt">MITNC-1.1</a
+      >을 적용합니다. 외부 원문은 각 제공 기관의 이용 조건을 따릅니다.
+    </p>
+    <p>
+      <a href="/data/reference.json">기준과 근거 JSON</a>
+      <a href="/data/fees.json">일자별 수가 비교 JSON</a>
+      <a href="/llms.txt">기계 판독 안내</a>
+    </p>
+  </div></Layout
+>

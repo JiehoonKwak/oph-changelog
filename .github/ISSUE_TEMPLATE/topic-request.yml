@@ -1,0 +1,26 @@
+name: 주제 제안
+description: 새로 다루거나 더 자세히 비교할 안과 주제를 제안해 주세요.
+title: "[주제 제안] "
+body:
+  - type: markdown
+    attributes:
+      value: 공개 게시판입니다. 특정 환자의 병력이나 개인정보는 적지 마세요.
+  - type: input
+    id: topic
+    attributes:
+      label: 분야와 주제
+      description: 다뤘으면 하는 질환, 약제, 검사 또는 시술을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 어떤 판단에 도움이 필요하신가요?
+      description: 임상 근거, 허가 범위, 급여 기준, 심의사례나 수가 중 무엇을 비교하고 싶은지 알려 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: 참고할 공개 자료
+      description: 관련 고시 번호, 공식 링크 또는 논문 식별자가 있으면 남겨 주세요.

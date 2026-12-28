@@ -1,0 +1,38 @@
+name: 심평원 공개심의사례 제보
+description: 급여 기준과 함께 살펴볼 공개 심의 결과를 알려 주세요.
+title: "[공개심의사례] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **공개된 심평원 심의사례만 받습니다.** 제목과 본문 모두 공개됩니다.
+        개인 진료 사례, 청구 내역, 의무기록, 검사 영상, 화면 캡처는 올리지 마세요.
+        공개 문서에서도 환자별 정보는 옮기지 말고 주소와 심의 쟁점만 적어 주세요.
+  - type: input
+    id: source
+    attributes:
+      label: 심평원 공개심의사례 주소
+      description: 심평원에서 해당 자료를 열 수 있는 공개 링크를 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: publication
+    attributes:
+      label: 공개일과 자료 제목
+      description: 진료일 대신 심평원 게시일을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: 관련 급여 기준과 심의 쟁점
+      description: 어떤 약제나 시술의 어떤 조건이 인정 여부에 영향을 줬는지 요약해 주세요.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 공개 전 개인정보 확인
+      options:
+        - label: 제목, 본문, 링크에 개인건강정보(PHI), 주민등록번호(RRN), 이름, 환자등록번호 등 환자를 식별할 정보가 없으며 진료 자료를 첨부하지 않았습니다.
+          required: true

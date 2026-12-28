@@ -1,0 +1,88 @@
+---
+import { marked } from "marked";
+import Layout from "../../components/Layout.astro";
+import Files from "../../components/Files.astro";
+import Crosswalk from "../../components/Crosswalk.astro";
+import Fees from "../../components/Fees.astro";
+import Changes from "../../components/Changes.astro";
+import {
+  topics,
+  labels,
+  assertions,
+  sourcesFor,
+  fileFor,
+  artifacts,
+} from "../../data.js";
+export const getStaticPaths = () =>
+  topics.map((topic) => ({
+    params: { slug: topic.topic_id },
+    props: { topic },
+  }));
+const { topic } = Astro.props;
+const rules = topic.assertion_ids.map((id) => assertions[id]);
+const cited = new Set(
+  rules
+    .flatMap((a) => [...sourcesFor(a), ...a.linked_precedent_ids.map(fileFor)])
+    .map((f) => f.event_id),
+);
+const files = Object.values(artifacts)
+  .filter((f) => cited.has(f.event_id))
+  .sort((a, b) => b.published_at.localeCompare(a.published_at));
+const body = marked.parse(
+  topic.body.replace(/\{\{([^{}]+)\}\}/g, (_, id) => {
+    return sourcesFor(assertions[id])
+      .map((f) => {
+        const n = files.indexOf(f) + 1;
+        return (
+          '<a class="note" aria-label="출처 ' +
+          n +
+          '" href="#file-' +
+          f.artifact_id +
+          '">[' +
+          n +
+          "]</a>"
+        );
+      })
+      .join(" ");
+  }),
+);
+const specialty = topic.subspecialty;
+---
+
+<Layout title={topic.title_ko} description={topic.summary_ko}>
+  <header class="intro read">
+    <p class="date"><a href="/">분야별 기준</a>　/　{labels[specialty]}</p>
+    <h1>{topic.title_ko}</h1><p>{topic.summary_ko}</p>
+  </header>
+  {
+    specialty === "cataract_refractive" && (
+      <a class="jump" href="#daily-fee">
+        입원일수별 수가표로 이동 ↓
+      </a>
+    )
+  }
+  <Crosswalk {rules} {topic} />
+  {specialty === "cataract_refractive" && <Fees />}
+  <div class="read guide">
+    <p class="date">분야 해설 · {topic.as_of} 기준</p>
+    <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
+      아래 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
+    </p>
+
+    {
+      ["retina", "cornea_external"].includes(specialty) && (
+        <Changes retina={specialty === "retina"} />
+      )
+    }
+    <article set:html={body} />
+    <details id="references">
+      <summary>출처와 첨부 원본 {files.length}건</summary><Files {files} />
+    </details>
+  </div>
+  <script>
+    for (const link of document.querySelectorAll("a.note"))
+      link.addEventListener("click", () =>
+        document.querySelector("details#references")!.setAttribute("open", ""),
+      );
+  </script>
+</Layout>

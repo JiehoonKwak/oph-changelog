@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from .catalog import Catalog
 from .parsers.hira_drg_xlsx import DrgPoints
+from .publication import export_web
 from .verify import budget, validate
 
 DB = Path("build/oph-changelog.db")
@@ -279,12 +280,14 @@ def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> D
             populate(db, c)
             plan = delta(db, previous)
             _parquet(db, staging / "parquet")
+            export_web(staging / "web", db, c)
         path.with_suffix(".sha256").write_text(
             sha256(path.read_bytes()).hexdigest() + "\n"
         )
         (staging / "d1-schema.sql").write_text(SCHEMA)
         (staging / "d1.sql").write_text(plan.sql())
         (folder / "parquet").mkdir(exist_ok=True)
+        (folder / "web").mkdir(exist_ok=True)
         for file in staging.rglob("*"):
             if file.is_file():
                 file.replace(folder / file.relative_to(staging))

@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { after, test } from "node:test";
+import worker from "../src/index.ts";
+
+const db = new DatabaseSync(":memory:");
+after(() => db.close());
+for (const name of ["d1-schema.sql", "d1.sql"]) {
+  db.exec(readFileSync(new URL("../../build/" + name, import.meta.url), "utf8"));
+}
+db.exec("PRAGMA query_only = ON");
+const DB = {
+  prepare(sql) {
+    const stmt = db.prepare(sql);
+    let values = [];
+    return {
+      bind(...args) {
+        values = args;
+        return this;
+      },
+      all() {
+        return { results: stmt.all(...values) };
+      },
+    };
+  },
+};
+
+function http(path, init) {
+  return worker.fetch(new Request("https://worker.test" + path, init), { DB });
+}
+function post(body, headers = {}) {
+  return http("/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+  });
+}
+async function rpc(method, params = {}) {
+  const r = await post({ id: 0, method, params });
+  assert.equal(r.status, 200);
+  const msg = await r.json();
+  assert.equal(msg.id, 0);
+  assert.equal(msg.jsonrpc, "2.0");
+  assert.ok(!msg.error, JSON.stringify(msg.error));
+  return msg.result;
+}
+async function call(name, args = {}) {
+  const result = await rpc("tools/call", { name, arguments: args });
+  assert.equal(result.isError, false, JSON.stringify(result.content));
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  return result.structuredContent;
+}
+function citation(record) {
+  assert.match(record.sha256, /^[0-9a-f]{64}$/);
+  assert.match(record.source_url, /^https?:\/\//);
+  assert.ok(record.event_id && record.artifact_id);
+}
+
+test("Stateless MCP handshake, discovery and header checks", async () => {
+  const clientInfo = { name: "test", version: "1" };
+  const init = await rpc("initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo,
+  });
+  assert.equal(init.protocolVersion, "2025-11-25");
+  assert.ok(init.capabilities.tools);
+  const notification = await post({ method: "notifications/initialized" });
+  assert.equal(notification.status, 202);
+  assert.equal(await notification.text(), "");
+  assert.equal((await http("/mcp")).status, 405);
+  assert.equal(
+    (await post({ method: "tools/list", id: 1 }, { Origin: "https://other.test" })).status,
+    403,
+  );
+  const { tools } = await rpc("tools/list");
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "get_crosswalk_as_of",
+    "get_drg_fees",
+    "get_source_freshness",
+    "list_policy_events",
+    "search_entities",
+  ]);
+  assert.ok(tools.every((t) => t.annotations.readOnlyHint && t.inputSchema.type === "object"));
+  const version = "2026-07-28";
+  const body = {
+    id: 1,
+    method: "server/discover",
+    params: {
+      _meta: {
+        "io.modelcontextprotocol/clientInfo": clientInfo,
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/protocolVersion": version,
+      },
+    },
+  };
+  const headers = {
+    "MCP-Protocol-Version": version,
+    "Mcp-Method": body.method,
+  };
+  assert.ok((await (await post(body, headers)).json()).result.supportedVersions.includes(version));
+  assert.equal((await post({ ...body, method: "tools/list" }, headers)).status, 400);
+  const badName = await post(
+    { ...body, method: "tools/call", params: { ...body.params, name: "search_entities" } },
+    { ...headers, "Mcp-Method": "tools/call", "Mcp-Name": "=?base64?***?=" },
+  );
+  assert.equal((await badName.json()).error.code, -32020);
+});
+
+test("Malformed JSON and invalid UTF-8 are JSON-RPC parse errors", async () => {
+  for (const body of ["{", Uint8Array.of(0xff)]) {
+    const response = await http("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, -32700);
+  }
+});
+
+test("Entity search uses literal aliases, specialties and real references", async () => {
+  const {
+    entities: [rvo],
+  } = await call("search_entities", {
+    query: "rvo",
+    subspecialty: "retina",
+    limit: 1,
+  });
+  assert.equal(rvo.entity_id, "disease:rvo");
+  citation(rvo.latest_reference);
+  assert.equal(
+    (await call("search_entities", { query: "RVO", subspecialty: "glaucoma" })).status,
+    "no_match",
+  );
+  assert.deepEqual((await call("search_entities", { query: "%" })).entities, []);
+});
+
+test("RVO boundary includes CRVO only from Nov 1 and keeps the 8 mg gap separate", async () => {
+  const query = (as_of, known_at) =>
+    call("get_crosswalk_as_of", { entity_id: "disease:rvo", as_of, known_at });
+  const current = await query("2026-11-01");
+  const originator = (result) =>
+    result.assertions.find((r) => r.subject_entity_id === "drug:aflibercept_2mg");
+  const prior = originator(await query("2026-10-31"));
+  assert.equal(prior.valid_to, "2026-10-31");
+  assert.ok(prior.evidence.some((e) => e.structured_payload.scope === "brvo"));
+  const oldView = originator(await query("2026-11-01", "2026-10-28"));
+  assert.equal(oldView.assertion_id, prior.assertion_id);
+  assert.equal(oldView.valid_to, null);
+  const rule = originator(current);
+  assert.match(rule.summary_ko, /CRVO/);
+  assert.ok(
+    rule.evidence.some(
+      (e) => e.event_id === "mohw-notice-2026-222" && e.change_kind === "substantive_change",
+    ),
+  );
+  for (const e of rule.evidence) {
+    citation(e);
+    assert.ok(e.locators.length);
+  }
+  const gap = current.assertions.find(
+    (r) => r.subject_entity_id === "drug:aflibercept_8mg" && r.track === "hira_coverage",
+  );
+  assert.equal(gap.status, "unverified_gap");
+  assert.ok(gap.gap_flags.includes("label_without_reimbursement"));
+  citation(gap.checked_artifacts[0]);
+  assert.deepEqual(
+    await (await http("/api/as-of?entity_id=disease:rvo&as_of=2026-11-01")).json(),
+    current,
+  );
+});
+
+test("The DME denial and its flag appear together only after publication", async () => {
+  const query = (known_at) =>
+    call("get_crosswalk_as_of", {
+      entity_id: "disease:dme",
+      as_of: "2022-08-19",
+      known_at,
+    });
+  const flag = "precedent_denial_despite_cutoff";
+  const prior = await query("2024-08-29");
+  assert.ok(!prior.gap_flags.includes(flag));
+  assert.ok(!prior.assertions[0].evidence.some((e) => e.role === "precedent"));
+  const review = await query("2024-08-30");
+  assert.ok(review.assertions[0].gap_flags.includes(flag));
+  const precedent = review.assertions[0].evidence.find((e) => e.role === "precedent");
+  assert.deepEqual(prior.assertions[0].precedents, []);
+  assert.deepEqual(review.assertions[0].precedents, [precedent]);
+  citation(precedent);
+  assert.equal(precedent.structured_payload.outcome, "denied");
+  assert.equal(precedent.structured_payload.rationale, "severe_macular_atrophy");
+});
+
+test("Fee result cites the exact operational row and follows the parent event", async () => {
+  const args = { code: "C05100", as_of: "2027-01-01", facility_tier: "의원" };
+  const result = await call("get_drg_fees", args);
+  assert.equal(result.fees.length, 1);
+  const [fee] = result.fees;
+  citation(fee);
+  assert.equal(fee.total_krw, 1037190);
+  assert.equal(fee.event_id, "mohw-notice-2026-261");
+  assert.ok(fee.sheet_cell_locator && fee.scope && fee.exclusions);
+  const { events } = await call("list_policy_events", {
+    subspecialty: "cataract_refractive",
+  });
+  const matching = events.filter((e) => e.event_id === fee.event_id);
+  assert.equal(matching.length, 1);
+  const files = matching[0].artifacts;
+  files.forEach(citation);
+  assert.ok(files.some((a) => a.sha256 === fee.sha256));
+  assert.ok(files.some((a) => a.published_at === "2026-12-17"));
+  const filters = {
+    ...args,
+    stay_days: 2,
+    copay_rate_pct: 20,
+    time_modifier: "야간공휴",
+  };
+  const rest = await http("/api/as-of?" + new URLSearchParams(filters));
+  const alternative = await call("get_drg_fees", filters);
+  assert.equal(alternative.fees[0].stay_days, 2);
+  assert.deepEqual(await rest.json(), alternative);
+});
+
+test("Bad dates and mixed filters fail, missing fees have no invented citation", async () => {
+  const args = { code: "C05100", as_of: "2027-02-29" };
+  assert.equal((await rpc("tools/call", { name: "get_drg_fees", arguments: args })).isError, true);
+  assert.equal(
+    (await http("/api/as-of?code=C05100&as_of=2027-01-01&entity_id=disease:rvo")).status,
+    400,
+  );
+  const empty = await call("get_drg_fees", {
+    code: "C05100",
+    as_of: "1900-01-01",
+  });
+  assert.equal(empty.status, "no_match");
+  assert.deepEqual(empty.fees, []);
+});
+
+test("Source freshness records and health probe the compiled database", async () => {
+  const { sources } = await call("get_source_freshness");
+  const source = sources.find((s) => s.source_id === "hira_drg");
+  assert.ok(source.last_success_at && source.last_attempt_at);
+  citation(source.last_retrieved_artifact);
+  assert.equal((await (await http("/api/health")).json()).status, "ok");
+});

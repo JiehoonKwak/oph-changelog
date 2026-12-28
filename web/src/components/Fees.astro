@@ -1,0 +1,170 @@
+---
+import { fees, artifacts } from "../data.js";
+const { rows, assumptions } = fees;
+const base = rows[0];
+const codes = [...new Set(rows.map((r) => r.code))];
+const days = [...new Set(rows.map((r) => r.stay_days))];
+const chartRows = rows.map(
+  ({
+    code,
+    stay_days,
+    facility_tier,
+    total_krw,
+    patient_krw,
+    insurer_krw,
+    sheet_cell_locator,
+  }) => [
+    code,
+    stay_days,
+    facility_tier,
+    total_krw,
+    patient_krw,
+    insurer_krw,
+    sheet_cell_locator,
+  ],
+);
+const comparisons = rows.filter(
+  (r) => r.facility_tier === "의원" && r.nominal_krw !== null,
+);
+const won = (n) => n.toLocaleString("ko-KR") + "원";
+---
+
+<section class="fee" aria-labelledby="daily-fee">
+  <h2 id="daily-fee">입원일수별 포괄수가</h2>
+  <p class="meta">
+    <span>{base.effective_from} ~ {base.effective_to}</span> · <span
+      >{base.time_modifier} 시간대 · 본인부담 {base.copay_rate_pct}% 표</span
+    >
+  </p>
+  <p class="outside">선택한 진료일의 일자별 수가표가 없습니다.</p>
+  <div
+    data-from={base.effective_from}
+    data-observed={base.observed_at}
+    data-to={base.effective_to}
+  >
+    <div class="controls">
+      <label
+        >질병군 <select id="code"
+          >{codes.map((code) => <option>{code}</option>)}</select
+        ></label
+      >
+      <label
+        >입원일수 <select id="days"
+          >{days.map((day) => <option value={day}>{day}일</option>)}</select
+        ></label
+      >
+    </div>
+    <table id="fee-chart" data-rows={JSON.stringify(chartRows)}>
+      <caption>기관 종별 부담액 비교 (원)</caption>
+      <thead
+        ><tr
+          ><th>종별</th><th class="insurer">보험자</th><th class="patient"
+            >본인</th
+          ><th>총액</th></tr
+        ></thead
+      >
+      <tbody
+        >{
+          rows
+            .filter((r) => r.code === codes[0] && r.stay_days === days[0])
+            .map((r) => (
+              <>
+                <tr class="values">
+                  <th scope="row">{r.facility_tier}</th>
+                  <>
+                    <td>{r.insurer_krw.toLocaleString("ko-KR")}</td>
+                    <td>{r.patient_krw.toLocaleString("ko-KR")}</td>
+                    <td>{r.total_krw.toLocaleString("ko-KR")}</td>
+                  </>
+                </tr>
+                <tr class="bars" aria-hidden="true">
+                  <td colspan="4">
+                    <svg width="100%" height="14">
+                      <>
+                        <rect class="insurer" height="14" />
+                        <rect class="patient" height="14" />
+                      </>
+                    </svg>
+                  </td>
+                </tr>
+              </>
+            ))
+        }</tbody
+      >
+    </table>
+    <p class="meta" id="fee-status" role="status"></p>
+    {
+      comparisons.map((clinic) => (
+        <p
+          class="difference"
+          data-code={clinic.code}
+          hidden={clinic.code !== base.code}
+        >
+          <strong>점수로 계산한 금액과의 차이</strong>　{clinic.code} 의원{" "}
+          {clinic.stay_days}일 기준으로 수가표의 {won(clinic.total_krw)}은
+          기준점수 {clinic.base_points.toLocaleString("ko-KR")}점에{" "}
+          {clinic.conversion_factor_krw}원을 곱해 반올림한{" "}
+          {won(clinic.nominal_krw)}보다 {won(Math.abs(clinic.difference_krw))}{" "}
+          {clinic.difference_krw < 0 ? "낮습니다" : "높습니다"} (
+          {won(clinic.difference_krw)}).
+        </p>
+      ))
+    }
+    <details>
+      <summary>계산 가정과 원표 위치</summary><p>
+        {assumptions.formula}
+        {assumptions.scope}
+        {assumptions.exclusions}
+      </p>
+      <a href={artifacts[base.artifact_id].source_url}>심평원 일자별 수가표</a>
+      <ul id="cells"></ul>
+    </details>
+  </div>
+</section>
+<script>
+  const table = document.querySelector<HTMLTableElement>("#fee-chart")!;
+  const code = document.querySelector<HTMLSelectElement>("#code")!;
+  const days = document.querySelector<HTMLSelectElement>("#days")!;
+  const rows = JSON.parse(table.dataset.rows!) as [
+    string,
+    number,
+    string,
+    number,
+    number,
+    number,
+    string,
+  ][];
+  function draw() {
+    for (const note of document.querySelectorAll<HTMLElement>(".difference"))
+      note.hidden = note.dataset.code !== code.value;
+    const selected = rows.filter(
+      (r) => r[0] === code.value && r[1] === Number(days.value),
+    );
+    const max = Math.max(...selected.map((row) => row[3]));
+    const width = (value: number) => (100 * value) / max + "%";
+    const cells = document.querySelector("#cells")!;
+    cells.replaceChildren();
+    selected.forEach(([, , tier, total, patient, insurer, locator], i) => {
+      const row = table.tBodies[0].rows[i * 2];
+      row.cells[0].textContent = tier;
+      [insurer, patient, total].forEach(
+        (n, j) => (row.cells[j + 1].textContent = n.toLocaleString("ko-KR")),
+      );
+      const [a, b] = row.nextElementSibling!.querySelectorAll("rect");
+      a.setAttribute("width", width(insurer));
+      b.setAttribute("x", width(insurer));
+      b.setAttribute("width", width(patient));
+      const item = document.createElement("li");
+      item.textContent = locator;
+      cells.append(item);
+    });
+    document.querySelector("#fee-status")!.textContent =
+      code.value +
+      " · 입원 " +
+      days.value +
+      "일 · 막대 길이는 종별 총액에 비례합니다.";
+  }
+  code.addEventListener("change", draw);
+  days.addEventListener("change", draw);
+  draw();
+</script>
