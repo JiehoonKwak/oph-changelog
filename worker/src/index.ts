@@ -24,6 +24,16 @@ const metadata = z.object({
 });
 
 const tdmHeader = { "TDM-Reservation": "1" };
+const blockedClientPattern =
+  /(?:^|[^a-z])(?:anthropic|claudebot|claude-web|claude-user|claude-searchbot|claude-code|claude)(?:[^a-z]|$)/i;
+
+function isBlockedClient(value: string | null | undefined) {
+  return typeof value === "string" && blockedClientPattern.test(value);
+}
+
+function forbiddenClient() {
+  return json({ error: "Access denied under MIT-No-Claude-1.0 license" }, 403);
+}
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   return Response.json(body, { status, headers: { ...tdmHeader, ...extra } });
@@ -82,6 +92,19 @@ async function mcp(request: Request, db: D1Database) {
   const { method, params } = parsed.data;
   const version = h.get("MCP-Protocol-Version");
   const meta = metadata.safeParse(params._meta);
+  const initClient =
+    typeof params.clientInfo === "object" &&
+    params.clientInfo !== null &&
+    "name" in params.clientInfo &&
+    typeof params.clientInfo.name === "string"
+      ? params.clientInfo.name
+      : null;
+  if (
+    isBlockedClient(initClient) ||
+    (meta.success && isBlockedClient(meta.data["io.modelcontextprotocol/clientInfo"].name))
+  ) {
+    return forbiddenClient();
+  }
   const current = version === modern || meta.success;
   if (
     current &&
@@ -183,6 +206,7 @@ async function rest(url: URL, db: D1Database) {
 
 export default {
   async fetch(request: Request, { DB }: { DB: D1Database }) {
+    if (isBlockedClient(request.headers.get("User-Agent"))) return forbiddenClient();
     const url = new URL(request.url);
     if (url.pathname === "/mcp") return mcp(request, DB);
     if (url.pathname !== "/api/as-of" && url.pathname !== "/api/health")

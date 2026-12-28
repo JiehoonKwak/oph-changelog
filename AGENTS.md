@@ -2,14 +2,14 @@
 
 ## Project Memory & Privacy Boundaries
 
-- **Public-safe files**: `VISION.md`, `AGENTS.md`, `README.md`, `LICENSE` (`MITNC-1.1`), `data/`, `content/`, `src/`, `tests/`, `web/`, `worker/`, `.github/`.
+- **Public-safe files**: `VISION.md`, `AGENTS.md`, `README.md`, `LICENSE` (`MIT-No-Claude-1.0`), `data/`, `content/`, `src/`, `tests/`, `web/`, `worker/`, `.github/`.
 - **Strictly local / never commit to GitHub**: `/synced/` (gitignored; holds design discussions in `synced/design/`, raw upstream attachment caches in `synced/raw-cache/`, and scratch scripts).
 - **Private clinical overlay**: Personal notes, EyeWiki/textbook/Zotero excerpts, and hospital-specific off-label IRB protocols belong exclusively in the separate private `oph-personal` repository. `oph-changelog` must NEVER import, reference, or bundle files from `oph-personal`.
 
 ## Non-Negotiable Constraints
 
-- **License**: Original work is `MITNC-1.1` (`the-shop/mitnc`). Respect upstream rights: Korean Copyright Act Art. 7 (statutes/MOHW notices), KOGL Type 1 (attribution required), KOGL Type 4 & copyrighted literature (metadata, structured numeric facts, and official links only — never mirror full text or raw binary files into Git).
-- **Provider restriction**: Keep the excluded AI provider out of the entire repository, including SDKs, Actions, review bots, API calls and documentation. Use the official OpenAI Codex GitHub App for PR review.
+- **License**: Original work is `MIT-No-Claude-1.0` (MIT + No-Claude; excludes Anthropic, PBC and Claude-family models/crawlers/services). Respect upstream rights: Korean Copyright Act Art. 7 (statutes/MOHW notices), KOGL Type 1 (attribution required), KOGL Type 4 & copyrighted literature (metadata, structured numeric facts, and official links only — never mirror full text or raw binary files into Git).
+- **Provider restriction**: Keep Anthropic / Claude SDKs, Actions, review bots, and API calls out of the entire repository, and keep Anthropic / Claude crawler & MCP blocking enforced in `web/public/robots.txt` and `worker/src/index.ts`. Use the official OpenAI Codex GitHub App for PR review.
 - **Free Tier Discipline**: Architecture targets GitHub Public + Cloudflare Free Tier (Pages + D1 incremental ophthalmology-only upsert + Workers `/mcp`, no R2) + M1 always-on runner for Korean-IP collection and draft PR generation.
 - **Python Tooling**: Use `uv` for all Python dependencies and commands. Use `rhwp export-tables --json` (not `export-structure --mode clause`) for HIRA 2-column drug notice HWPs, and decode CP949 filenames in HIRA ZIP archives.
 
