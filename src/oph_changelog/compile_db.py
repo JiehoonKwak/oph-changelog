@@ -222,14 +222,32 @@ def _check_failed_source_retention(
         raise ValueError(
             "failed source requires a previous snapshot to verify clinical retention"
         )
-    attached_temp = False
-    if not any(r[1] == "prior" for r in db.execute("PRAGMA database_list")):
-        db.execute(
-            "ATTACH DATABASE ? AS prior", (baseline.resolve().as_uri() + "?mode=ro",)
-        )
-        attached_temp = True
+    db.execute(
+        "ATTACH DATABASE ? AS retention", (baseline.resolve().as_uri() + "?mode=ro",)
+    )
     try:
         placeholders = ",".join("?" for _ in failed)
+        prior_sources = dict(
+            db.execute(
+                f"SELECT source_id, last_success_at FROM retention.sources WHERE source_id IN ({placeholders})",
+                failed,
+            ).fetchall()
+        )
+        main_sources = dict(
+            db.execute(
+                f"SELECT source_id, last_success_at FROM main.sources WHERE source_id IN ({placeholders})",
+                failed,
+            ).fetchall()
+        )
+        for sid in failed:
+            if sid not in prior_sources:
+                raise ValueError(
+                    f"failed source missing from previous snapshot ({sid})"
+                )
+            if main_sources[sid] != prior_sources[sid]:
+                raise ValueError(
+                    f"failed source cannot alter last_success_at ({sid})"
+                )
         checks = [
             (
                 "artifacts",
@@ -277,7 +295,7 @@ def _check_failed_source_retention(
         for label, template in checks:
             params = failed * (2 if label == "assertions" else 1)
             m_sql = template.format(s="main")
-            p_sql = template.format(s="prior")
+            p_sql = template.format(s="retention")
             dropped = db.execute(
                 f"SELECT 1 FROM ({p_sql} EXCEPT {m_sql}) LIMIT 1",
                 params * 2,
@@ -291,8 +309,7 @@ def _check_failed_source_retention(
                     f"failed source cannot modify retained clinical snapshot ({label})"
                 )
     finally:
-        if attached_temp:
-            db.execute("DETACH DATABASE prior")
+        db.execute("DETACH DATABASE retention")
 
 
 def delta(
@@ -309,7 +326,7 @@ def delta(
         )
     try:
         if "sources" in _tables(db):
-            _check_failed_source_retention(db, previous or retention_baseline)
+            _check_failed_source_retention(db, retention_baseline or previous)
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
             keys = [r[1] for r in info if r[5]]
@@ -366,7 +383,12 @@ def _parquet(db, folder):
         )
 
 
-def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> Delta:
+def compile_db(
+    c: Catalog,
+    target: Path = DB,
+    previous: Path | None = None,
+    baseline: Path | None = None,
+) -> Delta:
     folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder) as temp:
@@ -374,8 +396,8 @@ def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> D
         path = staging / target.name
         with closing(sqlite3.connect(path, uri=True)) as db:
             populate(db, c)
-            baseline = previous or (target if target.exists() else None)
-            plan = delta(db, previous, retention_baseline=baseline)
+            retention = baseline or previous or (target if target.exists() else None)
+            plan = delta(db, previous, retention_baseline=retention)
             _parquet(db, staging / "parquet")
             export_web(staging / "web", db, c)
         path.with_suffix(".sha256").write_text(

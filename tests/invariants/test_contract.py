@@ -129,7 +129,8 @@ def test_carry_over_is_not_a_new_restriction(catalog):
         validate(catalog)
 
 
-def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
+def test_upstream_500_retains_snapshot_and_reports_failure(clean_catalog, tmp_path):
+    catalog = clean_catalog
     prior = tmp_path / "prior.db"
     target = tmp_path / "oph.db"
     compile_db(catalog, prior)
@@ -193,12 +194,10 @@ def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
     assert target.read_bytes() == before_bytes
 
 
-def test_strabismus_2010_cutoff_does_not_leak_2015_denial(catalog, tmp_path):
+def test_strabismus_2010_cutoff_does_not_leak_2015_denial(snapshot):
     from oph_changelog.compile_db import as_of
 
-    target = tmp_path / "oph.db"
-    compile_db(catalog, target)
-    with closing(sqlite3.connect(target)) as db:
+    with closing(sqlite3.connect(snapshot)) as db:
         early = as_of(
             db,
             date(2010, 1, 1),
@@ -223,12 +222,10 @@ def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog)
         validate(catalog)
 
 
-def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(catalog, tmp_path):
+def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(snapshot):
     from oph_changelog.compile_db import as_of
 
-    target = tmp_path / "oph.db"
-    compile_db(catalog, target)
-    with closing(sqlite3.connect(target)) as db:
+    with closing(sqlite3.connect(snapshot)) as db:
         cat = as_of(
             db,
             date(2026, 6, 1),
