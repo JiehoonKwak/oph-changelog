@@ -31,22 +31,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          count=$(gh release list --repo "$GH_REPO" --limit 1 --json tagName --jq 'length')
-          if [[ "$count" == "0" ]]; then
+          prev_tag=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 10 \
+            --json tagName --jq "[.[] | select(.tagName != \"data-${GITHUB_SHA:-}\")][0].tagName // empty")
+          if [[ -z "$prev_tag" ]]; then
             echo "Bootstrap run: no prior published release found."
             echo "args=" >> "$GITHUB_OUTPUT"
+            echo "path=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh release download --repo "$GH_REPO" --pattern oph-changelog.db --output "$RUNNER_TEMP/baseline.db"
+          gh release download "$prev_tag" --repo "$GH_REPO" --pattern oph-changelog.db --output "$RUNNER_TEMP/baseline.db"
           ok=$(sqlite3 -safe -bail "$RUNNER_TEMP/baseline.db" \
             "PRAGMA quick_check; PRAGMA foreign_key_check; SELECT EXISTS(SELECT 1 FROM sources);")
-          if [[ "$(printf '%s\n' "$ok" | head -n1)" != "ok" || "$(printf '%s\n' "$ok" | tail -n1)" != "1" ]]; then
-            echo "Trusted release baseline failed SQLite integrity check." >&2
+          if [[ "$ok" != $'ok\n1' ]]; then
+            echo "Trusted release baseline failed SQLite integrity check: $ok" >&2
             exit 1
           fi
           echo "args=--baseline $RUNNER_TEMP/baseline.db" >> "$GITHUB_OUTPUT"
+          echo "path=$RUNNER_TEMP/baseline.db" >> "$GITHUB_OUTPUT"
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
 
       - name: Verify provenance, recall and D1 write budget
+        env:
+          OPH_BASELINE_DB: ${{ steps.baseline.outputs.path }}
         run: |
           uv sync --locked
           uv run oph verify ${{ steps.baseline.outputs.args }}
@@ -55,7 +64,6 @@ jobs:
       - name: Build Astro and run browser verification
         working-directory: web
         run: |
-          npm ci
           npm run build
           npx playwright install --with-deps chromium
           npm run test:ui

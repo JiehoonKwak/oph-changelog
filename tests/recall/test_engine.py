@@ -161,7 +161,7 @@ def test_d1_preserves_predecessor_order_when_syncing_to_existing_schema(
         mirror.executescript(
             "PRAGMA foreign_keys=ON;" + (snapshot.parent / "d1-schema.sql").read_text()
         )
-        mirror.executescript(delta(db, empty).sql())
+        mirror.executescript(delta(db, empty, retention_baseline=snapshot).sql())
         assert delta(mirror, snapshot).count == 0
 
 

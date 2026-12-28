@@ -123,7 +123,7 @@ def _verify(args):
     verify_snapshot(DB)
     with closing(sqlite3.connect(":memory:", uri=True)) as db:
         populate(db, c)
-        baseline = args.previous or args.baseline or (DB if DB.exists() else None)
+        baseline = args.baseline or args.previous or (DB if DB.exists() else None)
         plan = delta(db, args.previous, retention_baseline=baseline)
     print(
         f"OK | 6 invariants | {len(get_args(Specialty))} subspecialties | {len(c.entities)} entities | {len(c.fees)} fees"
@@ -132,9 +132,10 @@ def _verify(args):
 
 
 def _check_sources(args):
+    selected = set(args.sources) if args.sources else None
     updated = check_sources(
         SOURCES_PATH,
-        only=set(args.sources) if args.sources else None,
+        only=selected,
         timeout=args.timeout,
         dry_run=args.dry_run,
     )
@@ -148,7 +149,7 @@ def _check_sources(args):
             "attempt",
             source.last_attempt_at.isoformat(),
         )
-        if source.status != "ok":
+        if (selected is None or source.source_id in selected) and source.status != "ok":
             failed.append(source.source_id)
     if args.fail_on_error and failed:
         raise ValueError(f"upstream-failure recorded for: {', '.join(failed)}")

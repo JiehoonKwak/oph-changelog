@@ -9,13 +9,28 @@ config=worker/wrangler.ci.toml
 sed "s/00000000-0000-0000-0000-000000000000/$db_id/" worker/wrangler.toml > "$config"
 grep -Fq "$db_id" "$config"
 
+baseline_args=()
+if grep -q '"upstream-failure"' data/events/sources.jsonl && [[ -n "${GH_TOKEN:-}" && -n "${GH_REPO:-}" ]]; then
+  prev_tag=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 10 --json tagName --jq "[.[] | select(.tagName != \"data-${GITHUB_SHA:-}\")][0].tagName // empty")
+  if [[ -n "$prev_tag" ]]; then
+    gh release download "$prev_tag" --repo "$GH_REPO" --pattern oph-changelog.db --output "$RUNNER_TEMP/baseline.db"
+    ok=$(sqlite3 -safe -bail "$RUNNER_TEMP/baseline.db" \
+      "PRAGMA quick_check; PRAGMA foreign_key_check; SELECT EXISTS(SELECT 1 FROM sources);")
+    if [[ "$ok" != $'ok\n1' ]]; then
+      echo "Prior release baseline failed SQLite integrity check: $ok" >&2
+      exit 1
+    fi
+    baseline_args=(--baseline "$RUNNER_TEMP/baseline.db")
+  fi
+fi
+
 # A release can succeed independently of D1. Compare with the live database,
 # never a release, a cache hit or an assumed last successful workflow.
 tables=$("$wrangler" d1 execute DB --config "$config" --remote --json \
   --command="SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'" |
   jq -er '.[0] | select(.success) | .results[0].n | numbers')
 if [[ "$tables" == 0 ]]; then
-  uv run --no-sync oph compile
+  uv run --no-sync oph compile "${baseline_args[@]}"
   cat build/d1-schema.sql build/d1.sql > "$RUNNER_TEMP/sync.sql"
 else
   "$wrangler" d1 export DB --config "$config" --remote --skip-confirmation --output "$RUNNER_TEMP/live.sql"
@@ -30,7 +45,7 @@ else
     echo "Refusing to sync against an empty or inconsistent D1 export." >&2
     exit 1
   fi
-  uv run --no-sync oph compile --previous "$RUNNER_TEMP/live.db"
+  uv run --no-sync oph compile --previous "$RUNNER_TEMP/live.db" "${baseline_args[@]}"
   cp build/d1.sql "$RUNNER_TEMP/sync.sql"
 fi
 

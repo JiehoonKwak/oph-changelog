@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 from contextlib import closing
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from oph_changelog import cli, freshness
 from oph_changelog.catalog import Catalog
 from oph_changelog.compile_db import compile_db, delta, populate
 from oph_changelog.freshness import PROBE_URLS, check_sources
@@ -25,21 +29,29 @@ def _copy_clean_checkout(repo_root: Path, dest: Path) -> None:
     shutil.copy2(repo_root / "uv.lock", dest / "uv.lock")
 
 
+def _write_sources(path: Path, sources: dict) -> None:
+    path.write_text(
+        "\n".join(s.model_dump_json() for s in sources.values()) + "\n",
+        encoding="utf-8",
+    )
+
+
 def test_every_configured_source_has_probe_url(catalog):
     assert set(catalog.sources.keys()) <= set(PROBE_URLS.keys())
 
 
-def test_clean_checkout_failure_retention_and_recovery_lifecycle(tmp_path):
+def test_clean_checkout_failure_retention_and_recovery_lifecycle(clean_catalog, tmp_path):
     repo_root = Path.cwd()
-    # 1. Build trusted published baseline from current clean catalog (all sources ok)
+    # 1. Build trusted published baseline from a healthy catalog (all sources ok)
     baseline_db = tmp_path / "trusted-release" / "oph-changelog.db"
-    compile_db(Catalog.read(), baseline_db)
+    compile_db(clean_catalog, baseline_db)
 
-    # 2. Create a completely fresh checkout (no build/ directory)
+    # 2. Create a completely fresh checkout (no build/ directory) seeded with healthy sources
     checkout = tmp_path / "clean-checkout"
     checkout.mkdir()
     _copy_clean_checkout(repo_root, checkout)
     sources_file = checkout / "data" / "events" / "sources.jsonl"
+    _write_sources(sources_file, clean_catalog.sources)
     orig_rules = (checkout / "data" / "assertions" / "rules.jsonl").read_bytes()
 
     # 3. Run real collector check_sources() with simulated HTTP 500 on hira
@@ -74,7 +86,10 @@ def test_clean_checkout_failure_retention_and_recovery_lifecycle(tmp_path):
     assert full_plan.count > 4000
     web_ref = json.loads((checkout / "build" / "web" / "reference.json").read_text())
     assert web_ref["sources"]["hira"]["status"] == "upstream-failure"
-    assert web_ref["sources"]["hira"]["last_attempt_at"] != web_ref["sources"]["hira"]["last_success_at"]
+    assert (
+        web_ref["sources"]["hira"]["last_attempt_at"]
+        != web_ref["sources"]["hira"]["last_success_at"]
+    )
 
     # 6. Live D1 deploy WITH --previous emits ONLY 1 sources upsert and 0 clinical deletes
     d1_plan = compile_db(
@@ -104,7 +119,9 @@ def test_clean_checkout_failure_retention_and_recovery_lifecycle(tmp_path):
     # 8. Dropping a non-sentinel clinical record backed by failed source MUST fail against trusted baseline
     dropped = Catalog.read(checkout / "data")
     dropped.assertions.pop("dme-2023-184")
-    with pytest.raises(ValueError, match="failed source cannot modify retained clinical snapshot"):
+    with pytest.raises(
+        ValueError, match="failed source cannot modify retained clinical snapshot"
+    ):
         compile_db(
             dropped,
             checkout / "build-bad" / "oph-changelog.db",
@@ -125,18 +142,96 @@ def test_clean_checkout_failure_retention_and_recovery_lifecycle(tmp_path):
     assert hira_ok.last_attempt_at == recover_time
     recovered_catalog = Catalog.read(checkout / "data")
     compile_db(recovered_catalog, checkout / "build-recovered" / "oph-changelog.db")
-    with closing(sqlite3.connect(checkout / "build-recovered" / "oph-changelog.db")) as db:
+    with closing(
+        sqlite3.connect(checkout / "build-recovered" / "oph-changelog.db")
+    ) as db:
         status_row = db.execute(
             "SELECT status FROM sources WHERE source_id='hira'"
         ).fetchone()
     assert status_row == ("ok",)
 
 
-def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(tmp_path):
-    """Run real `oph verify --baseline` and `oph compile --baseline` in a fresh git worktree."""
+def test_missed_d1_deploy_catchup_separates_baseline_and_previous(
+    clean_catalog, tmp_path
+):
+    """When live D1 missed an earlier healthy release, --baseline verifies retention while --previous diffs D1."""
+    # T0: older snapshot currently live in D1
+    stale_d1 = tmp_path / "live-d1.db"
+    compile_db(clean_catalog, stale_d1)
+
+    # T1: newer published GitHub Release where hira succeeded later (D1 missed this deploy)
+    hira_t0 = clean_catalog.sources["hira"]
+    t1 = hira_t0.last_success_at + timedelta(hours=1)
+    release_cat = replace(
+        clean_catalog,
+        sources=clean_catalog.sources
+        | {"hira": hira_t0.after_attempt(t1, status_code=200)},
+    )
+    release_baseline = tmp_path / "prior-release.db"
+    compile_db(release_cat, release_baseline)
+
+    # T2: subsequent crawl fails on hira (retaining last_success_at == T1)
+    t2 = t1 + timedelta(hours=1)
+    failed_cat = replace(
+        release_cat,
+        sources=release_cat.sources
+        | {"hira": release_cat.sources["hira"].after_attempt(t2, status_code=500)},
+    )
+
+    # Passing only --previous=stale_d1 rejects because live D1 still has T0 != T1
+    with pytest.raises(ValueError, match="cannot alter last_success_at"):
+        compile_db(failed_cat, tmp_path / "fail.db", previous=stale_d1)
+
+    # Passing both --previous=stale_d1 and --baseline=release_baseline succeeds and emits D1 catch-up delta
+    plan = compile_db(
+        failed_cat,
+        tmp_path / "catchup.db",
+        previous=stale_d1,
+        baseline=release_baseline,
+    )
+    assert len(plan.upserts) == 1
+    assert len(plan.deletes) == 0
+    assert "INSERT INTO sources" in plan.upserts[0]
+    assert t1.isoformat().replace("+00:00", "Z") in plan.upserts[0]
+    assert t2.isoformat().replace("+00:00", "Z") in plan.upserts[0]
+
+
+def test_check_sources_fail_on_error_scopes_to_selected_sources(
+    clean_catalog, tmp_path, monkeypatch
+):
+    sources_file = tmp_path / "sources.jsonl"
+    hira_failed = clean_catalog.sources["hira"].after_attempt(
+        clean_catalog.sources["hira"].last_attempt_at + timedelta(hours=1),
+        status_code=500,
+    )
+    _write_sources(
+        sources_file,
+        clean_catalog.sources | {"hira": hira_failed},
+    )
+    monkeypatch.setattr(cli, "SOURCES_PATH", sources_file)
+
+    # Probing only mfds (200) must succeed even though unrelated hira is already failed
+    monkeypatch.setattr(freshness, "http_status", lambda _url, timeout=20.0: 200)
+    monkeypatch.setattr(
+        sys, "argv", ["oph", "check-sources", "--sources", "mfds", "--fail-on-error"]
+    )
+    assert cli.main() == 0
+
+    # Probing mfds when it returns 500 must fail
+    monkeypatch.setattr(freshness, "http_status", lambda _url, timeout=20.0: 500)
+    monkeypatch.setattr(
+        sys, "argv", ["oph", "check-sources", "--sources", "mfds", "--fail-on-error"]
+    )
+    assert cli.main() == 1
+
+
+def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
+    clean_catalog, tmp_path
+):
+    """Run real `oph verify`, `pytest`, `oph compile`, and Astro build in a fresh failed-source worktree."""
     repo_root = Path.cwd()
     baseline_db = tmp_path / "baseline.db"
-    compile_db(Catalog.read(), baseline_db)
+    compile_db(clean_catalog, baseline_db)
 
     # Fresh temporary worktree (zero build/ directory)
     wt = tmp_path / "wt"
@@ -147,8 +242,13 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(tmp_path
         capture_output=True,
     )
     try:
-        # Simulate failed HIRA fetch using real check_sources()
+        # Sync current working-tree tests so pre-commit runs test the latest fixtures
+        shutil.rmtree(wt / "tests")
+        shutil.copytree(repo_root / "tests", wt / "tests")
+
+        # Seed healthy baseline sources, then simulate failed HIRA fetch using real check_sources()
         sources_file = wt / "data" / "events" / "sources.jsonl"
+        _write_sources(sources_file, clean_catalog.sources)
         orig = Catalog.read(wt / "data")
         check_sources(
             sources_file,
@@ -167,7 +267,7 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(tmp_path
         assert no_base.returncode != 0
         assert "requires a previous snapshot" in no_base.stderr
 
-        # With --baseline, real CLI verify + compile MUST pass
+        # With --baseline, real CLI verify MUST pass
         ver = subprocess.run(
             [
                 "uv",
@@ -187,6 +287,27 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(tmp_path
         assert ver.returncode == 0, ver.stderr
         assert "hira upstream-failure" in ver.stdout
 
+        # Full pytest suite MUST also pass on a clean failed-source checkout when OPH_BASELINE_DB is set
+        suite = subprocess.run(
+            [
+                "uv",
+                "run",
+                "--project",
+                str(repo_root),
+                "pytest",
+                "-q",
+                "-k",
+                "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render",
+            ],
+            cwd=wt,
+            env=os.environ | {"OPH_BASELINE_DB": str(baseline_db)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert suite.returncode == 0, suite.stdout + "\n" + suite.stderr
+
+        # With --baseline, real CLI compile MUST pass
         comp = subprocess.run(
             [
                 "uv",
