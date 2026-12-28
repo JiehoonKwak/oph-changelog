@@ -1,0 +1,29 @@
+# `oph-changelog` Verification Feature Map
+
+## 1. Provenance, Public Hygiene & Bi-Temporal Engine
+
+- Covers: `src/oph_changelog/*.py`, `data/**`, `content/**`, `tests/**` @ 324ea5e
+- Tier: script
+- Positive control: `uv run oph verify && uv run pytest -q && uv run oph compile` exits 0 across all 9 subspecialties, 80+ tests, and emits SQLite + Parquet + web JSON + D1 SQL within the 50,000-row budget.
+- Negative control: Injecting a missing `claim_spans` locator, unconditional coverage claim over a linked denial precedent, local personal-workflow path leak, or failed-source clinical record deletion causes `uv run pytest -q` / `oph verify` to exit non-zero.
+
+## 2. Additive D1 Sync, Worker REST & MCP Interface
+
+- Covers: `worker/**`, `src/oph_changelog/compile_db.py`, `.github/deploy-cf.sh` @ 324ea5e
+- Tier: script
+- Positive control: `uv run oph compile && (cd worker && npm run typecheck && npm test)` passes all MCP handshake, bi-temporal cutoff, specialty-filter, source-freshness, and Anthropic/Claude HTTP 403 blocking tests.
+- Negative control: Sending `User-Agent: ClaudeBot/1.0` or MCP `clientInfo.name: "claude-desktop"` must return HTTP `403`; leaking shared endpoint studies into `neuro_oph` or failing to emit `ALTER TABLE ... ADD COLUMN` against an older schema DB must fail tests.
+
+## 3. Living Reference Web UI & Failure Transparency
+
+- Covers: `web/**`, `content/**`, `data/**` @ 324ea5e
+- Tier: render
+- Positive control: `uv run oph compile && (cd web && npm run build && npm run test:ui)` renders all 12 static pages across `1440px` and `390px` in light and dark themes with zero console/page errors, accurate `as-of` / `known-at` transitions, DRG fee table/chart accuracy (`1,037,190`), and clickable precedent citations.
+- Negative control: Simulated `upstream-failure` in a clean worktree (`test_real_cli_clean_checkout_with_baseline_and_astro_failure_render`) fails without `--baseline` and renders visible `수집 실패` + `시도` status on `/sources/index.html` with `--baseline`.
+
+## 4. Deterministic Signal Collection & Clause Diff CLI
+
+- Covers: `src/oph_changelog/signals.py`, `src/oph_changelog/freshness.py`, `src/oph_changelog/cli.py` @ 324ea5e
+- Tier: script
+- Positive control: `uv run oph sources` outputs the complete source registry with upstream license classes; `uv run oph diff-clauses` distinguishes `carry_forward`, `editorial_wording`, and `substantive_change`; `uv run oph fetch-signals --sources pubmed_tier1 openfda_drugs` returns valid JSON without crashing on individual upstream faults.
+- Negative control: Requesting an unknown `source_id` fails with a clear non-zero exit; flipping a restricted dispute or committee source's `private_fulltext_only` flag to `False` fails `test_source_registry_marks_restricted_sources_private_fulltext_only`.

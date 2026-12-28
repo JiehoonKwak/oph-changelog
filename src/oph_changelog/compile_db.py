@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from graphlib import TopologicalSorter
 from hashlib import sha256
@@ -22,12 +22,12 @@ CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_atte
 CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT);
 CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
 CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
-CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events);
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events);
 CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER);
 CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
 CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id));
 CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal));
-CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,gap_flags TEXT);
+CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT);
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role));
 CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
@@ -197,13 +197,14 @@ def _tables(db):
 class Delta:
     upserts: list[str]
     deletes: list[str]
+    migrations: list[str] = field(default_factory=list)
 
     @property
     def count(self):
         return len(self.upserts) + len(self.deletes)
 
     def sql(self):
-        return "\n".join(self.upserts + list(reversed(self.deletes)))
+        return "\n".join(self.migrations + self.upserts + list(reversed(self.deletes)))
 
 
 def _check_failed_source_retention(
@@ -251,35 +252,43 @@ def _check_failed_source_retention(
         checks = [
             (
                 "artifacts",
-                f"SELECT * FROM {{s}}.artifacts WHERE source_id IN ({placeholders})",
+                "a",
+                f"SELECT {{cols}} FROM {{s}}.artifacts a WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "events",
-                f"SELECT DISTINCT ev.* FROM {{s}}.events ev JOIN {{s}}.artifacts a USING(event_id) WHERE a.source_id IN ({placeholders})",
+                "ev",
+                f"SELECT DISTINCT {{cols}} FROM {{s}}.events ev JOIN {{s}}.artifacts a USING(event_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "evidence",
-                f"SELECT e.* FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "e",
+                f"SELECT {{cols}} FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "claim_spans",
-                f"SELECT cs.* FROM {{s}}.claim_spans cs JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "cs",
+                f"SELECT {{cols}} FROM {{s}}.claim_spans cs JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "evidence_entities",
-                f"SELECT ee.* FROM {{s}}.evidence_entities ee JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "ee",
+                f"SELECT {{cols}} FROM {{s}}.evidence_entities ee JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "assertion_evidence",
-                f"SELECT ae.* FROM {{s}}.assertion_evidence ae JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "ae",
+                f"SELECT {{cols}} FROM {{s}}.assertion_evidence ae JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "checked_artifacts",
-                f"SELECT ca.* FROM {{s}}.checked_artifacts ca JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "ca",
+                f"SELECT {{cols}} FROM {{s}}.checked_artifacts ca JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
             (
                 "assertions",
-                f"""SELECT DISTINCT r.* FROM {{s}}.assertions r WHERE r.assertion_id IN (
+                "r",
+                f"""SELECT DISTINCT {{cols}} FROM {{s}}.assertions r WHERE r.assertion_id IN (
                     SELECT ae.assertion_id FROM {{s}}.assertion_evidence ae
                     JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id)
                     WHERE a.source_id IN ({placeholders})
@@ -289,13 +298,22 @@ def _check_failed_source_retention(
             ),
             (
                 "fees",
-                f"SELECT f.* FROM {{s}}.fees f JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+                "f",
+                f"SELECT {{cols}} FROM {{s}}.fees f JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
             ),
         ]
-        for label, template in checks:
+        for label, alias, template in checks:
+            main_cols = [
+                r[1] for r in db.execute(f"PRAGMA main.table_info({label})")
+            ]
+            ret_cols = {
+                r[1] for r in db.execute(f"PRAGMA retention.table_info({label})")
+            }
+            shared = [c for c in main_cols if c in ret_cols]
+            cols = ",".join(f"{alias}.{c}" for c in shared)
             params = failed * (2 if label == "assertions" else 1)
-            m_sql = template.format(s="main")
-            p_sql = template.format(s="retention")
+            m_sql = template.format(s="main", cols=cols)
+            p_sql = template.format(s="retention", cols=cols)
             dropped = db.execute(
                 f"SELECT 1 FROM ({p_sql} EXCEPT {m_sql}) LIMIT 1",
                 params * 2,
@@ -334,10 +352,20 @@ def delta(
             conflict = "UPDATE SET " + updates if updates else "NOTHING"
             columns = [r[1] for r in info]
             cols = ",".join(columns)
+            prior_cols = (
+                {r[1] for r in db.execute(f"PRAGMA prior.table_info({table})")}
+                if previous
+                else set(columns)
+            )
+            missing_cols = [(r[1], r[2]) for r in info if r[1] not in prior_cols]
+            for col_name, col_type in missing_cols:
+                result.migrations.append(
+                    f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type};"
+                )
             # The snapshot inserts parents first. EXCEPT would reorder by value,
             # potentially issuing a dependent row before its predecessor.
             select = f"SELECT {','.join(f'quote(n.{k})' for k in columns)} FROM main.{table} n"
-            if previous:
+            if previous and not missing_cols:
                 same = " AND ".join(f"p.{k} IS n.{k}" for k in columns)
                 select += (
                     f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
@@ -464,9 +492,10 @@ def as_of(
             key=key,
         )
         for e in row["evidence"]:
-            for field in ("structured_payload", "locators"):
-                e[field] = json.loads(e[field])
+            for col in ("structured_payload", "locators"):
+                e[col] = json.loads(e[col])
         row["qualifiers"] = json.loads(row["qualifiers"])
+        row["pitfall_warnings"] = json.loads(row.get("pitfall_warnings") or "[]")
         row["gap_flags"] = json.loads(row["gap_flags"])
         if not any(e["role"] == "precedent" for e in row["evidence"]):
             row["gap_flags"] = [

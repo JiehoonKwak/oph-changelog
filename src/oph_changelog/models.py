@@ -35,6 +35,20 @@ Tier = Literal["상급종합", "종합병원", "병원", "의원", "요양·정�
 Change = Literal[
     "new", "substantive_change", "carry_forward", "editorial_wording", "rescinded"
 ]
+DecisionImpact = Literal[
+    "practice_or_billing_changing",
+    "notable_update",
+    "operational_clarification",
+    "refresh_or_editorial",
+    "no_change_verified",
+]
+LifecycleStage = Literal[
+    "proposal_open",
+    "approved_pending_effective",
+    "effective_current",
+    "superseded",
+    "withdrawn",
+]
 
 
 class Record(BaseModel):
@@ -127,18 +141,31 @@ class PolicyEvent(Record):
     event_id: Text
     event_type: Literal[
         "mohw_notice",
+        "administrative_prenotice",
         "hira_guideline",
         "hira_case_review",
+        "hira_drug_committee",
+        "mohw_health_policy_committee",
+        "hira_fee_material",
         "mfds_approval",
         "mfds_safety",
         "neca_hta",
+        "rare_disease_copay",
+        "fss_indemnity_dispute",
+        "kmedi_dispute",
+        "kca_dispute",
         "law_revision",
         "court_ruling",
+        "fda_ema_regulatory",
         "guideline_update",
         "pivotal_trial",
         "observational_study",
     ]
     notice_number: Annotated[str, Field(pattern=r"^\d{4}-\d+$")] | None = None
+    proposal_notice_number: Text | None = None
+    lifecycle_stage: LifecycleStage = "effective_current"
+    decision_impact: DecisionImpact = "notable_update"
+    before_vs_after_ko: Text | None = None
     lifecycle_dates: Lifecycle
     supersedes_event_id: Text | None = None
 
@@ -149,12 +176,19 @@ class Artifact(Record):
     source_id: Text
     artifact_role: Literal[
         "notice_text",
+        "prenotice_draft",
         "amendment_table",
         "operational_fee_table",
+        "price_master",
+        "material_list",
+        "committee_minutes",
         "qa_doc",
         "transition_rule",
         "review_report",
+        "safety_letter",
         "case_decision",
+        "dispute_case",
+        "guideline_summary",
         "paper_abstract",
         "trial_registry",
     ]
@@ -210,6 +244,13 @@ class Facts(Record):
         "coverage",
         "label",
         "assessment",
+        "prenotice",
+        "fee_material",
+        "safety",
+        "rare_disease",
+        "indemnity_dispute",
+        "medical_dispute",
+        "guideline",
     ]
     pmid: Annotated[str, Field(pattern=r"^[0-9]+$")] | None = None
     nct_id: Annotated[str, Field(pattern=r"^NCT[0-9]{8}$")] | None = None
@@ -252,6 +293,8 @@ class EvidenceItem(Record):
         "fee_schedule",
         "safety",
         "legal",
+        "indemnity_dispute",
+        "medical_dispute",
     ]
     entity_ids: list[Text] = Field(min_length=1)
     clause_path: Text
@@ -281,6 +324,7 @@ class Assertion(Record):
     end_observed_at: date | None = None
     status: Literal["verified", "unverified_gap", "disputed", "institution_specific"]
     summary_ko: Text
+    pitfall_warnings: list[Text] = []
     supporting_evidence_ids: list[Text] = []
     linked_precedent_ids: list[Text] = []
     checked_artifact_ids: list[Text] = []

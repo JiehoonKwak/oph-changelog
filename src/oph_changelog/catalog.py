@@ -71,7 +71,7 @@ class Catalog:
         unexpected = (
             {p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()}
             - tables.keys()
-            - {"fees/drg.csv", "fees/assumptions.yaml"}
+            - {"fees/drg.csv", "fees/assumptions.yaml", "AGENTS.md"}
         )
         if unexpected:
             raise ValueError(f"unvalidated data files: {sorted(unexpected)}")

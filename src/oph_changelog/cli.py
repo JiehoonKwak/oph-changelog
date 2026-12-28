@@ -12,6 +12,7 @@ from .compile_db import DB, as_of, compile_db, delta, populate, readonly
 from .freshness import SOURCES_PATH, check_sources
 from .models import Specialty, Tier
 from .personal_overlay import personal_query
+from .signals import SOURCE_REGISTRY, diff_clauses, fetch_signals, parse_notice
 from .verify import check_cache, scan_tree, verify_snapshot
 
 
@@ -45,6 +46,32 @@ def _parser():
         action="store_true",
         help="Return non-zero exit code if any probed source recorded upstream-failure",
     )
+    sources_cmd = commands.add_parser("sources")
+    sources_cmd.set_defaults(func=_sources)
+    fetch = commands.add_parser("fetch-signals")
+    fetch.set_defaults(func=_fetch_signals)
+    fetch.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        help="Cutoff date YYYY-MM-DD (default: 14 days ago)",
+    )
+    fetch.add_argument(
+        "--sources",
+        nargs="+",
+        help="Subset of signal source_ids to fetch (see `oph sources`)",
+    )
+    fetch.add_argument("--timeout", type=float, default=20.0)
+    fetch.add_argument("--out", type=Path, help="Optional JSON output file path")
+    parse_cmd = commands.add_parser("parse-notice")
+    parse_cmd.set_defaults(func=_parse_notice)
+    parse_cmd.add_argument("path", type=Path, help="Path to local cached HWP/ZIP/HTML")
+    parse_cmd.add_argument(
+        "--kind", choices=["auto", "hwp", "drg-zip", "drg-xlsx", "html"], default="auto"
+    )
+    diff_cmd = commands.add_parser("diff-clauses")
+    diff_cmd.set_defaults(func=_diff_clauses)
+    diff_cmd.add_argument("old_path", type=Path)
+    diff_cmd.add_argument("new_path", type=Path)
     public = commands.add_parser("query")
     public.set_defaults(func=_query)
     personal = commands.add_parser("personal-query")
@@ -153,6 +180,52 @@ def _check_sources(args):
             failed.append(source.source_id)
     if args.fail_on_error and failed:
         raise ValueError(f"upstream-failure recorded for: {', '.join(failed)}")
+
+
+def _sources(_args):
+    from dataclasses import asdict
+
+    rows = [asdict(spec) for spec in SOURCE_REGISTRY.values()]
+    print(json.dumps(rows, ensure_ascii=False, indent=2))
+
+
+def _fetch_signals(args):
+    result = fetch_signals(
+        since=args.since,
+        only=set(args.sources) if args.sources else None,
+        timeout=args.timeout,
+    )
+    rendered = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(rendered + "\n", encoding="utf-8")
+    print(rendered)
+
+
+def _parse_notice(args):
+    result = parse_notice(args.path, kind=args.kind)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _diff_clauses(args):
+    old_text = args.old_path.read_text(encoding="utf-8")
+    new_text = args.new_path.read_text(encoding="utf-8")
+    changes = diff_clauses(old_text, new_text)
+    summary = {
+        kind: sum(1 for c in changes if c["change_kind"] == kind)
+        for kind in (
+            "new",
+            "substantive_change",
+            "rescinded",
+            "editorial_wording",
+            "carry_forward",
+        )
+    }
+    print(
+        json.dumps(
+            {"summary": summary, "changes": changes}, ensure_ascii=False, indent=2
+        )
+    )
 
 
 def _show_plan(plan):

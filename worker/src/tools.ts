@@ -59,6 +59,7 @@ type Assertion = {
   valid_to: string | null;
   end_observed_at: string | null;
   qualifiers: string;
+  pitfall_warnings?: string | null;
   gap_flags: string;
   evidence: string;
   checked_artifacts: string;
@@ -111,6 +112,7 @@ async function getCrosswalk(
         evidence,
         precedents,
         qualifiers: JSON.parse(rule.qualifiers),
+        pitfall_warnings: JSON.parse(rule.pitfall_warnings ?? "[]"),
         checked_artifacts: JSON.parse(rule.checked_artifacts),
         gap_flags: JSON.parse(rule.gap_flags).filter(
           (flag: string) => denial || flag !== "precedent_denial_despite_cutoff",
