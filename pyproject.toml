@@ -1,0 +1,28 @@
+[project]
+name = "oph-changelog"
+version = "0.1.0"
+description = "Versioned Korean ophthalmology evidence and fee reference"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "openpyxl>=3.1",
+    "pydantic>=2.10,<3",
+    "pyyaml>=6",
+    "pyarrow>=18",
+]
+
+[project.scripts]
+oph = "oph_changelog.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.11",
+    "duckdb>=1.2",
+    "pypdf>=5",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"

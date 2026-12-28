@@ -1,0 +1,459 @@
+"""Fail closed before a public snapshot replaces the last good one."""
+
+import itertools
+import re
+import subprocess
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+from typing import get_args
+
+from .catalog import Catalog
+from .models import Specialty
+from .parsers.hira_html import attachment_version
+
+MAX_WRITES = 50_000
+
+
+def budget(count: int):
+    if count > MAX_WRITES:
+        raise ValueError(f"D1 budget exceeded: {count} > {MAX_WRITES}")
+
+
+def _require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+_BINARY = {
+    ".pdf",
+    ".hwp",
+    ".hwpx",
+    ".xlsx",
+    ".xls",
+    ".zip",
+    ".db",
+    ".sqlite",
+    ".parquet",
+}
+_RRN = re.compile(
+    r"(?<!\d)\d{2}(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])[- ]?[1-8]\d{6}(?!\d)"
+)
+_PRIVATE = re.compile(
+    r"eyewiki(?:\.aao\.org|\.org)?|oph-personal|(?:^|[\s/'\"(])synced/|(?:환자명|환자등록번호|의무기록번호)\s*[:：]|(?:kogl[_ -]?4|공공누리\s*제?4유형).{0,30}(?:full[_ -]?text|전문|본문)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def scan_file(path: Path, raw: bytes):
+    _require(
+        not {"synced", "oph-personal"}.intersection(path.parts), f"private path: {path}"
+    )
+    _require(
+        path.suffix.lower() not in _BINARY
+        and not raw.startswith(
+            (b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"SQLite format 3")
+        ),
+        f"raw binary: {path}",
+    )
+    if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".woff2", ".webp", ".ico"}:
+        return
+    body = raw.decode("utf-8")
+    if path.parts[:2] == ("tests", "recall") and path.suffix == ".py":
+        body = body.replace("synced/raw-cache", "")
+    _require(not _RRN.search(body), f"RRN: {path}")
+    if path.suffix == ".md":
+        _require(
+            not re.search(
+                r"eyewiki[.](?:aao[.])?org|oph-personal[/\\]|(?:환자명|환자등록번호|의무기록번호)\s*[:：]",
+                body,
+                re.IGNORECASE,
+            ),
+            f"private or restricted text: {path}",
+        )
+    # The repository contract and verifier name the forbidden sources themselves.
+    if path.as_posix() not in {
+        "README.md",
+        "AGENTS.md",
+        "VISION.md",
+        ".gitignore",
+        "src/oph_changelog/verify.py",
+    }:
+        _require(not _PRIVATE.search(body), f"private or restricted text: {path}")
+
+
+def scan_tree(root: Path):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", root, *args])
+
+    def paths(*args):
+        return [Path(p) for p in git(*args, "-z").decode().split("\0") if p]
+
+    for path in paths("ls-files", "--cached", "--others", "--exclude-standard"):
+        file = root / path
+        _require(not file.is_symlink(), f"symlink in public tree: {path}")
+        if file.is_file():
+            scan_file(path, file.read_bytes())
+    # A cleaned working file can still have a leaking version in the index.
+    for path in paths("diff", "--cached", "--name-only", "--diff-filter=ACMR"):
+        scan_file(path, git("show", ":" + path.as_posix()))
+
+
+def _ranges(rows):
+    groups = defaultdict(list)
+    for key, start, end in rows:
+        groups[key].append((start, end or date.max))
+    for key, ranges in groups.items():
+        ranges.sort()
+        for (_, end), (start, _) in itertools.pairwise(ranges):
+            _require(end < start, f"overlapping ranges: {key}")
+
+
+def _provenance(c):
+    _require(
+        {s for e in c.entities.values() for s in e.subspecialties}
+        == set(get_args(Specialty)),
+        "incomplete ontology",
+    )
+    for entity in c.entities.values():
+        if entity.market_status_kr:
+            _require(
+                entity.market_status_kr.source_id in c.sources,
+                "unattributed market status",
+            )
+    for event in c.events.values():
+        if event.event_type == "mohw_notice" or event.notice_number:
+            _require(
+                event.notice_number
+                and event.event_id == f"mohw-notice-{event.notice_number}",
+                f"duplicate or miskeyed notice: {event.event_id}",
+            )
+        if event.supersedes_event_id:
+            _require(
+                event.supersedes_event_id in c.events
+                and event.supersedes_event_id != event.event_id,
+                "invalid predecessor",
+            )
+    seen = set()
+    for a in c.artifacts.values():
+        _require(
+            a.event_id in c.events and a.source_id in c.sources,
+            "missing event or freshness",
+        )
+        _require(a.sha256 not in seen, "duplicate artifact digest")
+        seen.add(a.sha256)
+        _require(
+            a.attachment_version == attachment_version(a.filename_raw),
+            "attachment version mismatch",
+        )
+        _require(
+            a.retrieved_at <= c.sources[a.source_id].last_success_at,
+            "artifact newer than successful fetch",
+        )
+        _require(
+            a.published_at >= c.events[a.event_id].lifecycle_dates.issued_at,
+            "artifact before notice",
+        )
+    for e in c.evidence.values():
+        _require(
+            e.artifact_id in c.artifacts and set(e.entity_ids) <= c.entities.keys(),
+            "missing evidence FK",
+        )
+        a = c.artifacts[e.artifact_id]
+        _require(a.sha256 == e.artifact_sha256, "artifact digest mismatch")
+        if not a.redistributable:
+            for span in e.claim_spans:
+                _require(
+                    re.fullmatch(r"[A-Za-z0-9_.%-]{1,48}", str(span.quote_or_value))
+                    and len(span.locator) <= 180
+                    and len(e.clause_path) <= 180,
+                    "restricted full text",
+                )
+        if e.prior_evidence_id:
+            _require(e.prior_evidence_id in c.evidence, "missing prior evidence")
+            previous = c.evidence[e.prior_evidence_id]
+            _require(
+                previous.layer == e.layer
+                and previous.entity_ids[0] == e.entity_ids[0]
+                and c.artifacts[previous.artifact_id].published_at < a.published_at,
+                "unrelated prior evidence",
+            )
+            unchanged = previous.structured_payload == e.structured_payload
+            _require(
+                e.change_kind
+                == ("carry_forward" if unchanged else "substantive_change"),
+                f"clause diff mismatch: {e.evidence_id}",
+            )
+        else:
+            _require(
+                e.change_kind != "carry_forward", "carry-forward without prior clause"
+            )
+
+
+def _assertions(c):
+    _ranges(
+        (
+            (
+                a.subject_entity_id,
+                a.indication_entity_id,
+                a.track,
+                tuple(sorted(a.qualifiers.items())),
+            ),
+            a.valid_from,
+            a.valid_to,
+        )
+        for a in c.assertions.values()
+    )
+    linked = set()
+    for a in c.assertions.values():
+        pair = {a.subject_entity_id, a.indication_entity_id}
+        _require(
+            pair <= c.entities.keys()
+            and set(a.checked_artifact_ids) <= c.artifacts.keys(),
+            "missing assertion FK",
+        )
+        for id_ in a.supporting_evidence_ids + a.linked_precedent_ids:
+            _require(
+                id_ in c.evidence and pair <= set(c.evidence[id_].entity_ids),
+                "wrong strength or indication",
+            )
+            e = c.evidence[id_]
+            if id_ in a.linked_precedent_ids:
+                _require(
+                    e.layer == "hira_precedent" and a.track == "hira_coverage",
+                    "invalid precedent",
+                )
+                treatment = e.structured_payload.treatment_date
+                if treatment and a.valid_from <= treatment <= (a.valid_to or date.max):
+                    linked.add(id_)
+                if e.structured_payload.outcome == "denied":
+                    _require(
+                        not re.search(r"급여\s*가능|무조건\s*인정", a.summary_ko),
+                        "unconditional coverage",
+                    )
+            else:
+                _require(
+                    e.layer == a.track
+                    or (
+                        a.track == "real_world_practice"
+                        and e.layer in {"legal", "clinical_evidence"}
+                    ),
+                    "incorrect support layer",
+                )
+                event = c.events[c.artifacts[e.artifact_id].event_id]
+                _require(
+                    a.observed_at >= event.lifecycle_dates.issued_at
+                    and a.valid_from >= event.lifecycle_dates.effective_from,
+                    "assertion predates notice",
+                )
+        if a.supporting_evidence_ids:
+            _require(
+                any(
+                    c.artifacts[c.evidence[key].artifact_id].published_at
+                    <= a.observed_at
+                    for key in a.supporting_evidence_ids
+                ),
+                "missing published support at observation",
+            )
+    for e in c.evidence.values():
+        if e.layer == "hira_precedent" and e.structured_payload.treatment_date:
+            _require(e.evidence_id in linked, "precedent missing treatment-date rule")
+
+
+def _fees(c):
+    _ranges(
+        (
+            (
+                f.code_system,
+                f.code,
+                f.facility_tier,
+                f.copay_rate_pct,
+                f.time_modifier,
+                f.stay_days,
+            ),
+            f.effective_from,
+            f.effective_to,
+        )
+        for f in c.fees
+    )
+    for f in c.fees:
+        _require(f.artifact_id in c.artifacts, "fee artifact missing")
+        artifact = c.artifacts[f.artifact_id]
+        _require(
+            f.code_system == "drg"
+            and re.fullmatch(r"C05\d{3}", f.code)
+            and "drg:" + f.code.lower() in c.entities,
+            "outside ophthalmology DRG catalog",
+        )
+        _require(
+            f.observed_at >= artifact.published_at
+            and f.effective_from
+            >= c.events[artifact.event_id].lifecycle_dates.effective_from,
+            "fee predates publication",
+        )
+        _require(f"#{f.facility_tier}!" in f.sheet_cell_locator, "fee locator mismatch")
+
+
+def recall(c: Catalog):
+    """Independent sentinel facts, also enforced without pytest or raw downloads."""
+
+    def expect(condition, case):
+        _require(condition, f"recall failure: {case}")
+
+    rules = c.assertions
+    evidence = c.evidence
+
+    def flags(id_):
+        return rules[id_].gap_flags(evidence, list(rules.values()))
+
+    rvo = evidence["rvo-2026"]
+    p = rvo.structured_payload
+    expect(
+        rvo.change_kind == "substantive_change"
+        and p.scope == "rvo"
+        and "disease:crvo" in rvo.entity_ids
+        and (
+            p.per_eye_max,
+            p.includes_ranibizumab,
+            p.cmt_min_um,
+            p.fellow_bcva_max,
+            p.fellow_bcva_min,
+            p.affected_bcva_max,
+            p.persistence_months,
+        )
+        == (5, True, 300, 0.3, 0.4, 0.5, (2, 3))
+        and evidence["namd-2026"].change_kind == "carry_forward",
+        "RVO/nAMD",
+    )
+    expect(
+        rules["rvo-2024"].valid_to == date(2026, 10, 31)
+        and rules["rvo-2026"].valid_from == date(2026, 11, 1)
+        and evidence["rvo-2024"].structured_payload.scope == "brvo",
+        "RVO dates",
+    )
+    expect(
+        rules["hira-8"].status == "unverified_gap"
+        and "label_without_reimbursement" in flags("hira-8")
+        and rules["avastin"].status == "institution_specific",
+        "product scope",
+    )
+    expect(
+        {2, 3}
+        <= {
+            a.attachment_version
+            for a in c.artifacts.values()
+            if a.event_id == "mohw-notice-2024-235"
+        }
+        and evidence["ha"].structured_payload.tubes_per_day == 6
+        and "cornea_external"
+        in c.entities[rules["ha-dry-eye"].subject_entity_id].subspecialties,
+        "revisions",
+    )
+    expect(
+        evidence["denial-atrophy"].structured_payload.rationale
+        == "severe_macular_atrophy"
+        and all(
+            "precedent_denial_despite_cutoff" in flags("dme-" + y)
+            for y in ["2022", "2024", "2026"]
+        ),
+        "denial",
+    )
+    expect(
+        all(
+            "denial-atrophy" in a.linked_precedent_ids
+            for a in rules.values()
+            if a.indication_entity_id == "disease:dme"
+            and a.subject_entity_id == "drug:aflibercept_2mg"
+            and a.track == "hira_coverage"
+        ),
+        "DME history",
+    )
+    expect(
+        all(
+            c.artifacts[key].event_id == "mohw-notice-2026-261"
+            for key in ["hira-12423", "hira-12448", "hira-bbs-12448-drg-zip"]
+        ),
+        "DRG event",
+    )
+    clinic = next(
+        (
+            f
+            for f in c.fees
+            if (
+                f.code,
+                f.facility_tier,
+                f.time_modifier,
+                f.copay_rate_pct,
+                f.stay_days,
+                f.effective_from,
+            )
+            == ("C05100", "의원", "기본", 20, 1, date(2027, 1, 1))
+        ),
+        None,
+    )
+    expect(
+        clinic
+        and clinic.points_locator
+        and clinic.base_points == Decimal("10754.2")
+        and clinic.conversion_factor_krw == Decimal("96.5"),
+        "baseline formula",
+    )
+    amounts = {
+        (f.code, f.facility_tier): f.total_krw
+        for f in c.fees
+        if f.stay_days == 1
+        and f.time_modifier == "기본"
+        and f.copay_rate_pct == 20
+        and f.effective_from == date(2027, 1, 1)
+    }
+    for code, values in [
+        ("C05100", [1272400, 1129910, 1055930, 1037190, 1063410]),
+        ("C05101", [1435820, 1285460, 1144280, 1131980, 1152390]),
+    ]:
+        expect(
+            [
+                amounts.get((code, tier))
+                for tier in ["상급종합", "종합병원", "병원", "의원", "요양·정신병원"]
+            ]
+            == values,
+            code,
+        )
+
+
+def validate(c: Catalog):
+    for source in c.sources.values():
+        _require(
+            source.status == "ok",
+            f"{source.source_id}: upstream-failure, retaining last good snapshot",
+        )
+    _provenance(c)
+    _assertions(c)
+    _fees(c)
+    recall(c)
+
+
+def check_cache(c: Catalog, root: Path):
+    import json
+
+    cache = root / "synced" / "raw-cache"
+    if not cache.exists():
+        return
+    manifest = json.loads((root / "tests/fixtures/provenance.json").read_text())
+    for relative, key in manifest.items():
+        path = cache / relative
+        if path.is_file():
+            _require(
+                sha256(path.read_bytes()).hexdigest() == c.artifacts[key].sha256,
+                f"probe digest mismatch: {key}",
+            )
+
+
+def verify_snapshot(path: Path):
+    if path.exists():
+        _require(
+            path.with_suffix(".sha256").read_text().strip()
+            == sha256(path.read_bytes()).hexdigest(),
+            "public snapshot modified",
+        )

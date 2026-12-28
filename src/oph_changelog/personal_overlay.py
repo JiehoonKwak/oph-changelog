@@ -1,0 +1,67 @@
+"""Ephemeral, one-way local join. The sole file-backed database opens read-only."""
+
+import sqlite3
+from contextlib import closing
+from datetime import date
+from pathlib import Path
+
+import yaml
+
+from .compile_db import DB, as_of
+
+
+def personal_query(personal_dir: Path, day: date, *, database: Path = DB, **filters):
+    root = personal_dir.resolve(strict=True)
+    if (
+        not root.is_dir()
+        or root.is_relative_to(Path.cwd().resolve())
+        or root.is_relative_to(database.resolve().parent)
+    ):
+        raise ValueError("expected an external notes directory")
+    with closing(sqlite3.connect(":memory:", uri=True)) as db:
+        db.execute(
+            "ATTACH DATABASE ? AS public", (database.resolve().as_uri() + "?mode=ro",)
+        )
+        db.execute("PRAGMA temp_store=MEMORY")
+        db.execute("CREATE TABLE notes(entity_id TEXT,path TEXT,body TEXT)")
+        db.execute("CREATE INDEX by_entity ON notes(entity_id)")
+        ids = {row[0] for row in db.execute("SELECT entity_id FROM public.entities")}
+        for path in sorted(root.rglob("*.md")):
+            if not path.resolve().is_relative_to(root):
+                raise ValueError("note outside selected directory")
+            raw = path.read_text(encoding="utf-8")
+            if not raw.startswith("---\n"):
+                continue
+            header, sep, body = raw[4:].partition("\n---\n")
+            metadata = yaml.safe_load(header)
+            if (
+                not sep
+                or not isinstance(metadata, dict)
+                or metadata.get("entity_id") not in ids
+            ):
+                raise ValueError(f"invalid note entity: {path.name}")
+            db.execute(
+                "INSERT INTO notes VALUES(?,?,?)",
+                (metadata["entity_id"], str(path.relative_to(root)), body),
+            )
+        result = as_of(db, day, **filters)
+        # Reuse the public query's visibility decision, including publication cutoffs.
+        ids = {a["subject_entity_id"] for a in result["assertions"]} | {
+            f["entity_id"] for f in result["fees"]
+        }
+        if filters.get("entity_id"):
+            ids = {filters["entity_id"]}
+        elif filters.get("indication"):
+            ids.add(filters["indication"])
+        else:
+            ids = None
+        rows = db.execute(
+            """SELECT n.entity_id,e.ko,n.path,n.body FROM notes n
+            JOIN public.entities e USING(entity_id) ORDER BY n.path"""
+        )
+        result["notes"] = [
+            {"entity_id": key, "ko": ko, "path": path, "body": body}
+            for key, ko, path, body in rows
+            if ids is None or key in ids
+        ]
+        return result

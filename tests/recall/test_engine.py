@@ -1,0 +1,251 @@
+import json
+import sqlite3
+from contextlib import closing
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from oph_changelog.compile_db import as_of, delta, populate, readonly
+from oph_changelog.parsers.hira_hwp import parse_hwp
+from oph_changelog.personal_overlay import personal_query
+from oph_changelog.verify import check_cache, verify_snapshot
+
+ROOT = Path(__file__).resolve().parents[2]
+CACHE = ROOT / "synced/raw-cache"
+A2 = "drug:aflibercept_2mg"
+
+
+@pytest.fixture
+def db(snapshot):
+    with closing(readonly(snapshot)) as connection:
+        yield connection
+
+
+def test_rvo_versions_and_separate_tracks(db):
+    def rvo(day):
+        result = as_of(
+            db, date.fromisoformat(day), entity_id=A2, indication="disease:rvo"
+        )
+        (rule,) = result["assertions"]
+        return rule
+
+    before = rvo("2026-10-15")
+    after = rvo("2026-11-05")
+    assert "BRVO" in before["summary_ko"] and "CRVO" not in before["summary_ko"]
+    assert "CRVO" in after["summary_ko"]
+    assert any(
+        item["change_kind"] == "substantive_change"
+        and item["structured_payload"].get("per_eye_max") == 5
+        for item in after["evidence"]
+    )
+    assert rvo("2026-10-31") == before and rvo("2026-11-01") == after
+    (forecast,) = as_of(
+        db,
+        date(2026, 11, 5),
+        known_at=date(2026, 10, 15),
+        entity_id=A2,
+        indication="disease:rvo",
+    )["assertions"]
+    assert forecast["valid_to"] is None and forecast["assertion_id"] == "rvo-2024"
+    eight = as_of(
+        db,
+        date(2026, 11, 5),
+        entity_id="drug:aflibercept_8mg",
+        indication="disease:rvo",
+    )
+    assert {(x["track"], x["status"]) for x in eight["assertions"]} == {
+        ("mfds_label", "verified"),
+        ("hira_coverage", "unverified_gap"),
+    }
+    assert any(
+        x["checked_artifacts"] and x["gap_flags"] == ["label_without_reimbursement"]
+        for x in eight["assertions"]
+    )
+    assert (
+        as_of(db, date(2026, 2, 25), entity_id="drug:aflibercept_8mg")["assertions"]
+        == []
+    )
+    (avastin,) = as_of(db, date(2026, 11, 5), entity_id="drug:bevacizumab")[
+        "assertions"
+    ]
+    assert avastin["status"] == "institution_specific"
+    (namd,) = as_of(db, date(2026, 11, 5), entity_id=A2, indication="disease:namd")[
+        "assertions"
+    ]
+    assert namd["evidence"][0]["change_kind"] == "carry_forward"
+
+
+def test_revisions_and_search(db):
+    rows = db.execute(
+        "SELECT attachment_version,sha256 FROM artifacts WHERE event_id='mohw-notice-2024-235' AND attachment_version>1"
+    ).fetchall()
+    assert {v for v, _ in rows} == {2, 3} and len({h for _, h in rows}) == 2
+    key = "drug:sodium_hyaluronate_eyedrop"
+    assert (key,) in db.execute(
+        "SELECT entity_id FROM search WHERE search MATCH '히알루론산'"
+    ).fetchall()
+    (rule,) = as_of(db, date(2024, 12, 1), entity_id=key)["assertions"]
+    assert any(
+        e["structured_payload"].get("tubes_per_day") == 6 for e in rule["evidence"]
+    )
+    assert "쇼그렌" in rule["summary_ko"]
+
+
+def test_dme_knowledge_and_treatment_clocks(db):
+    def dme(day, known=None):
+        (rule,) = as_of(
+            db, day, entity_id=A2, indication="disease:dme", known_at=known
+        )["assertions"]
+        return rule
+
+    treatment = date(2022, 8, 19)
+    historical = dme(treatment, date(2024, 8, 29))
+    assert not historical["gap_flags"]
+    assert all(e["role"] == "support" for e in historical["evidence"])
+    assert "HbA1c" not in dme(date(2024, 6, 30))["summary_ko"]
+    assert "HbA1c" in dme(date(2024, 7, 1))["summary_ko"]
+    for day in (treatment, date(2024, 7, 23), date(2024, 8, 30), date(2027, 1, 1)):
+        result = dme(day)
+        assert result["gap_flags"] == ["precedent_denial_despite_cutoff"]
+        (precedent,) = [e for e in result["evidence"] if e["role"] == "precedent"]
+        assert precedent["event_id"] == "hira-case-2024-08-30-dme-aflibercept"
+        facts = precedent["structured_payload"]
+        assert (facts["outcome"], facts["crt_um"], facts["rationale"]) == (
+            "denied",
+            725,
+            "severe_macular_atrophy",
+        )
+        assert precedent["locators"] and len(precedent["sha256"]) == 64
+
+
+def test_drg_payers_and_effective_dates(db, snapshot):
+    def clinic(day, known=None):
+        return as_of(db, day, entity_id="drg:c05100", facility="의원", known_at=known)[
+            "fees"
+        ]
+
+    assert not clinic(date(2026, 12, 31)) and not clinic(date(2028, 1, 1))
+    assert not clinic(date(2027, 1, 1), date(2026, 12, 27))
+    (f,) = clinic(date(2027, 1, 1))
+    assert (
+        f["total_krw"],
+        f["insurer_krw"],
+        f["patient_krw"],
+        f["difference_krw"],
+    ) == (1037190, 830220, 206970, -590)
+    assert f["event_id"] == "mohw-notice-2026-261"
+    assert "순이익" in f["exclusions"]
+    assert f["sheet_cell_locator"].endswith("의원!G3:G5")
+    with duckdb.connect() as con:
+        rows = con.execute(
+            """SELECT code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
+           FROM read_parquet(?) GROUP BY code ORDER BY code""",
+            [str(snapshot.parent / "parquet/fees.parquet")],
+        ).fetchall()
+        assert rows == [("C05100", 1500, 1, 30, 0), ("C05101", 1500, 1, 30, 0)]
+
+
+def test_d1_preserves_predecessor_order_when_syncing_to_existing_schema(
+    snapshot, tmp_path, db
+):
+    empty = tmp_path / "empty.db"
+    with closing(sqlite3.connect(empty, uri=True)) as mirror:
+        mirror.executescript(
+            "PRAGMA foreign_keys=ON;" + (snapshot.parent / "d1-schema.sql").read_text()
+        )
+        mirror.executescript(delta(db, empty).sql())
+        assert delta(mirror, snapshot).count == 0
+
+
+def test_d1_replay_and_incremental_changes(catalog, snapshot):
+    with closing(sqlite3.connect(":memory:", uri=True)) as mirror:
+        mirror.executescript(
+            "PRAGMA foreign_keys=ON;" + (snapshot.parent / "d1-schema.sql").read_text()
+        )
+        mirror.executescript((snapshot.parent / "d1.sql").read_text())
+        assert mirror.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert delta(mirror, snapshot).count == 0
+        catalog.entities[A2].names.aliases_en.append("A scientist's test")
+        catalog.entities[A2].names.ko = "테스트"
+        with closing(sqlite3.connect(":memory:", uri=True)) as candidate:
+            populate(candidate, catalog)
+            plan = delta(candidate, snapshot)
+            assert len(plan.upserts) == 2 and not plan.deletes
+            mirror.executescript(plan.sql())
+            assert mirror.execute(
+                "SELECT ko FROM entities WHERE entity_id=?", (A2,)
+            ).fetchone() == ("테스트",)
+            assert mirror.execute(
+                "SELECT count(*) FROM aliases WHERE name=?", ("A scientist's test",)
+            ).fetchone() == (1,)
+
+
+def test_external_markdown_never_changes_public_snapshot(tmp_path, snapshot):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    marker = "local-only-unique-marker"
+    (notes / "test.md").write_text(f"---\nentity_id: {A2}\n---\n{marker}")
+    (notes / "other.md").write_text("---\nentity_id: disease:rvo\n---\nUnrelated")
+    original = snapshot.read_bytes()
+    result = personal_query(
+        notes,
+        date(2026, 11, 5),
+        entity_id=A2,
+        indication="disease:rvo",
+        database=snapshot,
+    )
+    assert result["assertions"][0]["assertion_id"] == "rvo-2026"
+    assert [x["body"] for x in result["notes"]] == [marker]
+    verify_snapshot(snapshot)
+    assert original == snapshot.read_bytes() and marker.encode() not in original
+    assert sorted(p.name for p in notes.iterdir()) == ["other.md", "test.md"]
+    (notes / "bad.md").write_text("---\nentity_id: drug:unknown\n---\ntext")
+    with pytest.raises(ValueError, match="invalid note entity"):
+        personal_query(notes, date(2026, 11, 5), database=snapshot)
+
+
+def test_evidence_cache_matches(catalog):
+    check_cache(catalog, ROOT)
+    manifest = json.loads((ROOT / "tests/fixtures/provenance.json").read_text())
+    assert set(manifest.values()) == set(catalog.artifacts)
+    for path, key in manifest.items():
+        if (
+            path.startswith("extra-hwp/")
+            and (CACHE / path).exists()
+            and "qa" not in path
+        ):
+            (item,) = parse_hwp(CACHE / path, drug="Aflibercept")
+            (facts,) = [
+                e
+                for e in catalog.evidence.values()
+                if e.artifact_id == key and e.structured_payload.scope == "dme"
+            ]
+            assert facts.clause_path == item.locator + "/나."
+            assert ("10%" in item.clauses.get("나./1)/가)", "")) == (
+                facts.structured_payload.hba1c_max_pct == 10
+            )
+
+
+def test_mfds_change_is_dated_from_approval_not_filing(catalog):
+    approved = catalog.events["mfds-review-20260000172"].lifecycle_dates.effective_from
+    assert approved == date(2026, 2, 26)
+    report = CACHE / "mfds.pdf"
+    if report.is_file():
+        from pypdf import PdfReader
+
+        pdf = PdfReader(report)
+        assert "변경허가일자2026.02.26" in "".join(pdf.pages[0].extract_text().split())
+        assert "망막정맥폐쇄성황반부종" in "".join(pdf.pages[1].extract_text().split())
+
+
+def test_biosimilar_class_is_qualified(db):
+    result = as_of(db, date(2026, 11, 5), entity_id="drug:aflibercept_biosimilar_2mg")
+    (rule,) = result["assertions"]
+    assert rule["qualifiers"]["scope"] == "products_under_same_criteria"
+    assert {e["event_id"] for e in rule["evidence"]} == {
+        "mohw-notice-2024-72",
+        "mohw-notice-2026-222",
+    }
+    assert not as_of(db, date(2026, 11, 5), entity_id="drug:vgenfli")["assertions"]

@@ -1,0 +1,148 @@
+"""Clinical recall 004. Exercise ZIP metadata and real XLSX cells even offline."""
+
+import json
+from dataclasses import asdict
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+from openpyxl import Workbook
+
+from oph_changelog.parsers.hira_drg_xlsx import parse_drg_points, parse_drg_zip
+
+TESTS = Path(__file__).resolve().parents[1]
+PROBE = TESTS.parent / "synced/raw-cache/probes/drg_2027_01_01_daily_fee.zip"
+BASIC = "1_기본/붙임2_본인부담 20%(10원미만 4사5입).xlsx"
+
+
+def _xlsx(book):
+    data = BytesIO()
+    book.save(data)
+    return data.getvalue()
+
+
+def _synthetic_zip(path):
+    facts = json.loads((TESTS / "fixtures/drg_2027.json").read_text())
+    daily = Workbook()
+    daily.active.title = "질병군명칭"
+    for tier, codes in facts["daily"].items():
+        sheet = daily.create_sheet(tier)
+        sheet.append([None] * 5 + ["보험자/본인", "입원일수"])
+        sheet.append([None] * 6 + ["1일", "2일"])
+        decoy = {"O01600": [[100, 110], [80, 88], [20, 22]]}
+        for code, (total, insurer, patient) in (codes | decoy).items():
+            schedule = [code, "2027-01-01", "2027-12-31", "기본", "20"]
+            sheet.append([*schedule, "전체", *map(str, total)])
+            sheet.append([None] * 5 + ["보험자", *map(str, insurer)])
+            sheet.append([None] * 5 + ["본인", *map(str, patient)])
+    points = Workbook()
+    sheet = points.active
+    sheet.title = "DRG 일자별 수가조회"
+    sheet.append([None] * 5 + ["점수당단가"] + [None] * 6 + ["기준점수"])
+    sheet.append(
+        [None] * 5
+        + ["병원", "의원", "요양·정신"]
+        + [None] * 4
+        + ["상급", "종합", "병원", "의원"]
+    )
+    for code, values in facts["points"].items():
+        sheet.append([code] + [None] * 4 + facts["factors"] + [None] * 4 + values)
+
+    # Use equal-width bytes in local and central headers to model an unflagged
+    # CP949 member alongside a UTF-8 member without depending on private zipfile APIs.
+    encoded = BASIC.encode("cp949")
+    placeholder = "X" * len(encoded)
+    with ZipFile(path, "w") as archive:
+        archive.writestr(placeholder, _xlsx(daily))
+        archive.writestr("붙임1_DRG별 점수.xlsx", _xlsx(points))
+        archive.writestr(
+            "4_고위험분만 가산/붙임28_본인부담 0%.xlsx", b"unrelated layout"
+        )
+    path.write_bytes(path.read_bytes().replace(placeholder.encode(), encoded))
+    return path
+
+
+@pytest.fixture(params=["fixture"] + (["probe"] if PROBE.exists() else []))
+def drg_zip(request, tmp_path):
+    return PROBE if request.param == "probe" else _synthetic_zip(tmp_path / "daily.zip")
+
+
+def test_drg_baseline(drg_zip):
+    fees = parse_drg_zip(drg_zip, copay_rate_pct=20, time_modifier="기본")
+    assert {r.code for r in fees} == (
+        {f"C05{i}0{j}" for i in range(1, 5) for j in range(3)}
+        if drg_zip == PROBE
+        else {"C05100", "C05101"}
+    )
+    baseline = {(r.facility_tier, r.code): r for r in fees if r.stay_days == 1}
+    expected = {
+        "상급종합": (1272400, 1435820),
+        "종합병원": (1129910, 1285460),
+        "병원": (1055930, 1144280),
+        "의원": (1037190, 1131980),
+        "요양·정신병원": (1063410, 1152390),
+    }
+    for tier, totals in expected.items():
+        assert (
+            tuple(baseline[tier, code].total_krw for code in ("C05100", "C05101"))
+            == totals
+        )
+    clinic = baseline["의원", "C05100"]
+    assert (clinic.insurer_krw, clinic.patient_krw) == (830220, 206970)
+    assert (clinic.effective_from, clinic.effective_to) == (
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    )
+    assert clinic.sheet_cell_locator.endswith(f"{BASIC}#의원!G3:G5")
+    assert any(
+        r.sheet_cell_locator.endswith("#의원!H6:H8")
+        and r.stay_days == 2
+        and r.total_krw == 1161430
+        for r in fees
+    )
+    points = parse_drg_points(drg_zip)
+    nominal = points["C05100", "의원"]
+    assert nominal.sheet_cell_locator.endswith("DRG 일자별 수가조회!P3,G3")
+    assert nominal.nominal_krw == 1037780
+    assert nominal.difference_krw(clinic.total_krw) == -590
+    assert points["C05101", "종합병원"].conversion_factor_krw == Decimal("84.7")
+    assert ("C05100", "요양·정신병원") not in points
+
+
+def test_all_ophthalmology_schedules(drg_zip, catalog):
+    fees = parse_drg_zip(drg_zip)
+    keys = {
+        (r.code, r.facility_tier, r.copay_rate_pct, r.time_modifier, r.stay_days)
+        for r in fees
+    }
+    if drg_zip == PROBE:
+        rows = {f.sheet_cell_locator: f for f in catalog.fees}
+        points = parse_drg_points(drg_zip)
+        for f in fees:
+            if f.code in {"C05100", "C05101"}:
+                stored = rows.pop(f.sheet_cell_locator)
+                assert asdict(f) == stored.model_dump(include=set(asdict(f)))
+                pair = points.get((f.code, f.facility_tier))
+                assert (
+                    stored.base_points,
+                    stored.conversion_factor_krw,
+                    stored.points_locator,
+                ) == (
+                    (
+                        pair.base_points,
+                        pair.conversion_factor_krw,
+                        pair.sheet_cell_locator,
+                    )
+                    if pair
+                    else (None, None, None)
+                )
+        assert not rows
+        assert len(keys) == len(fees) == 12 * 5 * 5 * 2 * 30
+        assert {r.copay_rate_pct for r in fees} == {3, 5, 7, 14, 20}
+        assert {r.time_modifier for r in fees} == {"기본", "야간공휴"}
+        assert {r.stay_days for r in fees} == set(range(1, 31))
+    else:
+        assert len(keys) == len(fees) == 2 * 5 * 2

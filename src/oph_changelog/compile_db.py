@@ -1,0 +1,345 @@
+"""Relational projection shared by SQLite, Parquet and D1. FTS stays local."""
+
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import date
+from graphlib import TopologicalSorter
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .catalog import Catalog
+from .parsers.hira_drg_xlsx import DrgPoints
+from .verify import budget, validate
+
+DB = Path("build/oph-changelog.db")
+
+SCHEMA = """
+CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT);
+CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT);
+CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
+CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events);
+CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER);
+CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
+CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id));
+CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal));
+CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,gap_flags TEXT);
+CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role));
+CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
+CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
+CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
+PRIMARY KEY(code_system,code,facility_tier,effective_from,copay_rate_pct,time_modifier,stay_days));
+"""
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def _dependency_order(records, predecessor):
+    graph = TopologicalSorter()
+    for key, record in records.items():
+        prior = getattr(record, predecessor)
+        graph.add(key, *([prior] if prior else []))
+    for key in graph.static_order():
+        yield records[key]
+
+
+def _rows(c):
+    for source in c.sources.values():
+        yield "sources", source.model_dump(mode="json")
+    for entity in c.entities.values():
+        key = entity.entity_id
+        yield (
+            "entities",
+            {
+                "entity_id": key,
+                "entity_type": entity.entity_type,
+                "ko": entity.names.ko,
+                "en": entity.names.en,
+                "external_ids": entity.external_ids,
+                "market_status_kr": entity.market_status_kr
+                and entity.market_status_kr.model_dump(mode="json"),
+            },
+        )
+        for specialty in entity.subspecialties:
+            yield "specialties", {"entity_id": key, "subspecialty": specialty}
+        for lang, names in [
+            ("ko", entity.names.aliases_ko),
+            ("en", entity.names.aliases_en),
+        ]:
+            for name in names:
+                yield "aliases", {"entity_id": key, "lang": lang, "name": name}
+    for event in _dependency_order(c.events, "supersedes_event_id"):
+        yield (
+            "events",
+            event.model_dump(exclude={"lifecycle_dates"})
+            | event.lifecycle_dates.model_dump(mode="json"),
+        )
+    for artifact in c.artifacts.values():
+        yield "artifacts", artifact.model_dump(mode="json")
+    for item in _dependency_order(c.evidence, "prior_evidence_id"):
+        row = item.model_dump(mode="json", exclude={"entity_ids", "claim_spans"})
+        row["structured_payload"] = item.structured_payload.model_dump(
+            mode="json", exclude_none=True
+        )
+        yield "evidence", row
+        for entity_id in item.entity_ids:
+            yield (
+                "evidence_entities",
+                {"evidence_id": item.evidence_id, "entity_id": entity_id},
+            )
+        for ordinal, span in enumerate(item.claim_spans, 1):
+            yield (
+                "claim_spans",
+                dict(
+                    evidence_id=item.evidence_id, ordinal=ordinal, **span.model_dump()
+                ),
+            )
+    peers = list(c.assertions.values())
+    for a in peers:
+        row = a.model_dump(
+            mode="json",
+            exclude={
+                "supporting_evidence_ids",
+                "linked_precedent_ids",
+                "checked_artifact_ids",
+            },
+        )
+        yield "assertions", dict(row, gap_flags=a.gap_flags(c.evidence, peers))
+        for role, ids in [
+            ("support", a.supporting_evidence_ids),
+            ("precedent", a.linked_precedent_ids),
+        ]:
+            for key in ids:
+                yield (
+                    "assertion_evidence",
+                    {"assertion_id": a.assertion_id, "evidence_id": key, "role": role},
+                )
+        for key in a.checked_artifact_ids:
+            yield (
+                "checked_artifacts",
+                {"assertion_id": a.assertion_id, "artifact_id": key},
+            )
+    yield "fee_assumptions", dict(code_system="drg", **c.assumptions.model_dump())
+    for f in c.fees:
+        row = f.model_dump(mode="json")
+        nominal = delta = None
+        if f.points_locator and (f.time_modifier, f.stay_days, f.copay_rate_pct) == (
+            "기본",
+            1,
+            20,
+        ):
+            points = DrgPoints(f.base_points, f.conversion_factor_krw, f.points_locator)
+            nominal, delta = points.nominal_krw, points.difference_krw(f.total_krw)
+        yield (
+            "fees",
+            dict(
+                row,
+                nominal_krw=nominal,
+                difference_krw=delta,
+                entity_id="drg:" + f.code.lower(),
+            ),
+        )
+
+
+def populate(db: sqlite3.Connection, c: Catalog):
+    validate(c)
+    db.executescript("PRAGMA foreign_keys=ON;" + SCHEMA)
+    with db:
+        db.execute("BEGIN")
+        for table, row in _rows(c):
+            fields = ",".join(row)
+            params = ",".join("?" for _ in row)
+            db.execute(
+                f"INSERT INTO {table} ({fields}) VALUES ({params})",
+                [_json(v) if isinstance(v, (dict, list)) else v for v in row.values()],
+            )
+    db.executescript("""
+        CREATE VIRTUAL TABLE search USING fts5(entity_id UNINDEXED,terms);
+        INSERT INTO search SELECT e.entity_id,e.ko||' '||e.en||' '||coalesce(group_concat(a.name,' '),'')
+        FROM entities e LEFT JOIN aliases a USING(entity_id) GROUP BY e.entity_id;
+        INSERT INTO search SELECT subject_entity_id,summary_ko FROM assertions;
+    """)
+
+
+def readonly(path: Path):
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+
+
+def _tables(db):
+    return [
+        r[0]
+        for r in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'search%' ORDER BY rowid"
+        )
+    ]
+
+
+@dataclass
+class Delta:
+    upserts: list[str]
+    deletes: list[str]
+
+    @property
+    def count(self):
+        return len(self.upserts) + len(self.deletes)
+
+    def sql(self):
+        return "\n".join(self.upserts + list(reversed(self.deletes)))
+
+
+def delta(db: sqlite3.Connection, previous: Path | None = None) -> Delta:
+    """Compare by primary key. Never send the local FTS index or a table reset."""
+    result = Delta([], [])
+    if previous:
+        db.execute(
+            "ATTACH DATABASE ? AS prior", (previous.resolve().as_uri() + "?mode=ro",)
+        )
+    try:
+        for table in _tables(db):
+            info = list(db.execute(f"PRAGMA table_info({table})"))
+            keys = [r[1] for r in info if r[5]]
+            updates = ",".join(f"{r[1]}=excluded.{r[1]}" for r in info if not r[5])
+            conflict = "UPDATE SET " + updates if updates else "NOTHING"
+            columns = [r[1] for r in info]
+            cols = ",".join(columns)
+            # The snapshot inserts parents first. EXCEPT would reorder by value,
+            # potentially issuing a dependent row before its predecessor.
+            select = f"SELECT {','.join(f'quote(n.{k})' for k in columns)} FROM main.{table} n"
+            if previous:
+                same = " AND ".join(f"p.{k} IS n.{k}" for k in columns)
+                select += (
+                    f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+                )
+            for values in db.execute(select + " ORDER BY n.rowid"):
+                result.upserts.append(
+                    f"INSERT INTO {table} ({cols}) VALUES ({','.join(values)}) ON CONFLICT({','.join(keys)}) DO {conflict};"
+                )
+            if previous:
+                match = " AND ".join(f"n.{k} IS p.{k}" for k in keys)
+                quoted = ",".join(f"quote(p.{k})" for k in keys)
+                for values in db.execute(
+                    f"SELECT {quoted} FROM prior.{table} p WHERE NOT EXISTS "
+                    f"(SELECT 1 FROM main.{table} n WHERE {match}) ORDER BY p.rowid"
+                ):
+                    where = " AND ".join(
+                        f"{k}={v}" for k, v in zip(keys, values, strict=True)
+                    )
+                    result.deletes.append(f"DELETE FROM {table} WHERE {where};")
+            budget(result.count)
+    finally:
+        if previous:
+            db.execute("DETACH DATABASE prior")
+    return result
+
+
+def _parquet(db, folder):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    folder.mkdir()
+    types = {"TEXT": pa.string(), "INTEGER": pa.int64(), "REAL": pa.float64()}
+    for table in _tables(db):
+        schema = pa.schema(
+            [(r[1], types[r[2]]) for r in db.execute(f"PRAGMA table_info({table})")]
+        )
+        rows = [
+            dict(zip(schema.names, r, strict=True))
+            for r in db.execute(f"SELECT * FROM {table}")
+        ]
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=schema), folder / f"{table}.parquet"
+        )
+
+
+def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> Delta:
+    folder = target.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=folder) as temp:
+        staging = Path(temp)
+        path = staging / target.name
+        with closing(sqlite3.connect(path, uri=True)) as db:
+            populate(db, c)
+            plan = delta(db, previous)
+            _parquet(db, staging / "parquet")
+        path.with_suffix(".sha256").write_text(
+            sha256(path.read_bytes()).hexdigest() + "\n"
+        )
+        (staging / "d1-schema.sql").write_text(SCHEMA)
+        (staging / "d1.sql").write_text(plan.sql())
+        (folder / "parquet").mkdir(exist_ok=True)
+        for file in staging.rglob("*"):
+            if file.is_file():
+                file.replace(folder / file.relative_to(staging))
+    return plan
+
+
+def as_of(
+    db: sqlite3.Connection,
+    day: date,
+    *,
+    entity_id=None,
+    indication=None,
+    known_at: date | None = None,
+    facility=None,
+    stay_days=1,
+    copay=20,
+    modifier="기본",
+):
+    """Retrospective by default. Set known_at to hide later publications."""
+    params = {
+        "day": day.isoformat(),
+        "known": (known_at or date.max).isoformat(),
+        "id": entity_id,
+        "ind": indication,
+        "facility": facility,
+        "days": stay_days,
+        "rate": copay,
+        "modifier": modifier,
+    }
+
+    def rows(sql, **extra):
+        cursor = db.execute(sql, params | extra)
+        return [
+            dict(zip([col[0] for col in cursor.description], r, strict=True))
+            for r in cursor
+        ]
+
+    rules = rows("""SELECT * FROM assertions WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
+    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id) AND (:ind IS NULL OR indication_entity_id=:ind)
+    AND :facility IS NULL ORDER BY assertion_id""")
+    for row in rules:
+        if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
+            row["valid_to"] = row["end_observed_at"] = None
+        key = row["assertion_id"]
+        row["evidence"] = rows(
+            """SELECT ae.role,e.evidence_id,e.layer,e.change_kind,e.structured_payload,a.event_id,a.published_at,a.attribution,a.source_url,a.sha256,a.artifact_id,
+          (SELECT json_group_array(locator) FROM claim_spans s WHERE s.evidence_id=e.evidence_id) AS locators
+          FROM assertion_evidence ae JOIN evidence e USING(evidence_id) JOIN artifacts a USING(artifact_id)
+          WHERE ae.assertion_id=:key AND a.published_at<=:known ORDER BY ae.role,e.evidence_id""",
+            key=key,
+        )
+        row["checked_artifacts"] = rows(
+            """SELECT artifact_id,attribution,source_url,sha256 FROM checked_artifacts JOIN artifacts USING(artifact_id)
+          WHERE assertion_id=:key AND published_at<=:known""",
+            key=key,
+        )
+        for e in row["evidence"]:
+            for field in ("structured_payload", "locators"):
+                e[field] = json.loads(e[field])
+        row["qualifiers"] = json.loads(row["qualifiers"])
+        row["gap_flags"] = json.loads(row["gap_flags"])
+        if not any(e["role"] == "precedent" for e in row["evidence"]):
+            row["gap_flags"] = [
+                f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
+            ]
+    fees = rows("""SELECT f.*,a.event_id,a.attribution,a.source_url,a.sha256,n.formula,n.scope,n.exclusions FROM fees f JOIN artifacts a USING(artifact_id)
+      JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day)
+      AND observed_at<=:known AND (:id IS NULL OR entity_id=:id) AND :ind IS NULL
+      AND (:facility IS NULL OR facility_tier=:facility) AND time_modifier=:modifier AND stay_days=:days AND copay_rate_pct=:rate
+      ORDER BY code,facility_tier""")
+    return {"assertions": rules, "fees": fees}
