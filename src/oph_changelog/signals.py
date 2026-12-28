@@ -523,6 +523,9 @@ def _fetch_data_go_kr_xml(
     timeout: float,
     *,
     fallback_rss: str | None = None,
+    server_queries: tuple[dict[str, str], ...] = ({},),
+    max_pages: int = 3,
+    rows_per_page: int = 100,
 ) -> list[dict[str, Any]]:
     key = _env("DATA_GO_KR_KEY")
     if not key:
@@ -530,38 +533,54 @@ def _fetch_data_go_kr_xml(
             return _fetch_mfds_rss(source_id, fallback_rss, timeout)
         raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
     q = urllib.parse.quote(key, safe="")
-    url = f"{endpoint}?serviceKey={q}&numOfRows=30&pageNo=1"
-    xml_text = _http_get(url, timeout=timeout)
-    root = ET.fromstring(xml_text)
-    code = root.findtext(".//resultCode") or ""
-    if code and code != "00":
-        msg = (root.findtext(".//resultMsg") or "").strip()
-        if fallback_rss:
-            return _fetch_mfds_rss(source_id, fallback_rss, timeout)
-        raise RuntimeError(f"data.go.kr error {code}: {msg[:120]}")
-    out = []
-    for item in root.findall(".//item"):
-        blob = " ".join((el.text or "").strip() for el in item)
-        hits = _matches(blob, OPHTHO_KO_KEYWORDS)
-        if not hits:
-            continue
-        title = next(
-            ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
-            blob[:120],
-        )
-        pub = next(
-            ((item.findtext(t) or "").strip() for t in date_tags if item.findtext(t)),
-            "",
-        )
-        out.append(
-            {
-                "source_id": source_id,
-                "title": title,
-                "published_at": pub,
-                "url": endpoint,
-                "matched_keywords": hits[:5],
-            }
-        )
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for extra in server_queries:
+        extra_qs = ("&" + urllib.parse.urlencode(extra)) if extra else ""
+        for page in range(1, max_pages + 1):
+            url = (
+                f"{endpoint}?serviceKey={q}&numOfRows={rows_per_page}&pageNo={page}"
+                f"{extra_qs}"
+            )
+            xml_text = _http_get(url, timeout=timeout)
+            root = ET.fromstring(xml_text)
+            code = root.findtext(".//resultCode") or ""
+            if code and code != "00":
+                msg = (root.findtext(".//resultMsg") or "").strip()
+                if fallback_rss and not out:
+                    return _fetch_mfds_rss(source_id, fallback_rss, timeout)
+                raise RuntimeError(f"data.go.kr error {code}: {msg[:120]}")
+            items = root.findall(".//item")
+            for item in items:
+                blob = " ".join((el.text or "").strip() for el in item)
+                hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+                if not hits:
+                    continue
+                title = next(
+                    ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
+                    blob[:120],
+                )
+                pub = next(
+                    ((item.findtext(t) or "").strip() for t in date_tags if item.findtext(t)),
+                    "",
+                )
+                dedupe = (title, pub)
+                if dedupe in seen:
+                    continue
+                seen.add(dedupe)
+                out.append(
+                    {
+                        "source_id": source_id,
+                        "title": title,
+                        "published_at": pub,
+                        "url": endpoint,
+                        "matched_keywords": hits[:5],
+                    }
+                )
+            total_text = (root.findtext(".//totalCount") or "").strip()
+            total = int(total_text) if total_text.isdigit() else 0
+            if not items or len(items) < rows_per_page or (total and page * rows_per_page >= total):
+                break
     return out
 
 
@@ -675,15 +694,43 @@ def fetch_signals(
                 )
             elif sid == "hira_drug_price_api":
                 items = _fetch_data_go_kr_xml(
-                    sid, spec.url, ("itmNm", "gnlNmCd"), ("adtStaDd",), timeout
+                    sid,
+                    spec.url,
+                    ("itmNm", "gnlNmCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=(
+                        {"itmNm": "아일리아"},
+                        {"itmNm": "바비스모"},
+                        {"itmNm": "루센티스"},
+                        {"itmNm": "오미데네팍"},
+                    ),
+                    max_pages=2,
                 )
             elif sid == "hira_fee_api":
                 items = _fetch_data_go_kr_xml(
-                    sid, spec.url, ("korNm", "mdfeeCd"), ("adtStaDd",), timeout
+                    sid,
+                    spec.url,
+                    ("korNm", "mdfeeCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=(
+                        {"mdfeeCd": "S5070"},
+                        {"mdfeeCd": "S5121"},
+                        {"mdfeeCd": "S5160"},
+                        {"mdfeeCd": "EZ796"},
+                    ),
+                    max_pages=2,
                 )
             elif sid == "hira_material_api":
                 items = _fetch_data_go_kr_xml(
-                    sid, spec.url, ("itmNm", "mcatCd"), ("adtStaDd",), timeout
+                    sid,
+                    spec.url,
+                    ("itmNm", "mcatCd"),
+                    ("adtStaDd",),
+                    timeout,
+                    server_queries=({"itmNm": "인공수정체"}, {"itmNm": "녹내장"}),
+                    max_pages=2,
                 )
             elif sid == "law_admrul_api":
                 items = _fetch_law_admrul(timeout)
@@ -713,7 +760,12 @@ def fetch_signals(
 
 
 def _normalize_clause(text: str) -> str:
-    return re.sub(r"[\s·•ㆍ(),.\-–—]+", "", text).strip()
+    """Normalize cosmetic whitespace/punctuation while preserving numeric decimals and range hyphens."""
+    # Remove spaces and non-numeric punctuation, but keep `.` and `-`/`–`/`—`/`~` between digits (e.g. 1.0 mg, 1-2주).
+    cleaned = re.sub(r"\s+", "", text)
+    cleaned = re.sub(r"[·•ㆍ(),]+", "", cleaned)
+    cleaned = re.sub(r"(?<!\d)[.\-–—]+|[.\-–—]+(?!\d)", "", cleaned)
+    return cleaned.strip()
 
 
 _CLAUSE_MARKER = re.compile(r"^([가-힣]|[0-9]+|[①-⑳]|[a-zA-Z])[.)]\s*")

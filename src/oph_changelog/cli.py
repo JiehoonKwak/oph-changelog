@@ -204,7 +204,7 @@ def _fetch_signals(args):
 
 def _parse_notice(args):
     result = parse_notice(args.path, kind=args.kind)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
 
 
 def _diff_clauses(args):

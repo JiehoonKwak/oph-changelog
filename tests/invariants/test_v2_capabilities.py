@@ -134,6 +134,31 @@ def test_clause_diff_separates_carry_forward_editorial_and_substantive():
     # Punctuation-only tweak classifies as editorial_wording
     ed = diff_clauses("가. 투여대상: BRVO", "가. 투여대상: BRVO.")
     assert [c["change_kind"] for c in ed] == ["editorial_wording"]
+    # Numeric decimals and range hyphens MUST be preserved as substantive_change
+    dose = diff_clauses("가. 투여용량: 1.0 mg", "가. 투여용량: 10 mg")
+    assert [c["change_kind"] for c in dose] == ["substantive_change"]
+    interval = diff_clauses("가. 투여간격: 1-2주", "가. 투여간격: 12주")
+    assert [c["change_kind"] for c in interval] == ["substantive_change"]
+
+
+def test_parse_notice_cli_serializes_dates_cleanly(tmp_path, monkeypatch, capsys):
+    html = tmp_path / "notice.html"
+    html.write_text(
+        """<html><body>
+        <div class="viewCont">
+          <div class="title">보건복지부 고시 제2026-222호 일부개정</div>
+          <ul class="writer"><li>2026-10-29</li></ul>
+          <div class="view">시행일: 2026년 11월 1일</div>
+        </div>
+        </body></html>""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", ["oph", "parse-notice", str(html)])
+    assert cli.main() == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["kind"] == "hira_notice_html"
+    assert parsed["notice"]["posted_at"] == "2026-10-29"
+    assert parsed["notice"]["effective_from"] == "2026-11-01"
 
 
 def test_source_registry_marks_restricted_sources_private_fulltext_only():
