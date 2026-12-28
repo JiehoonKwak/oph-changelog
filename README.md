@@ -2,6 +2,10 @@
 
 한국 안과 임상의가 진료일에 맞춰 임상 근거, 식약처 허가, 건강보험 급여 기준과 심의사례, 실제 진료 관행을 대조할 수 있도록 만든 공개 기준서입니다.
 
+- **라이브 웹사이트**: [https://eyechangelog.floaters.dev](https://eyechangelog.floaters.dev)
+- **고임팩트 변경 피드 (Atom)**: [https://eyechangelog.floaters.dev/feed.xml](https://eyechangelog.floaters.dev/feed.xml)
+- **공개 MCP 엔드포인트**: `POST https://eyechangelog.floaters.dev/mcp` (Streamable HTTP, 읽기 전용)
+
 망막부터 안종양·외상까지 9개 분야의 해설을 읽고, 같은 질환의 기준이 진료일에 따라 어떻게 달라지는지 조회할 수 있습니다. 허가와 급여를 따로 표시하고, 급여 기준의 수치를 충족해도 불인정된 사례가 있으면 함께 보여 줍니다. 조회 결과가 없거나 미확인으로 표시된 경우에는 비급여라고 단정할 수 없습니다.
 
 > **안내**: 본 저장소와 웹사이트는 공식 원문을 구조화·대조한 참고 자료입니다. 실제 진료 및 요양급여 청구 판단은 반드시 시술·진료 시점의 보건복지부 고시 원문, 심평원 기준, 식약처 허가사항을 최종 확인하세요.

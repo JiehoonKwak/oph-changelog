@@ -17,7 +17,12 @@ const path = Astro.url.pathname;
     /><title>{title} | 안과 기준서</title><meta
       name="description"
       content={description}
-    /><link rel="icon" href="/eye.svg" /></head
+    /><link rel="icon" href="/eye.svg" /><link
+      rel="alternate"
+      type="application/atom+xml"
+      title="안과 기준서 — 고임팩트 변경 피드"
+      href="/feed.xml"
+    /></head
   >
   <body
     ><a class="skip" href="#main">본문으로</a>
@@ -70,6 +75,7 @@ const path = Astro.url.pathname;
       <div>
         <a href="/">안과 기준서</a>
         <span>기준일 {topics[0].as_of}</span>
+        <a href="/feed.xml">Atom 피드</a>
         <a href="/license.txt">MIT-No-Claude-1.0</a>
       </div>
       <p>
