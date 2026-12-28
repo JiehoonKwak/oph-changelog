@@ -143,8 +143,19 @@ def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
     # A failed crawl cannot be disguised as "ok" when last_attempt_at > last_success_at
     with pytest.raises(ValidationError, match="inconsistent freshness"):
         type(source).model_validate(failure.model_dump() | {"status": "ok"})
-    # Publishing source freshness failure with intact clinical records succeeds cleanly
+    # Publishing a failed source with no baseline snapshot at all MUST fail
     catalog.sources["mohw"] = failure
+    with pytest.raises(ValueError, match="requires a previous snapshot"):
+        compile_db(catalog, tmp_path / "fresh.db")
+    # Publishing source freshness failure against existing target (no --previous) retains snapshot
+    compile_db(catalog, target)
+    before_bytes = target.read_bytes()
+    dropped_no_prev = catalog.assertions.pop("dme-2023-184")
+    with pytest.raises(ValueError, match="failed source cannot modify retained clinical snapshot"):
+        compile_db(catalog, target)
+    assert target.read_bytes() == before_bytes
+    catalog.assertions["dme-2023-184"] = dropped_no_prev
+    # Publishing source freshness failure with intact clinical records and explicit --previous succeeds
     plan = compile_db(catalog, target, previous=prior)
     assert plan.count == 1
     with closing(sqlite3.connect(target)) as db:

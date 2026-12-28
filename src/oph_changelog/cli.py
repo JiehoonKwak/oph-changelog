@@ -103,7 +103,8 @@ def _verify(args):
     verify_snapshot(DB)
     with closing(sqlite3.connect(":memory:", uri=True)) as db:
         populate(db, c)
-        plan = delta(db, args.previous)
+        baseline = args.previous or (DB if DB.exists() else None)
+        plan = delta(db, args.previous, retention_baseline=baseline)
     print(
         f"OK | 6 invariants | {len(get_args(Specialty))} subspecialties | {len(c.entities)} entities | {len(c.fees)} fees"
     )

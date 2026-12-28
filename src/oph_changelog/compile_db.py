@@ -206,7 +206,9 @@ class Delta:
         return "\n".join(self.upserts + list(reversed(self.deletes)))
 
 
-def _check_failed_source_retention(db: sqlite3.Connection):
+def _check_failed_source_retention(
+    db: sqlite3.Connection, baseline: Path | None
+):
     """Ensure a failed source cannot delete or mutate its previously verified clinical records."""
     failed = [
         r[0]
@@ -216,70 +218,89 @@ def _check_failed_source_retention(db: sqlite3.Connection):
     ]
     if not failed:
         return
-    placeholders = ",".join("?" for _ in failed)
-    checks = [
-        (
-            "artifacts",
-            f"SELECT * FROM {{s}}.artifacts WHERE source_id IN ({placeholders})",
-        ),
-        (
-            "events",
-            f"SELECT DISTINCT ev.* FROM {{s}}.events ev JOIN {{s}}.artifacts a USING(event_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "evidence",
-            f"SELECT e.* FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "claim_spans",
-            f"SELECT cs.* FROM {{s}}.claim_spans cs JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "evidence_entities",
-            f"SELECT ee.* FROM {{s}}.evidence_entities ee JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "assertion_evidence",
-            f"SELECT ae.* FROM {{s}}.assertion_evidence ae JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "checked_artifacts",
-            f"SELECT ca.* FROM {{s}}.checked_artifacts ca JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-        (
-            "assertions",
-            f"""SELECT DISTINCT r.* FROM {{s}}.assertions r WHERE r.assertion_id IN (
-                SELECT ae.assertion_id FROM {{s}}.assertion_evidence ae
-                JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id)
-                WHERE a.source_id IN ({placeholders})
-                UNION SELECT ca.assertion_id FROM {{s}}.checked_artifacts ca
-                JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})
-            )""",
-        ),
-        (
-            "fees",
-            f"SELECT f.* FROM {{s}}.fees f JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
-        ),
-    ]
-    for label, template in checks:
-        params = failed * (2 if label == "assertions" else 1)
-        m_sql = template.format(s="main")
-        p_sql = template.format(s="prior")
-        dropped = db.execute(
-            f"SELECT 1 FROM ({p_sql} EXCEPT {m_sql}) LIMIT 1",
-            params * 2,
-        ).fetchone()
-        added = db.execute(
-            f"SELECT 1 FROM ({m_sql} EXCEPT {p_sql}) LIMIT 1",
-            params * 2,
-        ).fetchone()
-        if dropped or added:
-            raise ValueError(
-                f"failed source cannot modify retained clinical snapshot ({label})"
-            )
+    if baseline is None:
+        raise ValueError(
+            "failed source requires a previous snapshot to verify clinical retention"
+        )
+    attached_temp = False
+    if not any(r[1] == "prior" for r in db.execute("PRAGMA database_list")):
+        db.execute(
+            "ATTACH DATABASE ? AS prior", (baseline.resolve().as_uri() + "?mode=ro",)
+        )
+        attached_temp = True
+    try:
+        placeholders = ",".join("?" for _ in failed)
+        checks = [
+            (
+                "artifacts",
+                f"SELECT * FROM {{s}}.artifacts WHERE source_id IN ({placeholders})",
+            ),
+            (
+                "events",
+                f"SELECT DISTINCT ev.* FROM {{s}}.events ev JOIN {{s}}.artifacts a USING(event_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "evidence",
+                f"SELECT e.* FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "claim_spans",
+                f"SELECT cs.* FROM {{s}}.claim_spans cs JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "evidence_entities",
+                f"SELECT ee.* FROM {{s}}.evidence_entities ee JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "assertion_evidence",
+                f"SELECT ae.* FROM {{s}}.assertion_evidence ae JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "checked_artifacts",
+                f"SELECT ca.* FROM {{s}}.checked_artifacts ca JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+            (
+                "assertions",
+                f"""SELECT DISTINCT r.* FROM {{s}}.assertions r WHERE r.assertion_id IN (
+                    SELECT ae.assertion_id FROM {{s}}.assertion_evidence ae
+                    JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id)
+                    WHERE a.source_id IN ({placeholders})
+                    UNION SELECT ca.assertion_id FROM {{s}}.checked_artifacts ca
+                    JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})
+                )""",
+            ),
+            (
+                "fees",
+                f"SELECT f.* FROM {{s}}.fees f JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+            ),
+        ]
+        for label, template in checks:
+            params = failed * (2 if label == "assertions" else 1)
+            m_sql = template.format(s="main")
+            p_sql = template.format(s="prior")
+            dropped = db.execute(
+                f"SELECT 1 FROM ({p_sql} EXCEPT {m_sql}) LIMIT 1",
+                params * 2,
+            ).fetchone()
+            added = db.execute(
+                f"SELECT 1 FROM ({m_sql} EXCEPT {p_sql}) LIMIT 1",
+                params * 2,
+            ).fetchone()
+            if dropped or added:
+                raise ValueError(
+                    f"failed source cannot modify retained clinical snapshot ({label})"
+                )
+    finally:
+        if attached_temp:
+            db.execute("DETACH DATABASE prior")
 
 
-def delta(db: sqlite3.Connection, previous: Path | None = None) -> Delta:
+def delta(
+    db: sqlite3.Connection,
+    previous: Path | None = None,
+    *,
+    retention_baseline: Path | None = None,
+) -> Delta:
     """Compare by primary key. Never send the local FTS index or a table reset."""
     result = Delta([], [])
     if previous:
@@ -287,8 +308,8 @@ def delta(db: sqlite3.Connection, previous: Path | None = None) -> Delta:
             "ATTACH DATABASE ? AS prior", (previous.resolve().as_uri() + "?mode=ro",)
         )
     try:
-        if previous:
-            _check_failed_source_retention(db)
+        if "sources" in _tables(db):
+            _check_failed_source_retention(db, previous or retention_baseline)
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
             keys = [r[1] for r in info if r[5]]
@@ -353,7 +374,8 @@ def compile_db(c: Catalog, target: Path = DB, previous: Path | None = None) -> D
         path = staging / target.name
         with closing(sqlite3.connect(path, uri=True)) as db:
             populate(db, c)
-            plan = delta(db, previous)
+            baseline = previous or (target if target.exists() else None)
+            plan = delta(db, previous, retention_baseline=baseline)
             _parquet(db, staging / "parquet")
             export_web(staging / "web", db, c)
         path.with_suffix(".sha256").write_text(
