@@ -381,8 +381,13 @@ class SourceFreshness(Record):
 
     @model_validator(mode="after")
     def chronological(self) -> Self:
-        if self.last_success_at > self.last_attempt_at or (
-            self.status == "ok" and self.last_attempt_at != self.last_success_at
+        if (
+            self.last_success_at > self.last_attempt_at
+            or (self.status == "ok" and self.last_attempt_at != self.last_success_at)
+            or (
+                self.status == "upstream-failure"
+                and self.last_attempt_at <= self.last_success_at
+            )
         ):
             raise ValueError("inconsistent freshness")
         return self

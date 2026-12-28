@@ -1,7 +1,7 @@
 import sqlite3
 import subprocess
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -129,20 +129,70 @@ def test_carry_over_is_not_a_new_restriction(catalog):
         validate(catalog)
 
 
-def test_upstream_500_cannot_replace_good_snapshot(catalog, tmp_path):
+def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
     target = tmp_path / "oph.db"
     compile_db(catalog, target)
-    original = target.read_bytes()
     source = catalog.sources["hira"]
     failure = source.after_attempt(
         source.last_attempt_at + timedelta(days=1), status_code=500
     )
     assert failure.last_success_at == source.last_success_at
     assert failure.status == "upstream-failure"
+    # A failed crawl cannot be disguised as "ok" when last_attempt_at > last_success_at
+    with pytest.raises(ValidationError, match="inconsistent freshness"):
+        type(source).model_validate(
+            failure.model_dump() | {"status": "ok"}
+        )
+    # Publishing source freshness failure preserves the verified clinical snapshot visibly
     catalog.sources["hira"] = failure
+    compile_db(catalog, target)
+    with closing(sqlite3.connect(target)) as db:
+        row = db.execute(
+            "SELECT status, last_success_at, last_attempt_at FROM sources WHERE source_id='hira'"
+        ).fetchone()
+    assert row[0] == "upstream-failure"
+    assert datetime.fromisoformat(row[1]) == source.last_success_at
+    assert datetime.fromisoformat(row[2]) == failure.last_attempt_at
+    # Strict source check still catches the upstream failure for collector alerts
     with pytest.raises(ValueError, match="upstream-failure"):
+        validate(catalog, strict_sources=True)
+    # An unverified artifact newer than last_success_at is still rejected
+    before_bytes = target.read_bytes()
+    catalog.artifacts["hira-222-hwp"].retrieved_at = failure.last_attempt_at
+    with pytest.raises(ValueError, match="artifact newer than successful fetch"):
         compile_db(catalog, target)
-    assert target.read_bytes() == original
+    assert target.read_bytes() == before_bytes
+
+
+def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog):
+    catalog.assertions["cataract-iol-2026"].observed_at = date(2026, 12, 28)
+    with pytest.raises(ValueError, match="postdates all supporting publications"):
+        validate(catalog)
+
+
+def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(catalog, tmp_path):
+    from oph_changelog.compile_db import as_of
+
+    target = tmp_path / "oph.db"
+    compile_db(catalog, target)
+    with closing(sqlite3.connect(target)) as db:
+        cat = as_of(
+            db,
+            date(2026, 6, 1),
+            entity_id="disease:cataract",
+            known_at=date(2026, 6, 1),
+        )
+        cat_ids = {a["assertion_id"] for a in cat["assertions"]}
+        assert "cataract-iol-2026" in cat_ids
+        assert "cataract-iol-2027" not in cat_ids
+
+        oht = as_of(
+            db,
+            date(2026, 11, 5),
+            entity_id="disease:ocular_hypertension",
+        )
+        oht_ids = {a["assertion_id"] for a in oht["assertions"]}
+        assert "omidenepag-oht" in oht_ids
 
 
 def test_abort_actual_oversize_plan():

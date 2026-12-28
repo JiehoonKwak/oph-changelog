@@ -251,13 +251,17 @@ def _assertions(c):
                     "assertion predates notice",
                 )
         if a.supporting_evidence_ids:
+            pub_dates = [
+                c.artifacts[c.evidence[key].artifact_id].published_at
+                for key in a.supporting_evidence_ids
+            ]
             _require(
-                any(
-                    c.artifacts[c.evidence[key].artifact_id].published_at
-                    <= a.observed_at
-                    for key in a.supporting_evidence_ids
-                ),
+                any(d <= a.observed_at for d in pub_dates),
                 "missing published support at observation",
+            )
+            _require(
+                a.observed_at <= max(pub_dates),
+                f"assertion observed_at postdates all supporting publications: {a.assertion_id}",
             )
     for e in c.evidence.values():
         if e.layer == "hira_precedent" and e.structured_payload.treatment_date:
@@ -424,12 +428,13 @@ def recall(c: Catalog):
         )
 
 
-def validate(c: Catalog):
-    for source in c.sources.values():
-        _require(
-            source.status == "ok",
-            f"{source.source_id}: upstream-failure, retaining last good snapshot",
-        )
+def validate(c: Catalog, *, strict_sources: bool = False):
+    if strict_sources:
+        for source in c.sources.values():
+            _require(
+                source.status == "ok",
+                f"{source.source_id}: upstream-failure, retaining last good snapshot",
+            )
     _provenance(c)
     _assertions(c)
     _fees(c)

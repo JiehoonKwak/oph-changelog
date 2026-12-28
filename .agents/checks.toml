@@ -6,11 +6,11 @@ run = "uv run oph verify && uv run pytest -q && uv run oph compile"
 
 [[test]]
 paths = ["worker/*", "data/*", "src/*"]
-run = "cd worker && npm run typecheck && npm test"
+run = "uv run oph compile && (cd worker && npm run typecheck && npm test)"
 
 [[test]]
 paths = ["web/*", "data/*", "content/*"]
-run = "cd web && npm run build"
+run = "uv run oph compile && (cd web && npm run build)"
 
 [review]
 trigger = "high-risk"

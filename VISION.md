@@ -8,7 +8,7 @@ source: "clarify interview 2026-12-28"
 
 ## Purpose
 
-Provide Korean ophthalmologists—and the author returning to clinical practice in 2028—with a publication-ready, open-source Living Reference and changelog covering all ophthalmology subspecialties. It bridges the four-layer gap that causes real clinical and billing friction in Korea: **clinical evidence ↔ MFDS approval ↔ HIRA coverage, review precedents, and fees ↔ real-world practice**, served simultaneously as a readable, chart-led website, versioned SQLite/Parquet datasets, and a live public MCP interface.
+Provide Korean ophthalmologists—and the author returning to clinical practice in 2028—with a publication-ready, source-available (`MITNC-1.1`) Living Reference and changelog covering all ophthalmology subspecialties. It bridges the four-layer gap that causes real clinical and billing friction in Korea: **clinical evidence ↔ MFDS approval ↔ HIRA coverage, review precedents, and fees ↔ real-world practice**, served simultaneously as a readable, chart-led website, versioned SQLite/Parquet datasets, and a live public MCP interface.
 
 ## Ideal state
 

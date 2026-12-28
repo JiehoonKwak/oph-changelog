@@ -72,12 +72,14 @@ test("Stateless MCP handshake, discovery and header checks", async () => {
   assert.ok(init.capabilities.tools);
   const notification = await post({ method: "notifications/initialized" });
   assert.equal(notification.status, 202);
+  assert.equal(notification.headers.get("TDM-Reservation"), "1");
   assert.equal(await notification.text(), "");
-  assert.equal((await http("/mcp")).status, 405);
-  assert.equal(
-    (await post({ method: "tools/list", id: 1 }, { Origin: "https://other.test" })).status,
-    403,
-  );
+  const getMcp = await http("/mcp");
+  assert.equal(getMcp.status, 405);
+  assert.equal(getMcp.headers.get("TDM-Reservation"), "1");
+  const badOrigin = await post({ method: "tools/list", id: 1 }, { Origin: "https://other.test" });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.headers.get("TDM-Reservation"), "1");
   const { tools } = await rpc("tools/list");
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     "get_crosswalk_as_of",
@@ -247,5 +249,35 @@ test("Source freshness records and health probe the compiled database", async ()
   const source = sources.find((s) => s.source_id === "hira_drg");
   assert.ok(source.last_success_at && source.last_attempt_at);
   citation(source.last_retrieved_artifact);
-  assert.equal((await (await http("/api/health")).json()).status, "ok");
+  const health = await http("/api/health");
+  assert.equal(health.headers.get("TDM-Reservation"), "1");
+  assert.equal((await health.json()).status, "ok");
+});
+
+test("Specialty event filter excludes shared endpoints, OHT includes omidenepag, and 2026-06 cutoff shows 2026 IOL deduction", async () => {
+  const { events: neuroEvents } = await call("list_policy_events", {
+    subspecialty: "neuro_oph",
+    limit: 30,
+  });
+  const neuroIds = neuroEvents.map((e) => e.event_id);
+  for (const leaked of ["trial-pulsar-96w", "trial-photon-96w", "trial-visual-1"]) {
+    assert.ok(!neuroIds.includes(leaked), `Shared endpoint leaked ${leaked} into neuro_oph`);
+  }
+  assert.ok(neuroIds.some((id) => id.includes("nmosd") || id.includes("mogad") || id.includes("2026-269")));
+
+  const oht = await call("get_crosswalk_as_of", {
+    entity_id: "disease:ocular_hypertension",
+    as_of: "2026-11-05",
+  });
+  assert.ok(
+    oht.assertions.some((a) => a.assertion_id === "omidenepag-oht" && a.subject_entity_id === "drug:omidenepag_isopropyl"),
+  );
+
+  const rest = await http("/api/as-of?entity_id=disease:cataract&as_of=2026-06-01&known_at=2026-06-01");
+  assert.equal(rest.status, 200);
+  assert.equal(rest.headers.get("TDM-Reservation"), "1");
+  assert.equal(rest.headers.get("Cache-Control"), "public, max-age=300");
+  const cat = await rest.json();
+  assert.ok(cat.assertions.some((a) => a.assertion_id === "cataract-iol-2026"));
+  assert.ok(!cat.assertions.some((a) => a.assertion_id === "cataract-iol-2027"));
 });
