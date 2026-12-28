@@ -159,6 +159,7 @@ try {
   assert.equal(feedRes.status, 200);
   const feedXml = await feedRes.text();
   assert.match(feedXml, /<feed xmlns="http:\/\/www\.w3\.org\/2005\/Atom"/);
+  assert.match(feedXml, /<author>[\s\S]*?<name>[^<]+<\/name>[\s\S]*?<\/author>/);
   assert.match(feedXml, /https:\/\/eyechangelog\.floaters\.dev\/changelog\/#mohw-notice-2026-222/);
   assert.match(feedXml, /https:\/\/eyechangelog\.floaters\.dev\/changelog\/#mohw-notice-2026-261/);
   console.log("Atom /feed.xml OK");
