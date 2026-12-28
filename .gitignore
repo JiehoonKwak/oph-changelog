@@ -1,0 +1,30 @@
+# Local/M1/NAS untracked workspace (design notes, raw caches, private scratch)
+/synced/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Web build
+node_modules/
+dist/
+.astro/
+.wrangler/
+
+# Build artifacts (published via GitHub Releases, not tracked in Git)
+build/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.parquet
+
+# OS / Editor
+.DS_Store
+.env
+.env.*
+!.env.example
