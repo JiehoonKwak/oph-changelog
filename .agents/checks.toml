@@ -1,0 +1,25 @@
+# Pre-push verification declarations for oph-changelog
+
+[[test]]
+paths = ["src/*", "data/*", "content/*", "tests/*", "pyproject.toml", "uv.lock"]
+run = "uv run oph verify && uv run pytest -q && uv run oph compile"
+
+[[test]]
+paths = ["worker/*", "data/*", "src/*"]
+run = "cd worker && npm run typecheck && npm test"
+
+[[test]]
+paths = ["web/*", "data/*", "content/*"]
+run = "cd web && npm run build"
+
+[review]
+trigger = "high-risk"
+large_diff_lines = 400
+high_risk_paths = [
+  "*credential*",
+  "*secret*",
+  "*schema*.sql",
+  "*deploy-cf*",
+  "AGENTS.md",
+  "LICENSE",
+]
