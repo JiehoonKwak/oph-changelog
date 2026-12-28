@@ -223,8 +223,28 @@ def _check_failed_source_retention(db: sqlite3.Connection):
             f"SELECT * FROM {{s}}.artifacts WHERE source_id IN ({placeholders})",
         ),
         (
+            "events",
+            f"SELECT DISTINCT ev.* FROM {{s}}.events ev JOIN {{s}}.artifacts a USING(event_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
             "evidence",
             f"SELECT e.* FROM {{s}}.evidence e JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
+            "claim_spans",
+            f"SELECT cs.* FROM {{s}}.claim_spans cs JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
+            "evidence_entities",
+            f"SELECT ee.* FROM {{s}}.evidence_entities ee JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
+            "assertion_evidence",
+            f"SELECT ae.* FROM {{s}}.assertion_evidence ae JOIN {{s}}.evidence e USING(evidence_id) JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
+        ),
+        (
+            "checked_artifacts",
+            f"SELECT ca.* FROM {{s}}.checked_artifacts ca JOIN {{s}}.artifacts a USING(artifact_id) WHERE a.source_id IN ({placeholders})",
         ),
         (
             "assertions",

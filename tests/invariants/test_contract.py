@@ -161,6 +161,20 @@ def test_upstream_500_retains_snapshot_and_reports_failure(catalog, tmp_path):
         compile_db(catalog, target, previous=prior)
     assert target.read_bytes() == before_bytes
     catalog.assertions["dme-2023-184"] = dropped
+    # Removing a dependent claim span under a failed source MUST fail
+    removed_span = catalog.evidence["dme-2023-184"].claim_spans.pop()
+    with pytest.raises(ValueError, match="claim_spans"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+    catalog.evidence["dme-2023-184"].claim_spans.append(removed_span)
+    # Removing a checked artifact link under a failed source MUST fail
+    gap = catalog.assertions["cosopt-current-gap"]
+    orig_checked = list(gap.checked_artifact_ids)
+    gap.checked_artifact_ids = [a for a in orig_checked if a != "list-2024-177"]
+    with pytest.raises(ValueError, match="checked_artifacts"):
+        compile_db(catalog, target, previous=prior)
+    assert target.read_bytes() == before_bytes
+    gap.checked_artifact_ids = orig_checked
     # Sneaking in an artifact newer than last_success_at is also rejected
     catalog.artifacts["mohw-222-annex"].retrieved_at = failure.last_attempt_at
     with pytest.raises(ValueError, match="artifact newer than successful fetch"):
