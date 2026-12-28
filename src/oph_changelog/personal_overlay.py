@@ -37,12 +37,22 @@ def personal_query(personal_dir: Path, day: date, *, database: Path = DB, **filt
             if (
                 not sep
                 or not isinstance(metadata, dict)
-                or metadata.get("entity_id") not in ids
+                or ("entity_ids" in metadata and "entity_id" in metadata)
             ):
                 raise ValueError(f"invalid note entity: {path.name}")
-            db.execute(
+            keys = metadata.get("entity_ids", [metadata.get("entity_id")])
+            if (
+                not isinstance(keys, list)
+                or not keys
+                or not all(isinstance(key, str) and key in ids for key in keys)
+            ):
+                raise ValueError(f"invalid note entity: {path.name}")
+            db.executemany(
                 "INSERT INTO notes VALUES(?,?,?)",
-                (metadata["entity_id"], str(path.relative_to(root)), body),
+                [
+                    (key, str(path.relative_to(root)), body)
+                    for key in dict.fromkeys(keys)
+                ],
             )
         result = as_of(db, day, **filters)
         # Reuse the public query's visibility decision, including publication cutoffs.

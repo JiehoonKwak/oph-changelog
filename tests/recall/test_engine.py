@@ -249,3 +249,26 @@ def test_biosimilar_class_is_qualified(db):
         "mohw-notice-2026-222",
     }
     assert not as_of(db, date(2026, 11, 5), entity_id="drug:vgenfli")["assertions"]
+
+
+def test_disease_lookup_without_indication(db):
+    day = date(2026, 11, 5)
+    query = as_of(db, day, entity_id="disease:rvo")["assertions"]
+    assert query == as_of(db, day, indication="disease:rvo")["assertions"]
+    assert {"rvo-2026", "mfds-8", "hira-8"} <= {a["assertion_id"] for a in query}
+    assert not as_of(db, day, entity_id="disease:rvo", indication="disease:rvo")[
+        "assertions"
+    ]
+
+
+def test_note_with_multiple_entities(tmp_path, snapshot):
+    (tmp_path / "pair.md").write_text(
+        "---\nentity_ids: [drug:aflibercept_2mg, disease:rvo]\n---\nlocal"
+    )
+    original = snapshot.read_bytes()
+    for key in [A2, "disease:rvo"]:
+        r = personal_query(
+            tmp_path, date(2026, 11, 5), database=snapshot, entity_id=key
+        )
+        assert r["notes"][0]["entity_id"] == key and r["assertions"]
+    assert snapshot.read_bytes() == original

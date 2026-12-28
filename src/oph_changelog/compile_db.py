@@ -32,6 +32,19 @@ CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
 CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
 PRIMARY KEY(code_system,code,facility_tier,effective_from,copay_rate_pct,time_modifier,stay_days));
+CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
+CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(indication_entity_id,valid_from);
+CREATE INDEX IF NOT EXISTS idx_artifacts_event_id ON artifacts(event_id);
+CREATE INDEX IF NOT EXISTS idx_artifacts_source_id ON artifacts(source_id,retrieved_at DESC);
+CREATE INDEX IF NOT EXISTS idx_evidence_artifact_id ON evidence(artifact_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_entities_entity_id ON evidence_entities(entity_id,evidence_id);
+CREATE INDEX IF NOT EXISTS idx_events_issued_at ON events(issued_at DESC,event_id);
+CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name COLLATE NOCASE,entity_id);
+CREATE INDEX IF NOT EXISTS idx_entities_ko ON entities(ko COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_entities_en ON entities(en COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_fees_code_system ON fees(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from);
+CREATE INDEX IF NOT EXISTS idx_specialties_subspecialty ON specialties(subspecialty,entity_id);
+CREATE INDEX IF NOT EXISTS idx_assertion_evidence_evidence_id ON assertion_evidence(evidence_id);
 """
 
 
@@ -310,7 +323,7 @@ def as_of(
         ]
 
     rules = rows("""SELECT * FROM assertions WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
-    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id) AND (:ind IS NULL OR indication_entity_id=:ind)
+    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id OR (:ind IS NULL AND indication_entity_id=:id)) AND (:ind IS NULL OR indication_entity_id=:ind)
     AND :facility IS NULL ORDER BY assertion_id""")
     for row in rules:
         if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
@@ -324,7 +337,7 @@ def as_of(
             key=key,
         )
         row["checked_artifacts"] = rows(
-            """SELECT artifact_id,attribution,source_url,sha256 FROM checked_artifacts JOIN artifacts USING(artifact_id)
+            """SELECT artifact_id,event_id,published_at,attribution,source_url,sha256 FROM checked_artifacts JOIN artifacts USING(artifact_id)
           WHERE assertion_id=:key AND published_at<=:known""",
             key=key,
         )
