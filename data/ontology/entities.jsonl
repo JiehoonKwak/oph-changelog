@@ -17,13 +17,13 @@
 {"entity_id":"disease:dry_eye","entity_type":"disease","names":{"ko":"안구건조증","en":"Dry eye disease","aliases_ko":["건성안","눈마름증"],"aliases_en":["Dry eye syndrome","DED"]},"subspecialties":["cornea_external"]}
 {"entity_id":"disease:glaucoma","entity_type":"disease","names":{"ko":"녹내장","en":"Glaucoma"},"subspecialties":["glaucoma"]}
 {"entity_id":"disease:keratitis","entity_type":"disease","names":{"ko":"각막염","en":"Keratitis"},"subspecialties":["cornea_external"]}
-{"entity_id":"disease:keratoconus","entity_type":"disease","names":{"ko":"원추각막","en":"Keratoconus"},"subspecialties":["cornea_external","cataract_refractive"]}
+{"entity_id":"disease:keratoconus","entity_type":"disease","names":{"ko":"원추각막","en":"Keratoconus","aliases_en":["V307","H18.6"]},"subspecialties":["cornea_external","cataract_refractive"]}
 {"entity_id":"disease:macular_atrophy","entity_type":"disease","names":{"ko":"황반위축","en":"Macular atrophy","aliases_ko":["황반부 위축"]},"subspecialties":["retina"]}
 {"entity_id":"disease:mgd","entity_type":"disease","names":{"ko":"마이봄샘기능장애","en":"Meibomian gland dysfunction","aliases_ko":["마이봄샘 기능부전","마이봄선 기능이상"],"aliases_en":["MGD"]},"subspecialties":["cornea_external"]}
 {"entity_id":"disease:mogad","entity_type":"disease","names":{"ko":"수초희소돌기아교세포당단백질항체관련질환","en":"Myelin oligodendrocyte glycoprotein antibody-associated disease","aliases_ko":["MOG 항체 관련 질환"],"aliases_en":["MOGAD","MOG antibody-associated disease"]},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:myopia","entity_type":"disease","names":{"ko":"근시","en":"Myopia","aliases_ko":["근시안"],"aliases_en":["Nearsightedness"]},"subspecialties":["cataract_refractive","pediatric_strabismus"]}
 {"entity_id":"disease:myopic_cnv","entity_type":"disease","names":{"ko":"근시성 맥락막신생혈관","en":"Myopic choroidal neovascularization","aliases_ko":["병적근시로 인한 맥락막 신생혈관 형성"],"aliases_en":["mCNV"]},"subspecialties":["retina"]}
-{"entity_id":"disease:namd","entity_type":"disease","names":{"ko":"신생혈관성 나이관련황반변성","en":"Neovascular age-related macular degeneration","aliases_ko":["습성 황반변성","신생혈관성(습성) 연령관련 황반변성"],"aliases_en":["nAMD","Wet AMD"]},"subspecialties":["retina"]}
+{"entity_id":"disease:namd","entity_type":"disease","names":{"ko":"신생혈관성 나이관련황반변성","en":"Neovascular age-related macular degeneration","aliases_ko":["습성 황반변성","신생혈관성(습성) 연령관련 황반변성"],"aliases_en":["nAMD","Wet AMD","V201","H35.31"]},"subspecialties":["retina"]}
 {"entity_id":"disease:nmosd","entity_type":"disease","names":{"ko":"시신경척수염범주질환","en":"Neuromyelitis optica spectrum disorder","aliases_ko":["시신경척수염 스펙트럼 장애"],"aliases_en":["NMOSD"]},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:noninfectious_uveitis","entity_type":"disease","names":{"ko":"비감염성 포도막염","en":"Noninfectious uveitis","aliases_en":["NIU"]},"subspecialties":["uveitis"]}
 {"entity_id":"disease:ntg","entity_type":"disease","names":{"ko":"정상안압녹내장","en":"Normal-tension glaucoma","aliases_en":["NTG"]},"subspecialties":["glaucoma"]}
@@ -45,7 +45,7 @@
 {"entity_id":"disease:uveitis","entity_type":"disease","names":{"ko":"포도막염","en":"Uveitis"},"subspecialties":["uveitis"]}
 {"entity_id":"drg:c05100","entity_type":"drg","names":{"ko":"수정체 소절개 수술(유리체 절제술 유무와 무관), 단안, 심각하거나 중증 혹은 중등도의 합병증이나 동반상병 미동반","en":"Unilateral small-incision lens surgery with or without vitrectomy, without catastrophic, severe or moderate complications or comorbidities","aliases_en":["C05100"]},"subspecialties":["cataract_refractive"],"external_ids":{"drg_code":"C05100"}}
 {"entity_id":"drg:c05101","entity_type":"drg","names":{"ko":"수정체 소절개 수술(유리체 절제술 유무와 무관), 단안, 중증 혹은 중등도의 합병증이나 동반상병 동반","en":"Unilateral small-incision lens surgery with or without vitrectomy, with severe or moderate complications or comorbidities","aliases_en":["C05101"]},"subspecialties":["cataract_refractive"],"external_ids":{"drg_code":"C05101"}}
-{"entity_id":"drug:adalimumab","entity_type":"drug_ingredient","names":{"ko":"아달리무맙","en":"Adalimumab"},"subspecialties":["uveitis"]}
+{"entity_id":"drug:adalimumab","entity_type":"drug_ingredient","names":{"ko":"아달리무맙","en":"Adalimumab","aliases_ko":["휴미라","유플라이마"]},"subspecialties":["uveitis"]}
 {"entity_id":"drug:afilivu","entity_type":"drug_product","names":{"ko":"아필리부","en":"Afilivu","aliases_ko":["아필리부주","아필리부프리필드시린지"],"aliases_en":["SB15"]},"subspecialties":["retina"]}
 {"entity_id":"drug:aflibercept","entity_type":"drug_ingredient","names":{"ko":"애플리버셉트","en":"Aflibercept","aliases_ko":["아플리버셉트"]},"subspecialties":["retina"]}
 {"entity_id":"drug:aflibercept_2mg","entity_type":"drug_product","names":{"ko":"아일리아 2 mg","en":"Eylea 2 mg","aliases_ko":["애플리버셉트 2 mg","아일리아주사","아일리아프리필드시린지 2 mg"],"aliases_en":["Aflibercept 2 mg"]},"subspecialties":["retina"]}
@@ -54,13 +54,13 @@
 {"entity_id":"drug:atropine","entity_type":"drug_ingredient","names":{"ko":"아트로핀","en":"Atropine"},"subspecialties":["pediatric_strabismus","uveitis"]}
 {"entity_id":"drug:avastin","entity_type":"drug_product","names":{"ko":"아바스틴","en":"Avastin","aliases_ko":["아바스틴주"]},"subspecialties":["retina","pediatric_strabismus"]}
 {"entity_id":"drug:bevacizumab","entity_type":"drug_ingredient","names":{"ko":"베바시주맙","en":"Bevacizumab"},"subspecialties":["retina","pediatric_strabismus"]}
-{"entity_id":"drug:cyclosporine","entity_type":"drug_ingredient","names":{"ko":"사이클로스포린","en":"Cyclosporine","aliases_ko":["시클로스포린"],"aliases_en":["Ciclosporin","Cyclosporine A"]},"subspecialties":["cornea_external","uveitis"]}
+{"entity_id":"drug:cyclosporine","entity_type":"drug_ingredient","names":{"ko":"사이클로스포린","en":"Cyclosporine","aliases_ko":["시클로스포린","아이커비스"],"aliases_en":["Ciclosporin","Cyclosporine A"]},"subspecialties":["cornea_external","uveitis"]}
 {"entity_id":"drug:dexamethasone_implant","entity_type":"drug_product","names":{"ko":"덱사메타손 유리체내 이식제","en":"Dexamethasone intravitreal implant","aliases_ko":["오저덱스","오저덱스이식제700㎍"],"aliases_en":["Ozurdex"]},"subspecialties":["uveitis","retina"]}
-{"entity_id":"drug:diquafosol","entity_type":"drug_ingredient","names":{"ko":"디쿠아포솔","en":"Diquafosol"},"subspecialties":["cornea_external"]}
+{"entity_id":"drug:diquafosol","entity_type":"drug_ingredient","names":{"ko":"디쿠아포솔","en":"Diquafosol","aliases_ko":["디쿠아스"]},"subspecialties":["cornea_external"]}
 {"entity_id":"drug:dorzolamide","entity_type":"drug_ingredient","names":{"ko":"도르졸라미드","en":"Dorzolamide"},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:dorzolamide_timolol_eyedrop","entity_type":"drug_product","names":{"ko":"도르졸라미드·티몰롤 복합점안제","en":"Dorzolamide/timolol fixed-combination eye drops"},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:dorzolamide_timolol_pf","entity_type":"drug_product","names":{"ko":"무보존제 도르졸라미드·티몰롤 복합점안제","en":"Preservative-free dorzolamide/timolol eye drops","aliases_ko":["무방부제 도르졸라미드·티몰롤 복합점안제"]},"subspecialties":["glaucoma"]}
-{"entity_id":"drug:eculizumab","entity_type":"drug_ingredient","names":{"ko":"에쿨리주맙","en":"Eculizumab"},"subspecialties":["neuro_oph"]}
+{"entity_id":"drug:eculizumab","entity_type":"drug_ingredient","names":{"ko":"에쿨리주맙","en":"Eculizumab","aliases_ko":["솔리리스"]},"subspecialties":["neuro_oph"]}
 {"entity_id":"drug:eydenzelt","entity_type":"drug_product","subspecialties":["retina"],"names":{"ko":"아이덴젤트","en":"Eydenzelt","aliases_ko":["아이덴젤트프리필드시린지"]}}
 {"entity_id":"drug:faricimab","entity_type":"drug_ingredient","names":{"ko":"파리시맙","en":"Faricimab","aliases_ko":["바비스모"],"aliases_en":["Vabysmo"]},"subspecialties":["retina"]}
 {"entity_id":"drug:faricimab_pfs","entity_type":"drug_product","names":{"ko":"바비스모프리필드시린지주","en":"Vabysmo prefilled syringe","aliases_ko":["바비스모 PFS"],"aliases_en":["Vabysmo PFS"]},"subspecialties":["retina"]}
@@ -117,6 +117,9 @@
 {"entity_id":"device:istent_inject","entity_type":"device","names":{"ko":"아이스텐트 인젝트","en":"iStent inject"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601173"}}
 {"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt"},"subspecialties":["glaucoma"]}
 {"entity_id":"endpoint:diplopia","entity_type":"endpoint","names":{"ko":"복시","en":"Diplopia","aliases_en":["Double vision"]},"subspecialties":["pediatric_strabismus","oculoplastics_orbit","neuro_oph"]}
+{"entity_id":"device:fci_glaucoma_valve","entity_type":"device","names":{"ko":"FCI 녹내장 밸브","en":"FCI Glaucoma Valve"},"external_ids":{"hira_material_code":"I0601001"},"subspecialties":["glaucoma"]}
+{"entity_id":"device:astream","entity_type":"device","names":{"ko":"ASTREAM 녹내장 방수유출관","en":"ASTREAM"},"external_ids":{"hira_material_code":"I0603010"},"subspecialties":["glaucoma"]}
+{"entity_id":"device:a_stream_glaucoma_shunt","entity_type":"device","names":{"ko":"A-STREAM 녹내장 션트","en":"A-STREAM GLAUCOMA SHUNT"},"external_ids":{"hira_material_code":"I0603110"},"subspecialties":["glaucoma"]}
 {"entity_id":"guideline:nhis_copay","entity_type":"guideline","subspecialties":["retina","cornea_external","neuro_oph","oncology_trauma","cataract_refractive"],"names":{"ko":"산정특례","en":"NHIS special copayment scheme","aliases_ko":["본인일부부담금 산정특례에 관한 기준","희귀질환 산정특례","중증난치질환 산정특례","희귀안질환"],"aliases_en":[]},"external_ids":{}}
 {"entity_id":"disease:ocular_burn","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안구화상","en":"Ocular burn","aliases_ko":["눈 및 부속기의 화상","중증화상","각막화상","V305","V306"],"aliases_en":[]},"external_ids":{"kcd":"T26.0–T26.4"}}
 {"entity_id":"disease:choroideremia","entity_type":"disease","subspecialties":["retina"],"names":{"ko":"맥락막결손","en":"Choroideremia","aliases_ko":["H31.2","V295"],"aliases_en":["CHM"]},"external_ids":{"kcd":"H31.2","nhis_code":"V295","nhis_serial":"01"}}
@@ -180,3 +183,6 @@
 {"entity_id":"drug:amelivu","entity_type":"drug_product","names":{"ko":"아멜리부","en":"Amelivu","aliases_ko":["아멜리부주","아멜리부프리필드시린지"]},"subspecialties":["retina"]}
 {"entity_id":"drug:lucenbs","entity_type":"drug_product","names":{"ko":"루센비에스","en":"Lucenby-es","aliases_ko":["루센비에스주","루센비에스프리필드시린지"]},"subspecialties":["retina"]}
 {"entity_id":"disease:cnv","entity_type":"disease","names":{"ko":"맥락막신생혈관","en":"Choroidal neovascularization","aliases_ko":["맥락막 신생혈관"],"aliases_en":["CNV"]},"subspecialties":["retina"]}
+{"entity_id":"drug:luxturna","entity_type":"drug_product","subspecialties":["retina"],"names":{"ko":"럭스터나주","en":"Luxturna","aliases_ko":["럭스터나","보레티진네파보벡"],"aliases_en":["Voretigene neparvovec"]},"external_ids":{"mfds_item_seq":"202106440"}}
+{"entity_id":"disease:rpe65_ird","entity_type":"disease","subspecialties":["retina"],"names":{"ko":"RPE65 관련 유전성 망막디스트로피","en":"RPE65-mediated inherited retinal dystrophy","aliases_ko":["RPE65 관련 유전망막질환","RPE65 관련 유전성 망막이영양증"],"aliases_en":["RPE65","RPE65-IRD"]}}
+{"entity_id":"endpoint:mlmt","entity_type":"endpoint","subspecialties":["retina"],"names":{"ko":"다중 조도 보행검사","en":"Multi-luminance mobility test","aliases_ko":["다중조도 보행검사"],"aliases_en":["MLMT"]}}

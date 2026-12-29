@@ -265,6 +265,12 @@ test("Source freshness records and health probe the compiled database", async ()
 });
 
 test("Specialty event filter excludes shared endpoints, OHT includes omidenepag, and 2026-06 cutoff shows 2026 IOL deduction", async () => {
+  for (const subspecialty of ["cataract_refractive", "oncology_trauma"]) {
+    const { events } = await call("list_policy_events", { subspecialty, limit: 30 });
+    assert.ok(events.some((e) => e.event_id === "mohw-notice-2026-243"));
+    assert.ok(!events.some((e) => e.event_id === "nhis-copay-2026-09-15"),
+      "Sharing a copay guideline must not attach unrelated registrations to a specialty");
+  }
   const { events: neuroEvents } = await call("list_policy_events", {
     subspecialty: "neuro_oph",
     limit: 30,

@@ -223,7 +223,7 @@ async function searchEntities(
 
 const history = z.strictObject({ subspecialty, limit });
 async function listEvents(db: D1Database, { subspecialty, limit }: z.infer<typeof history>) {
-  const events = await rows<{ artifacts: string }>(
+  const events = await rows<{ artifacts: string; subspecialties: string }>(
     db,
     `
     SELECT p.*,
@@ -231,12 +231,7 @@ async function listEvents(db: D1Database, { subspecialty, limit }: z.infer<typeo
         'attachment_version',a.attachment_version) ORDER BY a.published_at,a.artifact_id)
       FROM artifacts a WHERE a.event_id=p.event_id) AS artifacts
     FROM events p
-    WHERE ? IS NULL OR p.event_id IN (
-      SELECT a.event_id FROM artifacts a JOIN evidence e USING(artifact_id)
-      JOIN evidence_entities x USING(evidence_id) JOIN entities n USING(entity_id)
-      JOIN specialties s USING(entity_id)
-      WHERE s.subspecialty=? AND n.entity_type != 'endpoint'
-    )
+    WHERE ? IS NULL OR ? IN (SELECT value FROM json_each(p.subspecialties))
     ORDER BY p.issued_at DESC,p.event_id LIMIT ?`,
     subspecialty ?? null,
     subspecialty ?? null,
@@ -247,6 +242,7 @@ async function listEvents(db: D1Database, { subspecialty, limit }: z.infer<typeo
     events.map((row) => ({
       ...row,
       artifacts: JSON.parse(row.artifacts),
+      subspecialties: JSON.parse(row.subspecialties),
       status: "published",
       gap_flags: [],
     })),
