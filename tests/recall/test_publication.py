@@ -52,6 +52,14 @@ def test_product_price_follows_the_claim_code_and_repricing_notice(snapshot):
         ingredient = prices("drug:aflibercept", "2026-04-01", "2026-03-24")
         assert [item for item in ingredient if item[0].startswith("051500")] == current
 
+        # Lucentis 0.3 mL remained covered through the transition. Other packages stayed listed.
+        lucentis = "drug:ranibizumab"
+        before = dict(prices(lucentis, "2023-09-30", "2023-03-24"))
+        assert before["653600321"] == 574445
+        assert dict(prices(lucentis, "2023-10-01", "2023-03-23")) == before
+        after = dict(prices(lucentis, "2023-10-01", "2023-03-24"))
+        assert "653600321" not in after and "653602561" in after
+
 
 def test_faricimab_has_separate_complete_product_histories(snapshot):
     with closing(readonly(snapshot)) as db:

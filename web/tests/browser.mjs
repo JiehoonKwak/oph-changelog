@@ -128,6 +128,14 @@ try {
         await page.fill("#search", "파리시맙");
         const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
         assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        for (const code of ["653600321", "649508121"]) {
+          await page.fill("#search", code);
+          assert.equal(await visibleRows.count(), 1);
+          const row = await visibleRows.innerText();
+          assert(row.includes("제품코드 " + code), row);
+          assert.match(row, /해당 코드 삭제/);
+          assert.doesNotMatch(row, /상한 |자료 수록/);
+        }
         await page.fill("#search", "051500121");
         assert.equal(await visibleRows.count(), 1);
         assert.match(await visibleRows.innerText(), /051500121[\s\S]*상한 198,000원/);
@@ -204,6 +212,10 @@ try {
         await page.check("#topic-hide-carry");
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");
+        await page.selectOption("#indication", "proc:intravitreal_injection");
+        const removed = page.locator("#listing-653600321-2023-55");
+        assert.match(await removed.innerText(), /해당 코드 삭제/);
+        assert.doesNotMatch(await removed.innerText(), /약제 상한금액|연결된 심의사례 없음/);
         await page.selectOption("#indication", "proc:oct");
         await page.fill("#as-of", "2023-08-31");
         const outcomes = page.locator("#oct-indications .cases");
