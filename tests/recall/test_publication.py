@@ -356,6 +356,8 @@ def test_visual_test_denials_follow_publication_and_outlive_a_fee_book(snapshot)
 
 
 def test_fluorescein_exclusion_was_clarified_when_noninvasive_tbut_was_added(catalog):
-    assert catalog.evidence["tbut-fluorescein-combined"].change_kind == "editorial_wording"
+    exclusion = catalog.evidence["tbut-fluorescein-combined"]
+    assert exclusion.change_kind == "carry_forward"
+    assert exclusion.prior_evidence_id == "tbut-combined-2018"
     assert catalog.evidence["noninvasive-tbut"].change_kind == "new"
     assert catalog.evidence["meibography-code"].change_kind == "new"
