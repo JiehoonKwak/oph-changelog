@@ -110,7 +110,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                             <summary>관련 근거 {r.items.length - 1}건 더 보기</summary>
                             {r.items.slice(1).map((item) => (
                               <p class="detail-v">
-                                <a href={humanUrl(item.source)}>{item.label} ↗</a>
+                                <a href={humanUrl(item.source)} target="_blank" rel="noopener">{item.label} ↗</a>
                                 {" "}{item.rule.summary_ko}
                               </p>
                             ))}
