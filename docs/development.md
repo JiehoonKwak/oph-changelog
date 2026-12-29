@@ -99,7 +99,7 @@ oph-changelog/
 │   ├── ontology/          # 안과 정규 Entity 사전 (질환, 약제, 행위/DRG, 기기, 지표)
 │   ├── events/            # PolicyEvent와 공식 첨부본(Artifact) 해시 및 버전
 │   ├── evidence/          # 출처와 인용 위치(claim_spans)가 포함된 EvidenceItem
-│   ├── assertions/        # 진료일·공개일 기준 4층위 Assertion과 심의사례 연결
+│   ├── assertions/        # 진료일·공개일 기준 대조 Assertion과 심의사례 연결
 │   └── fees/              # DRG, 행위, 약가 시계열 CSV 및 산출 조건
 ├── content/               # 해설 Markdown 및 변경 이력 제목
 ├── src/oph_changelog/     # Python(uv) 파서, 검증기, DB 빌더, CLI
