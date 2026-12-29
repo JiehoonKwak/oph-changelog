@@ -52,8 +52,6 @@ entity_ids:
   - disease:pdr
   - drug:aflibercept_8mg_vial
   - disease:rop
-  - drug:eydenzelt
-  - drug:vgenfli
   - drug:amelivu
   - disease:cnv
   - drug:lucenbs

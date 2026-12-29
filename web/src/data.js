@@ -48,7 +48,7 @@ const clinicalSubjectNames = {
   "device:ortho_k": "Ortho-K",
   "proc:ipl": "Dry Eye IPL",
   "proc:cataract_surgery": "백내장 DRG",
-  "device:ai_fundus_screen": "DrNoon Fundus AI",
+  "device:ai_fundus_screen": "안저영상 선별 AI",
   "device:ai_proptosis_measurement": "안구돌출도 측정 AI",
 };
 const clinicalIndicationNames = {
@@ -174,7 +174,11 @@ export const grouped = Object.values(events)
 export function keyword(ids) {
   return [
     ...new Set(
-      ids.flatMap((i) => [i, ...Object.values(entities[i].names).flat()]),
+      ids.flatMap((i) => {
+        const { names, parent_entity_id: parent } = entities[i];
+        return [i, ...Object.values(names).flat(),
+          ...(parent ? Object.values(entities[parent].names).flat() : [])];
+      }),
     ),
   ].join(" ");
 }
@@ -414,7 +418,7 @@ export function homeMatrixRows() {
         mainUrl: humanUrl(lead.source),
         terms: [
           keyword([subjId, indId]),
-          ...files.map((f) => events[f.event_id].title_ko),
+          ...files.flatMap((f) => [events[f.event_id].title_ko, events[f.event_id].notice_number]),
           ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
         ].join(" "),
       });

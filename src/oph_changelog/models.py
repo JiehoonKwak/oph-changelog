@@ -96,6 +96,7 @@ class Entity(Record):
     names: Names
     external_ids: dict[Text, Text] = {}
     market_status_kr: MarketStatus | None = None
+    parent_entity_id: Text | None = None
 
     @model_validator(mode="after")
     def prefix(self) -> Self:

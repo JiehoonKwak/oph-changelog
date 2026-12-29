@@ -19,7 +19,7 @@ DB = Path("build/oph-changelog.db")
 
 SCHEMA = """
 CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT);
-CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT);
+CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities);
 CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
 CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
 CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT);
@@ -65,13 +65,14 @@ def _dependency_order(records, predecessor):
 def _rows(c):
     for source in c.sources.values():
         yield "sources", source.model_dump(mode="json")
-    for entity in c.entities.values():
+    for entity in _dependency_order(c.entities, "parent_entity_id"):
         key = entity.entity_id
         yield (
             "entities",
             {
                 "entity_id": key,
                 "entity_type": entity.entity_type,
+                "parent_entity_id": entity.parent_entity_id,
                 "ko": entity.names.ko,
                 "en": entity.names.en,
                 "external_ids": entity.external_ids,
@@ -475,7 +476,10 @@ def as_of(
         ]
 
     rules = rows("""SELECT * FROM assertions WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
-    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id OR (:ind IS NULL AND indication_entity_id=:id)) AND (:ind IS NULL OR indication_entity_id=:ind)
+    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id
+        OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=:id)
+        OR (:ind IS NULL AND indication_entity_id=:id))
+    AND (:ind IS NULL OR indication_entity_id=:ind)
     AND :facility IS NULL ORDER BY assertion_id""")
     for row in rules:
         if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
