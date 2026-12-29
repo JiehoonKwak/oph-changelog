@@ -24,88 +24,90 @@ const files = Object.values(artifacts).filter(
 {
   retina ? (
     <section class="changes" aria-labelledby="diff-heading">
-      <div class="sec-row">
-        <div>
-          <h2 id="diff-heading">애플리버셉트 2 mg 개정 전후 대조</h2>
-          <p class="meta">
-            <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
-              {eventLabel(events[rvoFile.event_id])} ↗
-            </a>{" "}
-            ({assertions["rvo-2026"].valid_from} 시행)
-          </p>
+      <div data-published={rvoFile.published_at}>
+        <div class="sec-row">
+          <div>
+            <h2 id="diff-heading">애플리버셉트 2 mg 개정 전후 대조</h2>
+            <p class="meta">
+              <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
+                {eventLabel(events[rvoFile.event_id])} ↗
+              </a>{" "}
+              ({assertions["rvo-2026"].valid_from} 시행)
+            </p>
+          </div>
+          <label class="chk">
+            <input type="checkbox" id="topic-hide-carry" />
+            <span>단순 이월 조항 숨기기</span>
+          </label>
         </div>
-        <label class="chk">
-          <input type="checkbox" id="topic-hide-carry" />
-          <span>단순 이월 조항 숨기기</span>
-        </label>
+        <div class="table-wrap">
+          <table id="topic-diff-table">
+            <thead>
+              <tr>
+                <th scope="col" style="width:19%">구분</th>
+                <th scope="col" style="width:35%">개정 전</th>
+                <th scope="col" style="width:36%">개정 후</th>
+                <th scope="col" style="width:10%">원문</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-carry="false">
+                <td>
+                  <span class="em-ok">실질 개정</span>
+                  <span class="sub">망막정맥폐쇄</span>
+                </td>
+                <td>
+                  <del>{original.structured_payload.scope.toUpperCase()} 단독</del>
+                </td>
+                <td>
+                  <ins>
+                    {rvo.structured_payload.scope.toUpperCase()} 통합 (BRVO, CRVO)
+                  </ins>
+                  <span class="sub">
+                    라니비주맙 포함 한 눈당 {rvo.structured_payload.per_eye_max}회
+                    유지
+                  </span>
+                </td>
+                <td>
+                  <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
+                    원문 ↗
+                  </a>
+                </td>
+              </tr>
+              <tr data-carry="true">
+                <td>
+                  <span class="muted">단순 이월</span>
+                  <span class="sub">습성 황반변성</span>
+                </td>
+                <td>
+                  초기 {namd.structured_payload.initial_doses}회 무반응 시 교체{" "}
+                  {namd.structured_payload.switch_limit_nonresponders}회
+                </td>
+                <td>동일 문구 이월 (신규 제한 아님)</td>
+                <td>
+                  <a href={humanUrl(priorFile)} target="_blank" rel="noopener">
+                    원문 ↗
+                  </a>
+                </td>
+              </tr>
+              <tr data-carry="false">
+                <td>
+                  <span class="em-warn">미확인 공백</span>
+                  <span class="sub">아일리아 8 mg</span>
+                </td>
+                <td>식약처 RVO 허가 확인 (2026-02-26)</td>
+                <td>급여 고시 미확인, 2 mg 기준 준용 불가</td>
+                <td>
+                  <a href={humanUrl(mfds8File)} target="_blank" rel="noopener">
+                    원문 ↗
+                  </a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div class="table-wrap">
-        <table id="topic-diff-table">
-          <thead>
-            <tr>
-              <th scope="col" style="width:19%">구분</th>
-              <th scope="col" style="width:35%">개정 전</th>
-              <th scope="col" style="width:36%">개정 후</th>
-              <th scope="col" style="width:10%">원문</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr data-carry="false">
-              <td>
-                <span class="em-ok">실질 개정</span>
-                <span class="sub">망막정맥폐쇄</span>
-              </td>
-              <td>
-                <del>{original.structured_payload.scope.toUpperCase()} 단독</del>
-              </td>
-              <td>
-                <ins>
-                  {rvo.structured_payload.scope.toUpperCase()} 통합 (BRVO, CRVO)
-                </ins>
-                <span class="sub">
-                  라니비주맙 포함 한 눈당 {rvo.structured_payload.per_eye_max}회
-                  유지
-                </span>
-              </td>
-              <td>
-                <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
-                  원문 ↗
-                </a>
-              </td>
-            </tr>
-            <tr data-carry="true">
-              <td>
-                <span class="muted">단순 이월</span>
-                <span class="sub">습성 황반변성</span>
-              </td>
-              <td>
-                초기 {namd.structured_payload.initial_doses}회 무반응 시 교체{" "}
-                {namd.structured_payload.switch_limit_nonresponders}회
-              </td>
-              <td>동일 문구 이월 (신규 제한 아님)</td>
-              <td>
-                <a href={humanUrl(priorFile)} target="_blank" rel="noopener">
-                  원문 ↗
-                </a>
-              </td>
-            </tr>
-            <tr data-carry="false">
-              <td>
-                <span class="em-warn">미확인 공백</span>
-                <span class="sub">아일리아 8 mg</span>
-              </td>
-              <td>식약처 RVO 허가 확인 (2026-02-26)</td>
-              <td>급여 고시 미확인, 2 mg 기준 준용 불가</td>
-              <td>
-                <a href={humanUrl(mfds8File)} target="_blank" rel="noopener">
-                  원문 ↗
-                </a>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <aside class="denial">
+      <aside class="denial" data-published={caseFile.published_at}>
         <h3>× 당뇨황반부종 불인정 심의사례</h3>
         <p>
           중심망막두께가 {evidence["denial-atrophy"].structured_payload.crt_um}{" "}

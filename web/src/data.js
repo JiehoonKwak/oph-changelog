@@ -313,6 +313,17 @@ export function homeMatrixRows() {
         trapCell = { glyph: "△", cls: "g-warn", note: "고시 확인 필요" };
       }
 
+      const evCell = cellFor(ev, "ev");
+      const mfdsCell = cellFor(mfds, "mfds");
+      const hiraCell = cellFor(hira, "hira");
+      const isGapRow =
+        hasGap ||
+        trapCell.cls !== "g-none" ||
+        mfdsCell.cls === "g-danger" ||
+        mfdsCell.cls === "g-warn" ||
+        hiraCell.cls === "g-warn" ||
+        hiraCell.cls === "g-danger";
+
       rows.push({
         id: `${t.topic_id}-${subjId}-${indId}`.replace(/[^a-z0-9-]/gi, "-"),
         topicId: t.topic_id,
@@ -320,11 +331,11 @@ export function homeMatrixRows() {
         deptLabel: labels[t.subspecialty],
         subjectName: entities[subjId].names.ko,
         indicationName: entities[indId].names.ko,
-        isGap: hasGap,
+        isGap: isGapRow,
         priority,
-        ev: cellFor(ev, "ev"),
-        mfds: cellFor(mfds, "mfds"),
-        hira: cellFor(hira, "hira"),
+        ev: evCell,
+        mfds: mfdsCell,
+        hira: hiraCell,
         trap: trapCell,
         summaries: list.map((a) => a.summary_ko),
         files: allFiles.slice(0, 3),

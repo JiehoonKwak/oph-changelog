@@ -73,6 +73,10 @@ try {
         await page.locator('[data-mgap="gap"]').click();
         const gapRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(gapRows >= 2 && gapRows <= allRows, "Gap filter should keep only gap/trap rows");
+        assert(
+          await page.locator("#home-matrix tr.matrix-row:visible", { hasText: "백내장수술" }).isVisible(),
+          "Court-warning cataract row must remain visible under gap/trap filter",
+        );
         await page.locator('[data-mgap="all"]').click();
         await page.locator("#home-matrix tr.matrix-row").nth(1).click();
         assert.equal(
@@ -136,6 +140,8 @@ try {
         assert(await visible("#dme-2022 .warning"));
         await page.check("#known");
         assert(!(await visible("#dme-2022 .warning")));
+        assert(!(await visible(".changes .denial")), "Future 2024 denial box must hide on 2022 known-at cutoff");
+        assert(!(await visible("#topic-diff-table")), "Future 2026 amendment diff must hide on 2022 known-at cutoff");
         const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();
         assert(await dmeCaseLink.isVisible(), "DME denial paragraph must cite hira-dme case artifact");
         await dmeCaseLink.click();

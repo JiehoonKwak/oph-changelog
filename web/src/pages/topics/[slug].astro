@@ -126,17 +126,17 @@ const briefRules = [...rules].sort(
     )
   }
   <Crosswalk {rules} {topic} />
-  {
-    ["retina", "cornea_external"].includes(specialty) && (
-      <Changes retina={specialty === "retina"} />
-    )
-  }
   {specialty === "cataract_refractive" && <Fees />}
   <div class="read guide">
     <p class="date">분야 해설 ({topic.as_of} 기준)</p>
     <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
-      아래 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
+      아래 개정 대조, 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
     </p>
+    {
+      ["retina", "cornea_external"].includes(specialty) && (
+        <Changes retina={specialty === "retina"} />
+      )
+    }
     <article set:html={body} />
     <details id="references">
       <summary>원문 출처와 첨부 원본 ({files.length}건)</summary>
