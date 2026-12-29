@@ -680,6 +680,12 @@ def test_historical_fee_points_to_the_cases_visible_at_the_cutoff(snapshot):
                 if "edi_act_code" in rule["qualifiers"]
             }
 
+        for year in (2020, 2025):
+            assert cases("proc:strabismus_surgery", year, date(year, 8, 17)) == {
+                code: {"strabismus-head-tilt-denial"}
+                for code in ("S5173", "S5174", "S5175", "S5176")
+            }
+
         assert cases("proc:ophthalmic_biometry", 2023, date(2024, 3, 28)) == {
             "E7800": set(),
             "E7801": set(),
