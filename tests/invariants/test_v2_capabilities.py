@@ -60,13 +60,14 @@ def test_additive_schema_migration_and_cross_schema_failed_retention(
 ):
     """Older live D1 lacking newly added columns receives ALTER TABLE migrations and still validates retention."""
     legacy_db = tmp_path / "legacy.db"
-    # Build a legacy-schema DB missing the 5 new additive columns on events & assertions
+    # Project an earlier release without the new event, warning and fee columns.
     legacy_schema = (
         SCHEMA.replace(
             "proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,",
             "",
         )
         .replace("pitfall_warnings TEXT,", "")
+        .replace("scheduled_to TEXT,end_observed_at TEXT,", "")
     )
     with closing(sqlite3.connect(legacy_db, uri=True)) as ldb:
         ldb.executescript("PRAGMA foreign_keys=ON;" + legacy_schema)
@@ -88,9 +89,15 @@ def test_additive_schema_migration_and_cross_schema_failed_retention(
     plan = compile_db(clean_catalog, tmp_path / "migrated.db", previous=legacy_db)
     assert any("ALTER TABLE events ADD COLUMN decision_impact TEXT;" in m for m in plan.migrations)
     assert any("ALTER TABLE assertions ADD COLUMN pitfall_warnings TEXT;" in m for m in plan.migrations)
+    assert "ALTER TABLE fees ADD COLUMN end_observed_at TEXT;" in plan.migrations
+    # SQLite supplies NULL for the added columns. Only shortened schedules need a write.
+    fee_updates = [q for q in plan.upserts if q.startswith("INSERT INTO fees ")]
+    assert len(fee_updates) == sum(f.end_observed_at is not None for f in clean_catalog.fees)
+
     with closing(sqlite3.connect(legacy_db, uri=True)) as ldb:
         ldb.executescript("PRAGMA foreign_keys=ON;" + plan.sql())
         assert ldb.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert ldb.execute("SELECT count(end_observed_at) FROM fees").fetchone()[0] == len(fee_updates)
         ev_cols = {r[1] for r in ldb.execute("PRAGMA table_info(events)").fetchall()}
         assert {"lifecycle_stage", "decision_impact", "before_vs_after_ko", "proposal_notice_number"} <= ev_cols
 

@@ -365,8 +365,13 @@ def delta(
             # The snapshot inserts parents first. EXCEPT would reorder by value,
             # potentially issuing a dependent row before its predecessor.
             select = f"SELECT {','.join(f'quote(n.{k})' for k in columns)} FROM main.{table} n"
-            if previous and not missing_cols:
-                same = " AND ".join(f"p.{k} IS n.{k}" for k in columns)
+            if previous:
+                # ADD COLUMN above leaves NULL on existing rows. Compare that projection
+                # so adding an optional field does not rewrite the entire fee schedule.
+                same = " AND ".join(
+                    f"p.{k} IS n.{k}" if k in prior_cols else f"n.{k} IS NULL"
+                    for k in columns
+                )
                 select += (
                     f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
                 )
