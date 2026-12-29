@@ -415,6 +415,8 @@ def fetch_bytes(url: str, *, timeout: float = 20.0) -> bytes:
             "--fail-with-body",
             "--write-out",
             "\n%{http_code}",
+            "--connect-timeout",
+            "20",
             "--max-time",
             str(timeout),
             "-A",

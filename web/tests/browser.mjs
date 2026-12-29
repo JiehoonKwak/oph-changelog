@@ -135,6 +135,29 @@ try {
         await page.fill("#search", "파리시맙");
         const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
         assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        await page.fill("#search", "ss187");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /행위코드 SS187.*13,662\.22점.*불인정 사례/s);
+        assert.match(await visibleRows.locator("a").getAttribute("href"), /list_no=1492798/);
+        await visibleRows.locator("td").first().click();
+        const procedure = page.locator(".detail-row:visible");
+        assert.match(await procedure.locator(".detail-v").first().innerText(), /SS187.*13,662\.22점/);
+        assert.match(await procedure.innerText(), /이상두위/);
+        await page.fill("#search", "S5121");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /행위코드 S5121.*12,269\.40점/s);
+        await visibleRows.locator("td").first().click();
+        assert.match(await procedure.locator(".detail-v").first().innerText(), /12,269\.40점/);
+        await page.fill("#search", "S5033");
+        assert.match(await visibleRows.innerText(), /행위코드 S5033.*과거 자료.*2020-07-31/s);
+        await visibleRows.locator("td").first().click();
+        await procedure.locator('a[href="/topics/glaucoma/#act-s5033-2020"]').click();
+        await page.waitForSelector("#act-s5033-2020:visible");
+        assert.equal(await page.inputValue("#as-of"), "2020-07-31");
+        await page.goto("/");
+        await page.fill("#search", "S5033");
+        await page.fill("#search", "");
+        assert.equal(await page.locator("tr[data-historic]:visible").count(), 0);
         for (const [code, status] of [
           ["I0201001", /105,650원/],
           ["I0201003", /해당 코드 삭제/],

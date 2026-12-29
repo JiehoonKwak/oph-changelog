@@ -32,20 +32,27 @@ const { placeholder } = Astro.props;
       .toLowerCase();
   const rows = Array.from(
     document.querySelectorAll<HTMLElement>("[data-search]"),
-  ).map((el) => ({ el, terms: normalize(el.dataset.search + el.textContent) }));
+  ).map((el) => ({
+    el,
+    terms: normalize(el.dataset.search + el.textContent),
+    code: el.dataset.procedure?.toLowerCase(),
+  }));
   function syncSearch() {
     const term = normalize(input.value);
     let count = 0;
-    for (const { el, terms } of rows) {
-      const hiddenBySearch =
-        !terms.includes(term) || (!term && el.hasAttribute("data-extra"));
+    const exactCode = rows.some(({ code }) => code === term);
+    for (const { el, terms, code } of rows) {
+      const hiddenBySearch = exactCode && el.hasAttribute("data-mid")
+        ? code !== term
+        : el.hasAttribute("data-historic") || !terms.includes(term) ||
+          (!term && el.hasAttribute("data-extra"));
       el.dataset.searchHidden = hiddenBySearch ? "1" : "";
       el.hidden = Boolean(el.dataset.searchHidden || el.dataset.filterHidden);
       if (!el.hidden) count++;
     }
     result.textContent = count
       ? "검색 결과 " + count + "건"
-      : "일치하는 자료가 없습니다. 다른 약제명이나 질환명을 입력해 보세요.";
+      : "일치하는 자료가 없습니다. 약제명, 질환명이나 전체 코드를 입력해 보세요.";
     result.toggleAttribute("hidden", !term);
     document.dispatchEvent(new Event("oph:search-updated"));
     for (const group of document.querySelectorAll("[data-group]"))
