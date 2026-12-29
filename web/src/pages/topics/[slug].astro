@@ -51,12 +51,17 @@ const body = marked.parse(
   }),
 );
 const specialty = topic.subspecialty;
+const topicDisplayTitles = {
+  retina: "Anti-VEGF",
+  cataract_refractive: "백내장 DRG와 IOL",
+};
+const displayTitle = topicDisplayTitles[specialty] || topic.title_ko;
 ---
 
-<Layout title={topic.title_ko} description={topic.summary_ko}>
+<Layout title={displayTitle} description={topic.summary_ko}>
   <header class="intro">
-    <p class="date"><a href="/">세부분과 기준서</a> / {labels[specialty]}</p>
-    <h1>{topic.title_ko}</h1>
+    <p class="date"><a href="/">Home</a> / {labels[specialty]}</p>
+    <h1>{displayTitle}</h1>
     <p>{topic.summary_ko}</p>
   </header>
 
@@ -82,9 +87,9 @@ const specialty = topic.subspecialty;
       )
     }
     <article set:html={body} />
-    <details id="references">
-      <summary>원문 출처와 첨부 원본 ({files.length}건)</summary>
-      <Files {files} />
+    <details class="fold" id="references">
+      <summary>References ({files.length})</summary>
+      <div class="fold-body"><Files {files} /></div>
     </details>
   </div>
   <script>

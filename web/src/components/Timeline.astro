@@ -18,7 +18,7 @@ const latest = grouped
         e.event_type,
       ),
   )
-  .slice(0, 6);
+  .slice(0, 5);
 
 function eventCategory(type) {
   if (type.endsWith("_dispute") || ["hira_case_review", "court_ruling"].includes(type))
@@ -38,20 +38,20 @@ function eventCategory(type) {
 }
 function stageTag(e) {
   if (e.event_type === "hira_case_review")
-    return { cls: "em-danger", text: "심의사례" };
+    return { cls: "alert", text: "심의사례" };
   if (e.event_type === "court_ruling")
-    return { cls: "em-warn", text: "판결" };
+    return { cls: "alert", text: "판결" };
   if (e.lifecycle_stage === "proposal_open")
-    return { cls: "em-warn", text: "행정예고" };
+    return { cls: "strong", text: "행정예고" };
   if (e.lifecycle_stage === "withdrawn")
-    return { cls: "em-warn", text: "철회" };
+    return { cls: "alert", text: "철회" };
   if (e.lifecycle_stage === "superseded")
     return { cls: "muted", text: "이전 기준" };
   if (e.lifecycle_stage === "approved_pending_effective")
-    return { cls: "em-warn", text: "시행 예정" };
-  if (e.hasSubstantive) return { cls: "em-ok", text: "실질 개정" };
-  if (e.carryOnly) return { cls: "muted", text: "단순 이월" };
-  return { cls: "em-ok", text: eventTypes[e.event_type] };
+    return { cls: "strong", text: "시행 예정" };
+  if (e.hasSubstantive) return { cls: "strong", text: "개정" };
+  if (e.carryOnly) return { cls: "muted", text: "유지" };
+  return { cls: "muted", text: eventTypes[e.event_type] };
 }
 ---
 
@@ -81,37 +81,49 @@ function stageTag(e) {
             e.files.map((a) => a.filename_raw).join(" ")
           }
         >
-          <div class="event-date">
-            <span class={tag.cls}>{tag.text}</span>
-            <time>{issued_at}</time>
-            {
-              (e.notice_number || eventTypes[e.event_type] !== tag.text) && (
-                <span>
-                  {e.notice_number ? eventLabel(e) : eventTypes[e.event_type]}
-                </span>
-              )
-            }
-          </div>
           {compact ? (
-            <>
-              <a class="short" href={"/changelog/#" + e.event_id}>
-                {e.title}
-              </a>
-              <div class="compact-links">
-                {srcUrl && (
-                  <a href={srcUrl} target="_blank" rel="noopener">
-                    공식 원문 ↗
-                  </a>
-                )}
-                {links[0] && (
-                  <a href={"/topics/" + links[0].topic_id + "/"}>
-                    {labels[links[0].subspecialty]} 기준서 →
-                  </a>
-                )}
+            <details class="dispatch">
+              <summary>
+                <div class="d-meta">
+                  <span class={tag.cls}>{tag.text}</span>
+                  <time>{issued_at}</time>
+                  {e.notice_number && <span>{eventLabel(e)}</span>}
+                </div>
+                <div class="d-title">
+                  <span>{e.title}</span>
+                  <span class="d-caret" aria-hidden="true">▾</span>
+                </div>
+              </summary>
+              <div class="d-body">
+                {e.summary && <p>{e.summary}</p>}
+                <div class="compact-links">
+                  {srcUrl && (
+                    <a href={srcUrl} target="_blank" rel="noopener">
+                      원문 ↗
+                    </a>
+                  )}
+                  <a href={"/changelog/#" + e.event_id}>상세 →</a>
+                  {links[0] && (
+                    <a href={"/topics/" + links[0].topic_id + "/"}>
+                      {labels[links[0].subspecialty]} →
+                    </a>
+                  )}
+                </div>
               </div>
-            </>
+            </details>
           ) : (
             <>
+              <div class="event-date">
+                <span class={tag.cls}>{tag.text}</span>
+                <time>{issued_at}</time>
+                {
+                  (e.notice_number || eventTypes[e.event_type] !== tag.text) && (
+                    <span>
+                      {e.notice_number ? eventLabel(e) : eventTypes[e.event_type]}
+                    </span>
+                  )
+                }
+              </div>
               <h2>
                 {srcUrl ? (
                   <a href={srcUrl} target="_blank" rel="noopener">
@@ -122,10 +134,10 @@ function stageTag(e) {
                 )}
               </h2>
               {effective_to ? (
-                <p class="meta">적용 기간 {effective_from} ~ {effective_to}</p>
+                <p class="meta">적용 {effective_from} ~ {effective_to}</p>
               ) : issued_at !== effective_from && (
                 <p class="meta">
-                  {e.lifecycle_stage === "proposal_open" ? "예고안의 시행 예정일" : "시행일"} {effective_from}
+                  {e.lifecycle_stage === "proposal_open" ? "시행 예정" : "시행"} {effective_from}
                 </p>
               )}
               {e.summary && <p>{e.summary}</p>}
@@ -148,7 +160,7 @@ function stageTag(e) {
                 </details>
                 {srcUrl && (
                   <a href={srcUrl} target="_blank" rel="noopener">
-                    대표 원문 ↗
+                    원문 ↗
                   </a>
                 )}
                 {links.map((t) => (

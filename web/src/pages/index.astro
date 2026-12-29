@@ -5,66 +5,131 @@ import MatrixBoard from "../components/MatrixBoard.astro";
 import Timeline from "../components/Timeline.astro";
 import {
   labels,
-  entities,
-  assertions,
-  events,
+  deptSummary,
   topics,
   keyword,
   grouped,
   related,
+  fees,
+  evidence,
+  artifacts,
+  humanUrl,
 } from "../data.js";
-const size = (o) => Object.keys(o).length;
+const baseline = topics.find((t) => t.subspecialty === "cataract_refractive").as_of;
+const clinic = fees.rows.find(
+  (r) =>
+    r.code === "C05100" &&
+    r.facility_tier === "의원" &&
+    r.stay_days === 1 &&
+    r.copay_rate_pct === 20 &&
+    r.time_modifier === "기본" &&
+    r.effective_from <= baseline &&
+    (!r.effective_to || baseline <= r.effective_to),
+);
+const iol2026 = evidence["iol-deduction-2026"].structured_payload.iol_exclusion_krw;
+const iol2027 = evidence["iol-deduction-2027"].structured_payload.iol_exclusion_krw;
+const iolDelta = iol2027 - iol2026;
+const won = (n) => n.toLocaleString("ko-KR") + "원";
+const drgZipUrl = humanUrl(artifacts[clinic.artifact_id]);
+const drgNoticeUrl = humanUrl(artifacts[evidence["iol-deduction-2027"].artifact_id]);
 ---
 
-<Layout title="분야별 진료 기준">
-  <section class="intro home-intro">
-    <div class="home-head-row">
-      <h1>안과 기준서</h1>
-      <span class="meta">
-        기준일 {topics[0].as_of}, 기준과 근거 {size(assertions)}건, 기록{" "}
-        {size(events)}건, 용어 {size(entities)}개
-      </span>
-    </div>
-    <Search placeholder="질환, 약제, 수술명 또는 고시 번호 검색" />
+<Layout title="Home">
+  <section class="front-grid">
+    <article>
+      <div class="kicker">{clinic.effective_from} 시행 · 고시 제2026-261호</div>
+      <h1 class="lead-title">
+        백내장 DRG {clinic.code} 의원 1일 {won(clinic.total_krw)}, 비급여 조절성 IOL 제외 {won(iol2027)}
+      </h1>
+      <ul class="lead-bullets">
+        <li>
+          {clinic.code} 의원 기본 1일 본인부담 {clinic.copay_rate_pct}% 표 총액 {won(clinic.total_krw)} (공단{" "}
+          {won(clinic.insurer_krw)}, 본인 {won(clinic.patient_krw)}, 12/28 일자별 수가표)
+        </li>
+        <li>
+          비급여 조절성 IOL 제외금액 2026년 {won(iol2026)} → 2027년 {won(iol2027)} (+
+          {won(iolDelta)})
+        </li>
+      </ul>
+      <div class="metric-band">
+        <div>
+          <div class="m-label">의원 1일 표 총액</div>
+          <div class="m-val">{won(clinic.total_krw)}</div>
+          <div class="m-sub">산식 대비 {won(clinic.difference_krw)}</div>
+        </div>
+        <div>
+          <div class="m-label">비급여 조절성 IOL 제외</div>
+          <div class="m-val">{won(iol2027)}</div>
+          <div class="m-sub">2026년 {won(iol2026)}</div>
+        </div>
+        <div>
+          <div class="m-label">실손 입원 판례</div>
+          <div class="m-val">입원 필요성 입증</div>
+          <div class="m-sub">2022다216688, 2024나44829</div>
+        </div>
+      </div>
+      <div class="lead-actions">
+        <a href={drgZipUrl} target="_blank" rel="noopener">
+          심평원 수가 ZIP ↗
+        </a>
+        <a href={drgNoticeUrl} target="_blank" rel="noopener">
+          고시 제2026-261호 ↗
+        </a>
+        <a href="/topics/cataract-refractive/">Cataract &amp; Refractive →</a>
+      </div>
+      <details class="inline-more">
+        <summary>세부 기준 ▾</summary>
+        <ul class="more-list">
+          <li>
+            기준점수 환산액({clinic.base_points.toLocaleString("ko-KR")} × {clinic.conversion_factor_krw}원 ={" "}
+            {won(clinic.nominal_krw)}) 대비 일자별 수가표 총액 {won(clinic.difference_krw)} 차
+          </li>
+          <li>10세 이하 소아 piggyback(급여·비급여 동시 삽입) 급여 IOL 미차감 유지</li>
+          <li>6시간 이상 체류했으나 입원치료 필요성 입증 부족으로 입원의료비 청구 기각 (2024나44829)</li>
+        </ul>
+      </details>
+      <Search placeholder="약제, 질환, 고시 번호 검색" />
+    </article>
+
+    <aside data-group>
+      <div class="sec-eyebrow">
+        <span>Recent Dispatches</span>
+        <a href="/changelog/">Changelog →</a>
+      </div>
+      <Timeline compact />
+    </aside>
   </section>
 
   <MatrixBoard />
 
-  <div class="columns">
-    <section data-group>
-      <h2>세부분과 기준서</h2>
-      <ul class="directory">
-        {
-          topics.map((t) => (
-            <li
-              data-search={
-                keyword(t.entity_ids) +
-                " " +
-                t.summary_ko +
-                " " +
-                t.body +
-                " " +
-                grouped
-                  .filter((e) => related(e, t))
-                  .map((e) => e.notice_number)
-                  .join(" ")
-              }
-            >
-              <a href={"/topics/" + t.topic_id + "/"}>
-                <>
-                  <strong>{labels[t.subspecialty]}</strong>
-                  <span>{t.title_ko}</span>
-                  <span aria-hidden="true">→</span>
-                </>
-              </a>
-            </li>
-          ))
-        }
-      </ul>
-    </section>
-    <section data-group>
-      <h2>최근 변경 이력 <a href="/changelog/">전체 타임라인 →</a></h2>
-      <Timeline compact />
-    </section>
-  </div>
+  <section class="section-block" data-group>
+    <div class="sec-row">
+      <h2 class="serif">Subspecialties</h2>
+    </div>
+    <ul class="directory">
+      {
+        topics.map((t) => (
+          <li
+            data-search={
+              keyword(t.entity_ids) +
+              " " +
+              t.summary_ko +
+              " " +
+              t.body +
+              " " +
+              grouped
+                .filter((e) => related(e, t))
+                .map((e) => e.notice_number)
+                .join(" ")
+            }
+          >
+            <a href={"/topics/" + t.topic_id + "/"}>
+              <strong>{labels[t.subspecialty]} →</strong>
+              <span>{deptSummary[t.subspecialty] || t.title_ko}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
 </Layout>

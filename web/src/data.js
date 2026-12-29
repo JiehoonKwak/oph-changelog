@@ -12,15 +12,58 @@ export const {
 } = data;
 export const fees = JSON.parse(read("build/web/fees.json"));
 export const labels = {
-  retina: "망막",
-  cataract_refractive: "백내장과 굴절",
-  glaucoma: "녹내장",
-  cornea_external: "각막과 외안부",
-  pediatric_strabismus: "소아안과와 사시",
-  oculoplastics_orbit: "안성형과 안와",
-  neuro_oph: "신경안과",
-  uveitis: "포도막염",
-  oncology_trauma: "안종양과 외상",
+  retina: "Retina",
+  cataract_refractive: "Cataract & Refractive",
+  glaucoma: "Glaucoma",
+  cornea_external: "Cornea & External",
+  pediatric_strabismus: "Pediatric & Strabismus",
+  oculoplastics_orbit: "Oculoplastics & Orbit",
+  neuro_oph: "Neuro-Ophthalmology",
+  uveitis: "Uveitis",
+  oncology_trauma: "Oncology & Trauma",
+};
+export const deptSummary = {
+  retina: "Anti-VEGF, RVO, DME, nAMD",
+  cataract_refractive: "DRG C05100, IOL 제외금액, 실손 판례",
+  glaucoma: "MIGS 스텐트, Omidenepag, 복합점안제",
+  cornea_external: "HA 점안제 한도, Dry Eye IPL",
+  pediatric_strabismus: "Low-dose Atropine, 사시수술 급여",
+  oculoplastics_orbit: "Tepezza, Ptosis repair",
+  neuro_oph: "NMOSD, MOGAD, PLEX",
+  uveitis: "Adalimumab, Yuflyma 20 mg",
+  oncology_trauma: "Retinoblastoma, OGI, Orbit Fx",
+};
+const clinicalSubjectNames = {
+  "drug:aflibercept_8mg": "Eylea 8 mg PFS",
+  "drug:aflibercept_8mg_vial": "Eylea 8 mg 바이알",
+  "drug:faricimab_vial": "Vabysmo 바이알",
+  "drug:faricimab_pfs": "Vabysmo PFS",
+  "drug:aflibercept_2mg": "Eylea 2 mg",
+  "drug:bevacizumab": "Avastin",
+  "drug:teprotumumab": "Tepezza",
+  "drug:low_dose_atropine": "Atropine 0.05%",
+  "device:trabecular_microstent": "MIGS 스텐트",
+  "device:multifocal_iol": "Multifocal IOL",
+  "device:dims_lens": "DIMS 렌즈",
+  "device:ortho_k": "Ortho-K",
+  "proc:ipl": "Dry Eye IPL",
+  "proc:cataract_surgery": "백내장 DRG",
+  "device:ai_fundus_screen": "DrNoon Fundus AI",
+  "device:ai_proptosis_measurement": "안구돌출도 측정 AI",
+};
+const clinicalIndicationNames = {
+  "disease:rvo": "RVO",
+  "disease:dme": "DME",
+  "disease:amd": "AMD",
+  "disease:namd": "nAMD",
+  "disease:cataract": "Cataract",
+  "disease:poag": "POAG",
+  "disease:glaucoma": "Glaucoma",
+  "disease:dry_eye": "Dry Eye",
+  "disease:myopia": "Myopia",
+  "disease:thyroid_eye_disease": "TED",
+  "disease:orbital_fracture": "Orbit Fx",
+  "proc:fundus_photography": "안저촬영",
 };
 export const eventTypes = {
   administrative_prenotice: "행정예고",
@@ -271,8 +314,7 @@ const trackTitles = {
   real_world_practice: "현장과 분쟁",
 };
 const marker = (kind, note) => ({
-  glyph: { none: "—", ok: "●", warn: "△", danger: "×" }[kind],
-  cls: "g-" + kind,
+  cls: { none: "muted", ok: "strong", warn: "em-warn", danger: "alert" }[kind],
   note,
 });
 
@@ -287,7 +329,7 @@ export function findingLabel(rule) {
 
 function matrixCell(list, track) {
   const items = list.filter((a) => a.track === track);
-  if (!items.length) return marker("none", "별도 수록 없음");
+  if (!items.length) return marker("none", "—");
   const notes = items.flatMap((a) => {
     if (uncertainty[a.status]) {
       const scope = a.qualifiers.scope === "prescription-exam" ? "검사료 " : "";
@@ -300,7 +342,7 @@ function matrixCell(list, track) {
       return findings[key];
     });
   });
-  if (!notes.length) return marker("ok", trackTitles[track] + " 수록");
+  if (!notes.length) return marker("ok", track === "hira_coverage" ? "기준 수록" : "자료 수록");
   return marker(
     notes.some(([kind]) => kind === "danger") ? "danger" : "warn",
     [...new Set(notes.map(([, note]) => note))].join(" · "),
@@ -348,7 +390,7 @@ export function homeMatrixRows() {
         : practice ? marker("warn", "현장 적용 확인")
         : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
         : notes.length ? marker("warn", "주의사항 수록")
-        : marker("none", "별도 수록 없음");
+        : marker("none", "—");
       const files = [...new Set([lead.source, ...items.flatMap((item) => item.files)])];
       const priority = lead.priority + Number(list.length > 1) + Number(practice) +
         (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
@@ -357,9 +399,9 @@ export function homeMatrixRows() {
         topicId: t.topic_id,
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
-        subjectName: entities[subjId].names.ko,
-        indicationName: entities[indId].names.ko,
-        isGap: trap.cls !== "g-none" || items.some(({rule, finding}) =>
+        subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
+        indicationName: clinicalIndicationNames[indId] || entities[indId].names.ko,
+        isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
           finding || rule.gap_flags.length || rule.status !== "verified"),
         priority,
         ev: matrixCell(list, "clinical_evidence"),

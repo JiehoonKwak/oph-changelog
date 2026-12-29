@@ -3,45 +3,49 @@ import "../styles/site.css";
 import { topics } from "../data.js";
 const {
   title,
-  description = "안과 진료일에 맞춘 임상 근거, 허가사항, 급여 기준과 심의사례",
+  description = "Korea ophthalmology clinical evidence, MFDS label, HIRA coverage and fee changelog",
 } = Astro.props;
 const path = Astro.url.pathname;
+const nav = [
+  ["/", "Home"],
+  ["/topics/retina/", "Topics"],
+  ["/changelog/", "Changelog"],
+  ["/sources/", "Sources"],
+];
 ---
 
 <!doctype html>
 <html lang="ko">
-  <head
-    ><meta charset="utf-8" /><meta
-      name="viewport"
-      content="width=device-width, initial-scale=1"
-    /><title>{title} | 안과 기준서</title><meta
-      name="description"
-      content={description}
-    /><link rel="icon" href="/eye.svg" /><link
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | Ophthalmology Changelog</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/oc.svg" />
+    <link
       rel="alternate"
       type="application/atom+xml"
-      title="안과 기준서 — 고임팩트 변경 피드"
+      title="Ophthalmology Changelog — Atom Feed"
       href="/feed.xml"
-    /></head
-  >
-  <body
-    ><a class="skip" href="#main">본문으로</a>
+    />
+  </head>
+  <body>
+    <a class="skip" href="#main">본문으로</a>
     <header class="bar">
       <nav class="wrap" aria-label="주 메뉴">
-        <a href="/" class="brand"
-          ><svg viewBox="0 0 48 40" width="34" height="28" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="M2 20Q24-9 46 20Q24 49 2 20Z"></path><circle cx="24" cy="20" r="10"></circle><circle cx="24" cy="20" r="3.5" fill="currentColor" stroke="none"></circle></svg>안과 기준서</a
-        >
+        <div class="brand-block">
+          <a href="/" class="brand">Ophthalmology Changelog</a>
+          <span class="edition">Korea Clinical &amp; Coverage Reference · {topics[0].as_of}</span>
+        </div>
         <div class="navlinks">
           {
-            [
-              ["/", "분야별 기준"],
-              ["/changelog/", "변경 이력"],
-              ["/sources/", "출처"],
-            ].map(([url, label]) => (
+            nav.map(([url, label]) => (
               <a
                 href={url}
                 aria-current={
-                  path === url || (url === "/" && path.startsWith("/topics/"))
+                  (url === "/" && path === "/") ||
+                  (url === "/topics/retina/" && path.startsWith("/topics/")) ||
+                  (url !== "/" && url !== "/topics/retina/" && path === url)
                     ? "page"
                     : undefined
                 }
@@ -56,31 +60,19 @@ const path = Astro.url.pathname;
           id="theme"
           aria-label="어두운 화면으로 전환"
           aria-pressed="false"
-          ><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"
-            ><circle
-              cx="12"
-              cy="12"
-              r="9"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"></circle><path
-              d="M12 3a9 9 0 010 18Z"
-              fill="currentColor"></path></svg
-          ></button
-        >
+        >◐</button>
       </nav>
     </header>
     <main class="wrap" id="main"><slot /></main>
     <footer class="wrap">
       <div>
-        <a href="/">안과 기준서</a>
-        <span>기준일 {topics[0].as_of}</span>
-        <a href="/feed.xml">Atom 피드</a>
+        <a href="/">Ophthalmology Changelog</a>
+        <span class="muted">기준일 {topics[0].as_of}</span>
+        <a href="/feed.xml">Atom</a>
         <a href="/license.txt">MIT-No-Claude-1.0</a>
       </div>
       <p>
-        수록 범위 밖의 자료는 조회되지 않습니다. 진료와 청구 전에는 해당 날짜의
-        고시 원문과 품목별 허가사항을 확인하세요.
+        수록 범위 외 자료는 조회되지 않음. 처방·청구 전 해당 진료일의 고시 원문 및 품목별 허가사항 확인 필요.
       </p>
     </footer>
     <script>
@@ -94,5 +86,6 @@ const path = Astro.url.pathname;
           dark ? "밝은 화면으로 전환" : "어두운 화면으로 전환",
         );
       });
-    </script></body>
+    </script>
+  </body>
 </html>
