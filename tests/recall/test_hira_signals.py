@@ -46,6 +46,22 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
                 "<item><mcatCd>I0601073</mcatCd><mdivCd>250098</mdivCd>"
                 "<itmNm>ISTENT</itmNm><payTpNm>급여</payTpNm></item>"
             )
+        if query.get("mdivCd") == "090017":
+            rows = (
+                "<item><mcatCd>I0601001</mcatCd><mdivCd>090017</mdivCd>"
+                "<itmNm>GLAUCOMA VALVE</itmNm><payTpNm>급여</payTpNm></item>"
+            )
+        if query.get("mdivCd") == "090019":
+            rows = (
+                "<item><mcatCd>I0651053</mcatCd><mdivCd>090019</mdivCd>"
+                "<itmNm>RINGJECT</itmNm><payTpNm>급여</payTpNm>"
+                "<mxUnprc>128460</mxUnprc><unit>1SET</unit></item>"
+            )
+        if query.get("mcatCd") == "BC8002QH":
+            rows = (
+                "<item><mcatCd>BC8002QH</mcatCd><mdivCd>900212</mdivCd>"
+                "<itmNm>PRIMARY-O</itmNm><payTpNm>비급여</payTpNm></item>"
+            )
         if query.get("mdivCd") == "090009":
             # A suspended product still carries a nonzero unit price in the master.
             rows = (
@@ -94,7 +110,11 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     rows = {row["code"]: row for row in result["signals"]}
     assert rows.keys() == {
         "S5070", "EZ796", "D8101006", "641105770", "I0601073", "I0201073", "I0201013",
+        "I0601001", "I0651053", "BC8002QH",
     }
+    assert rows["I0601001"]["title"] == "GLAUCOMA VALVE"
+    assert rows["I0651053"]["unit"] == "1SET"
+    assert rows["BC8002QH"]["pay_type"] == "비급여"
     assert rows["D8101006"]["api_relative_points"] == 396.99
     assert rows["I0201073"]["listed_ceiling_krw"] == 110920
     assert rows["I0201073"]["unit"] == "1EA"
