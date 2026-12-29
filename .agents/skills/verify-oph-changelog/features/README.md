@@ -28,4 +28,5 @@ For direct PDF, HWP, HWPX, XLS, XLSX and ZIP attachments, run `uv run oph verify
 - Covers: `src/oph_changelog/signals.py`, `src/oph_changelog/freshness.py`, `src/oph_changelog/cli.py` @ 1c48a4d
 - Tier: script
 - Positive control: `uv run oph sources` outputs the complete source registry with upstream license classes; `uv run oph diff-clauses` distinguishes `carry_forward`, `editorial_wording`, and `substantive_change`; `uv run oph fetch-signals --sources pubmed_tier1 openfda_drugs` returns valid JSON without crashing on individual upstream faults.
+- HIRA case index: Run `uv run oph fetch-signals --sources hira_case_reviews --since 2020-01-01`. Check `errors` first. Verify the 2024-08-30 DME release and both 2024-10-31 Luxturna registration numbers. Only dated title matches and links are signals. An incomplete index must produce a source error even if no ophthalmic titles match.
 - Negative control: Requesting an unknown `source_id` fails with a clear non-zero exit; flipping a restricted dispute or committee source's `private_fulltext_only` flag to `False` fails `test_source_registry_marks_restricted_sources_private_fulltext_only`.

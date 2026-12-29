@@ -16,14 +16,16 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from itertools import count
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
 from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
-from .parsers.hira_html import parse_dme_case, parse_mfds_review
+from .parsers.hira_html import parse_case_index, parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
 from .parsers.hira_hwp import parse_hwp
 
@@ -170,6 +172,15 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         True,
         None,
         "고시 전 급여적정성·조건부 약가 수용 여부 선행 신호",
+    ),
+    "hira_case_reviews": SourceSpec(
+        "hira_case_reviews",
+        "심평원 심의사례공개",
+        "kr_coverage",
+        "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410",
+        "kogl_4_link_only",
+        True,
+        notes="공개일 기준 제목 검색. 인정 여부와 심의 사유는 원문에서 확인",
     ),
     "hira_notices": SourceSpec(
         "hira_notices",
@@ -808,6 +819,43 @@ def _fetch_law_admrul(timeout: float) -> list[dict[str, Any]]:
     return out
 
 
+def _fetch_hira_reviews(spec: SourceSpec, since: date, timeout: float) -> list[dict[str, Any]]:
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    # Blank TXT_KWD drops releases without keywords, even though HIRA counts them.
+    page_size = 1000
+    params = {
+        "seqListYn": "N", "decIteTpCd": 10, "tabGbn": 10,
+        "searchYn": "Y", "searchCondition": "TXT12", "recordCountPerPage": page_size,
+        "startDt": since, "startDate": since, "endDt": today, "endDate": today,
+    }
+    seen = set()
+    signals = []
+    keywords = OPHTHO_KO_KEYWORDS + OPHTHO_EN_KEYWORDS + (
+        "시기능", "시야검사", "안저", "안와", "럭스터나", "RPE65", "voretigene",
+        "아멜리부", "비오뷰", "VEGF", "아필리부", "아이덴젤트", "루센비에스",
+    )
+    for page in count(1):
+        query = urllib.parse.urlencode(params | {"pageIndex": page})
+        total, releases = parse_case_index(_http_get(f"{spec.url}&{query}", timeout=timeout))
+        if len(releases) != min(page_size, total - len(seen)):
+            raise ValueError(f"Incomplete HIRA case index: {len(seen) + len(releases)}/{total}")
+        for release in releases:
+            if release.url in seen or not since <= release.posted_at <= today:
+                raise ValueError("Duplicate or out-of-range HIRA case release")
+            seen.add(release.url)
+            if hits := _matches(release.title, keywords):
+                signals.append({
+                    "source_id": spec.source_id,
+                    "title": release.title,
+                    "published_at": release.posted_at.isoformat(),
+                    "url": release.url,
+                    "matched_keywords": hits,
+                })
+        if len(seen) == total:
+            break
+    return signals
+
+
 def _fetch_html_links(
     source_id: str, url: str, timeout: float, *, keywords: tuple[str, ...] = OPHTHO_KO_KEYWORDS
 ) -> list[dict[str, Any]]:
@@ -889,6 +937,8 @@ def fetch_signals(
                     timeout,
                     fallback_rss="plc0139",
                 )
+            elif sid == "hira_case_reviews":
+                items = _fetch_hira_reviews(spec, cutoff, timeout)
             elif sid in _HIRA_QUERIES:
                 items = _fetch_hira_master(spec, timeout, errors)
             elif sid == "law_admrul_api":
