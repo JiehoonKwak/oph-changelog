@@ -91,11 +91,11 @@
 {"entity_id":"proc:cataract_surgery","entity_type":"procedure","names":{"ko":"백내장수술","en":"Cataract surgery"},"subspecialties":["cataract_refractive"]}
 {"entity_id":"proc:corneal_transplantation","entity_type":"procedure","names":{"ko":"각막이식술","en":"Corneal transplantation","aliases_en":["Keratoplasty"]},"subspecialties":["cornea_external"]}
 {"entity_id":"proc:enucleation","entity_type":"procedure","names":{"ko":"안구적출술","en":"Enucleation of the eye"},"subspecialties":["oncology_trauma"]}
-{"entity_id":"proc:intravitreal_injection","entity_type":"procedure","names":{"ko":"유리체내 주사","en":"Intravitreal injection","aliases_ko":["유리체강내 주사"],"aliases_en":["IVT injection"]},"subspecialties":["retina","uveitis","pediatric_strabismus"]}
+{"entity_id":"proc:intravitreal_injection","entity_type":"procedure","names":{"ko":"유리체내 주사","en":"Intravitreal injection","aliases_ko":["유리체강내 주사","유리체내주입술"],"aliases_en":["IVT injection"]},"subspecialties":["retina","uveitis","pediatric_strabismus"],"external_ids":{"edi_act":"S5070"}}
 {"entity_id":"proc:iol_implantation","entity_type":"procedure","names":{"ko":"인공수정체삽입술","en":"Intraocular lens implantation","aliases_en":["IOL implantation"]},"subspecialties":["cataract_refractive","pediatric_strabismus"]}
 {"entity_id":"proc:ipl","entity_type":"procedure","names":{"ko":"조절펄스광선조사","en":"Intense pulsed light therapy","aliases_ko":["IPL 치료","IPL을 이용한 안구건조증 치료"],"aliases_en":["IPL"]},"subspecialties":["cornea_external"]}
 {"entity_id":"proc:migs","entity_type":"procedure","names":{"ko":"최소침습녹내장수술","en":"Minimally invasive glaucoma surgery","aliases_ko":["미세침습녹내장수술"],"aliases_en":["MIGS","Microinvasive glaucoma surgery"]},"subspecialties":["glaucoma"]}
-{"entity_id":"proc:oct","entity_type":"procedure","names":{"ko":"빛간섭단층촬영","en":"Optical coherence tomography","aliases_ko":["광간섭단층촬영"],"aliases_en":["OCT"]},"subspecialties":["retina","glaucoma","neuro_oph","uveitis"]}
+{"entity_id":"proc:oct","entity_type":"procedure","names":{"ko":"빛간섭단층촬영","en":"Optical coherence tomography","aliases_ko":["광간섭단층촬영","안구광학단층촬영"],"aliases_en":["OCT"]},"subspecialties":["retina","glaucoma","neuro_oph","uveitis"],"external_ids":{"edi_act":"EZ796"}}
 {"entity_id":"proc:open_globe_repair","entity_type":"procedure","names":{"ko":"개방성 안구손상 일차봉합술","en":"Primary open globe repair"},"subspecialties":["oncology_trauma"]}
 {"entity_id":"proc:phacoemulsification","entity_type":"procedure","names":{"ko":"수정체유화술","en":"Phacoemulsification","aliases_ko":["초음파수정체유화술"],"aliases_en":["Phaco"]},"subspecialties":["cataract_refractive"]}
 {"entity_id":"proc:piggyback_iol","entity_type":"procedure","names":{"ko":"인공수정체 중첩삽입술","en":"Piggyback intraocular lens implantation","aliases_ko":["피기백 인공수정체삽입술"],"aliases_en":["Piggyback IOL implantation"]},"subspecialties":["cataract_refractive","pediatric_strabismus"]}
@@ -105,7 +105,7 @@
 {"entity_id":"proc:slt","entity_type":"procedure","names":{"ko":"선택적 레이저 섬유주성형술","en":"Selective laser trabeculoplasty","aliases_en":["SLT"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:strabismus_surgery","entity_type":"procedure","names":{"ko":"사시수술","en":"Strabismus surgery","aliases_ko":["사시교정술"]},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"proc:trabeculectomy","entity_type":"procedure","names":{"ko":"섬유주절제술","en":"Trabeculectomy"},"subspecialties":["glaucoma"]}
-{"entity_id":"proc:vitrectomy","entity_type":"procedure","names":{"ko":"유리체절제술","en":"Vitrectomy"},"subspecialties":["retina","oncology_trauma","uveitis"]}
+{"entity_id":"proc:vitrectomy","entity_type":"procedure","names":{"ko":"유리체절제술","en":"Vitrectomy"},"subspecialties":["retina","oncology_trauma","uveitis"],"external_ids":{"edi_total":"S5121","edi_partial":"S5122"}}
 {"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:fundus_photography","entity_type":"procedure","names":{"ko":"기본 안저촬영","en":"Fundus photography"},"subspecialties":["retina","glaucoma"]}
 {"entity_id":"disease:ocular_hypertension","entity_type":"disease","names":{"ko":"고안압증","en":"Ocular hypertension"},"subspecialties":["glaucoma"]}
@@ -135,3 +135,12 @@
 {"entity_id":"drug:ravulizumab_100mg_ml","entity_type":"drug_product","subspecialties":["neuro_oph"],"names":{"ko":"울토미리스주 100 mg/mL","en":"Ultomiris 100 mg/mL","aliases_ko":["라불리주맙"],"aliases_en":["Ravulizumab"]},"external_ids":{"mfds_item_seq":"202204679"}}
 {"entity_id":"drug:inebilizumab_100mg","entity_type":"drug_product","subspecialties":["neuro_oph"],"names":{"ko":"업리즈나주 100 mg/10 mL","en":"Uplizna 100 mg/10 mL","aliases_ko":["이네빌리주맙"],"aliases_en":["Inebilizumab"]},"external_ids":{"mfds_item_seq":"202105753"}}
 {"entity_id":"disease:vernal_keratoconjunctivitis","entity_type":"disease","subspecialties":["cornea_external","pediatric_strabismus"],"names":{"ko":"봄철 각결막염","en":"Vernal keratoconjunctivitis","aliases_ko":["봄철각결막염","춘계각결막염"],"aliases_en":["VKC"]}}
+{"entity_id":"proc:retinal_detachment_repair","entity_type":"procedure","names":{"ko":"망막박리수술","en":"Retinal detachment surgery"},"subspecialties":["retina"],"external_ids":{"edi_act":"S5130"}}
+{"entity_id":"proc:retinal_photocoagulation","entity_type":"procedure","names":{"ko":"안저 광응고술","en":"Retinal photocoagulation","aliases_en":["PRP","Panretinal photocoagulation"]},"subspecialties":["retina"],"external_ids":{"edi_act":"S5160"}}
+{"entity_id":"proc:endolaser","entity_type":"procedure","names":{"ko":"안구내삽관레이저 광응고술","en":"Endolaser photocoagulation"},"subspecialties":["retina"],"external_ids":{"edi_act":"S5161"}}
+{"entity_id":"proc:macular_laser","entity_type":"procedure","names":{"ko":"황반부종레이저수술","en":"Laser surgery for macular edema"},"subspecialties":["retina"],"external_ids":{"edi_act":"S5164"}}
+{"entity_id":"proc:fluorescein_angiography","entity_type":"procedure","names":{"ko":"형광안저혈관조영술","en":"Fundus fluorescein angiography","aliases_en":["FA","FAG"]},"subspecialties":["retina","uveitis"],"external_ids":{"edi_act_1":"E6681","edi_act_2":"E6682"}}
+{"entity_id":"proc:icga","entity_type":"procedure","names":{"ko":"인도시아닌 안저혈관조영술","en":"Indocyanine green angiography","aliases_en":["ICGA"]},"subspecialties":["retina","uveitis"],"external_ids":{"edi_act":"EZ795"}}
+{"entity_id":"proc:fundus_examination","entity_type":"procedure","names":{"ko":"정밀안저검사","en":"Fundus examination"},"subspecialties":["retina"],"external_ids":{"edi_act":"E6660"}}
+{"entity_id":"proc:full_field_light_threshold","entity_type":"procedure","names":{"ko":"전시야광역치검사","en":"Full-field light threshold test","aliases_en":["FST"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6761"}}
+{"entity_id":"proc:oct_angiography","entity_type":"procedure","names":{"ko":"광간섭단층혈관영상","en":"Optical coherence tomography angiography","aliases_en":["OCTA","OCT-A"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6683"}}

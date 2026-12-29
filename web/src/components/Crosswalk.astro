@@ -189,8 +189,10 @@ const trackShort = {
                                     >
                                       {denied ? "× " : "● "}
                                       {label} ({file.published_at} 공개)
-                                      {!meetsThickness &&
-                                        " · " + events[file.event_id].title_ko}
+                                      {facts.review_date
+                                        ? ` · ${facts.review_date} 심의 · ${evidence[id].clause_path}`
+                                        : !meetsThickness &&
+                                          " · " + events[file.event_id].title_ko}
                                       {" ↗"}
                                     </a>
                                   );

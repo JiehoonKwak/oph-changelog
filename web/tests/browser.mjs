@@ -157,9 +157,11 @@ try {
         await page.selectOption("#indication", "disease:dme");
         await page.locator('[data-preset="2022-08-19"]').click();
         assert.doesNotMatch(await page.locator("#topic-brief").innerText(), /망막정맥폐쇄|CRVO/);
-        assert(await visible("#dme-2022 .warning"));
+        assert(await visible("#dme-2022 .cases .warning"));
         await page.check("#known");
-        assert(!(await visible("#dme-2022 .warning")));
+        assert(!(await visible("#dme-2022 .cases .warning")));
+        assert(await visible("#dme-2022 aside .warning"));
+        assert.doesNotMatch(await page.locator("#dme-2022").innerText(), /2024-08-30|725 μm/);
         assert.equal(await page.locator("#topic-brief .em-danger").count(), 0);
         assert(!(await visible(".changes .denial")), "Future 2024 denial box must hide on 2022 known-at cutoff");
         assert(!(await visible("#topic-diff-table")), "Future 2026 amendment diff must hide on 2022 known-at cutoff");
