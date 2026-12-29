@@ -71,11 +71,15 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
         "getDiagnossMdfeeList",
         "getPaymentNonPaymentList1.2",
     }
-    assert {
-        item.structured_payload.edi_act_code
+    # HIRA accepts five-character prefixes, then the collector filters exact fee codes.
+    fee_codes = {
+        code
         for item in catalog.evidence.values()
-        if item.structured_payload.edi_act_code
-    } <= requested_acts
+        for code in (item.structured_payload.edi_act_code, item.structured_payload.edi_fee_code)
+        if code
+    }
+    assert {code[:5] for code in fee_codes} <= requested_acts
+    assert fee_codes <= signals._HIRA_FEE_CODES
     # Some fees (e.g. FST) identify the act on the procedure, not in the payload.
     assert {
         code
