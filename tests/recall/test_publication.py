@@ -157,3 +157,25 @@ def test_contemporaneous_laser_warning_and_glaucoma_oct_scope(snapshot):
         assert "oct-glaucoma-duplicates" in {
             r["assertion_id"] for r in glaucoma["assertions"]
         }
+
+
+def test_undated_device_wording_is_known_only_from_the_snapshot(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def labels(cutoff):
+            result = as_of(
+                db,
+                date(2027, 1, 1),
+                indication="disease:myopia",
+                known_at=cutoff,
+            )
+            return {
+                r["assertion_id"]
+                for r in result["assertions"]
+                if r["track"] == "mfds_label"
+            }
+
+        before = labels(date(2026, 12, 28))
+        assert "fargo-withdrawal" in before
+        assert {"dims-label", "ortho-k-label"}.isdisjoint(before)
+        assert {"dims-label", "ortho-k-label"} <= labels(date(2026, 12, 29))

@@ -245,6 +245,7 @@ class Facts(Record):
         "biosimilar",
         "drg",
         "rvo_label",
+        "device_use_snapshot",
         "denial",
         "clinical_evidence",
         "coverage",
