@@ -48,6 +48,7 @@ OPHTHO_KO_KEYWORDS = (
     "안검하수",
     "포도막",
     "시신경",
+    "애플리버셉트",
     "아플리버셉트",
     "라니비주맙",
     "파리시맙",
@@ -138,7 +139,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "목록의 적용 시작일과 급여·삭제 구분을 수집. 약가유연계약의 공개 표시가로 마진 추정 금지",
+        "목록의 적용 시작일, 급여·삭제 구분과 급여 품목의 공개 상한금액을 수집. 약가유연계약의 공개 표시가로 마진 추정 금지",
     ),
     "hira_fee_api": SourceSpec(
         "hira_fee_api",
@@ -389,8 +390,8 @@ class _HttpFailure(RuntimeError):
         self.body = body
 
 
-def _http_get(url: str, *, timeout: float = 20.0) -> str:
-    """Fetch text using system curl with strict OS TLS verification (handles Korean gov CAs)."""
+def fetch_bytes(url: str, *, timeout: float = 20.0) -> bytes:
+    """Use system TLS trust and preserve the original bytes for attachment digests."""
     proc = subprocess.run(
         [
             "curl",
@@ -398,6 +399,8 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "-g",
             "-sS",
             "-L",
+            "--proto",
+            "=https",
             "--fail-with-body",
             "--write-out",
             "\n%{http_code}",
@@ -411,15 +414,25 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "-",
         ],
         # Pass URLs on stdin so credentials stay out of process listings.
-        input=f"url = {json.dumps(url, ensure_ascii=False)}\n",
+        input=f"url = {json.dumps(url, ensure_ascii=False)}\n".encode(),
         capture_output=True,
-        text=True,
         check=False,
     )
-    body, _, status = (proc.stdout or "").rpartition("\n")
+    body, _, status = proc.stdout.rpartition(b"\n")
     if proc.returncode:
-        raise _HttpFailure(proc.returncode, int(status or 0), body)
+        raise _HttpFailure(
+            proc.returncode, int(status or 0), body.decode(errors="replace")
+        )
     return body
+
+
+def _http_get(url: str, *, timeout: float = 20.0) -> str:
+    return (
+        fetch_bytes(url, timeout=timeout)
+        .decode()
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
@@ -656,8 +669,13 @@ def _fetch_mfds_xml(
 # HIRA master lists are snapshots, not publication feeds. Query ophthalmic
 # subcategories directly: imported products often lack a Korean name.
 _HIRA_QUERIES = {
+    # Keep original brand queries for records without an ingredient in itmNm.
     "hira_drug_price_api": tuple(
-        ("itmNm", name) for name in ("아일리아", "바비스모", "루센티스", "오미데네팍")
+        ("itmNm", name)
+        for name in (
+            "아일리아", "바비스모", "루센티스", "오미데네팍",
+            "애플리버셉트", "라니비주맙", "브롤루시주맙", "코솝",
+        )
     ),
     "hira_fee_api": tuple(
         ("mdfeeCd", code)
@@ -695,6 +713,9 @@ def _fetch_hira_master(
                 matches = term in match if field == "itmNm" else term == match
                 if not matches:
                     continue
+                # The aflibercept search also returns oncology products (421).
+                if term == "애플리버셉트" and item.findtext("meftDivNo") != "439":
+                    continue
                 code = item.findtext("mdfeeCd") or item.findtext("mcatCd") or item.findtext("mdsCd")
                 if not code:
                     raise RuntimeError("HIRA item code missing")
@@ -709,6 +730,10 @@ def _fetch_hira_master(
                 }
                 if start:
                     row["effective_from"] = date.fromisoformat(start).isoformat()
+                if spec.source_id == "hira_drug_price_api" and row["pay_type"] == "급여":
+                    ceiling = int(item.findtext("mxCprc") or 0)
+                    if ceiling > 0:
+                        row["listed_ceiling_krw"] = ceiling
                 out.setdefault((code, start), row)
         except (RuntimeError, ET.ParseError, ValueError) as exc:
             failures.append(f"{term} ({exc})")

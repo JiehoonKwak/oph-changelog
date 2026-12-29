@@ -2,6 +2,7 @@ import sqlite3
 import subprocess
 from contextlib import closing
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -9,11 +10,26 @@ from pydantic import ValidationError
 
 from oph_changelog.compile_db import compile_db, delta, populate
 from oph_changelog.models import EvidenceItem
-from oph_changelog.verify import budget, scan_file, scan_tree, validate, verify_snapshot
+from oph_changelog.verify import (
+    budget,
+    recheck_attachments,
+    scan_file,
+    scan_tree,
+    validate,
+    verify_snapshot,
+)
 
 
 def test_reference_catalog(catalog):
     validate(catalog)
+
+
+def test_future_notice_cannot_be_shown_as_in_force(catalog):
+    notice = catalog.events["mohw-notice-2026-281"]
+    notice.lifecycle_dates.effective_from = date.max
+    notice.lifecycle_stage = "effective_current"
+    with pytest.raises(ValueError, match="not yet in force"):
+        validate(catalog)
 
 
 @pytest.mark.parametrize(
@@ -40,6 +56,27 @@ def test_verified_assertions_need_matching_support(catalog):
     rule.supporting_evidence_ids = ["rvo-2026"]
     with pytest.raises(ValueError, match="wrong strength"):
         validate(catalog)
+
+
+def test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest(
+    catalog, monkeypatch
+):
+    notice = catalog.artifacts["mohw-222-comparison"]
+    raw = b"\xff\r\n\x00\n"
+    notice.sha256 = sha256(raw).hexdigest()
+    correct = notice.source_url
+
+    def download(argv, **kwargs):
+        data = raw if correct.encode() in kwargs["input"] else b"unrelated Q&A"
+        return subprocess.CompletedProcess(argv, 0, stdout=data + b"\n200")
+
+    monkeypatch.setattr(subprocess, "run", download)
+    recheck_attachments(catalog, [notice.artifact_id])
+    notice.source_url = catalog.artifacts["mohw-222-annex"].source_url
+    with pytest.raises(
+        ValueError, match="mohw-222-comparison: download digest mismatch"
+    ):
+        recheck_attachments(catalog, [notice.artifact_id])
 
 
 def test_digest_cannot_be_borrowed(catalog):
@@ -204,16 +241,29 @@ def test_strabismus_2010_cutoff_does_not_leak_2015_denial(snapshot):
             entity_id="disease:strabismus",
             known_at=date(2010, 1, 1),
         )
-        assert len(early["assertions"]) == 1
+        assert [r["assertion_id"] for r in early["assertions"]] == [
+            "strabismus-surgery-criteria"
+        ]
         assert "인정하지 않았다" not in early["assertions"][0]["summary_ko"]
-        assert not any(e["role"] == "precedent" for e in early["assertions"][0]["evidence"])
+        assert not any(
+            e["role"] == "precedent" for e in early["assertions"][0]["evidence"]
+        )
         later = as_of(
             db,
             date(2020, 2, 5),
             entity_id="disease:strabismus",
             known_at=date(2020, 2, 5),
         )
-        assert any(e["role"] == "precedent" for e in later["assertions"][0]["evidence"])
+        precedents = {
+            rule["assertion_id"]: [
+                e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"
+            ]
+            for rule in later["assertions"]
+        }
+        assert precedents["strabismus-surgery-criteria"] == [
+            "strabismus-head-tilt-denial"
+        ]
+        assert precedents["orbit-mri-strabismus-229"] == []
 
 
 def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog):

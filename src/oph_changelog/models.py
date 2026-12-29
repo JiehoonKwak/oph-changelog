@@ -247,6 +247,7 @@ class Facts(Record):
         "biosimilar",
         "drg",
         "rvo_label",
+        "device_use_snapshot",
         "denial",
         "clinical_evidence",
         "coverage",
@@ -269,6 +270,7 @@ class Facts(Record):
             "noncovered_listing",
             "noncovered_with_exceptions",
             "delisted",
+            "coverage_suspended",
             "selective_benefit",
             "selective_for_excess",
             "focused_review",
@@ -311,9 +313,15 @@ class Facts(Record):
     claim_code: Annotated[str, Field(pattern=r"^\d{9}$")] | None = None
     listed_ceiling_krw: PositiveInt | None = None
     interval_weeks: PositiveInt | None = None
+    eligible_procedure_classes: list[
+        Annotated[str, Field(pattern=r"^[가-힣]+[0-9]+(?:-[0-9]+)?$")]
+    ] | None = None
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
     weekly_max: PositiveInt | None = None
+    annual_max: PositiveInt | None = None
+    bilateral_claim_limit: PositiveInt | None = None
+    minimum_duration_minutes: PositiveInt | None = None
     minimum_field_degrees: Annotated[int, Field(gt=0, le=360)] | None = None
     initial_diagnostic_max: PositiveInt | None = None
     repeat_copay_pct: Annotated[int, Field(ge=0, le=100)] | None = None

@@ -2,11 +2,15 @@
 subspecialty: neuro_oph
 topic_id: neuro-oph
 entity_ids:
+  - proc:orbital_mri
+  - disease:optic_neuropathy
   - disease:optic_neuritis
   - disease:nmosd
   - disease:mogad
   - proc:plasma_exchange
   - drug:rituximab
+  - drug:mycophenolate
+  - drug:ivig
   - drug:eculizumab
   - guideline:nhis_copay
   - disease:nmo_devic
@@ -14,6 +18,7 @@ entity_ids:
   - drug:satralizumab_pfs
   - drug:ravulizumab_100mg_ml
   - drug:inebilizumab_100mg
+  - guideline:icon
   - guideline:ipnd_nmosd
   - guideline:mogad_panel
   - guideline:nemos
@@ -21,10 +26,37 @@ entity_ids:
   - drug:prednisone
   - drug:satralizumab
   - endpoint:vep_p100_latency
+  - proc:ice_test
+  - disease:blepharoptosis
+  - disease:ocular_motility_disorder
 as_of: 2027-01-01
 title_ko: 시신경염의 감별과 NMOSD·MOGAD 치료
 summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 구분한다. 약제 급여 요건은 질환과 선행 치료에 따라 달라진다.
 ---
+
+## 시신경염의 의심과 확정을 가르는 소견
+
+2022년 시신경염 국제 합의 기준(ICON)에 따르면 임상 양상으로 시신경염을 의심하고(possible), 뇌·안와·망막 영상과 항체 등 생체표지자 검사 결과를 종합해 확정(definite)할 수 있다. {{icon-2022}}
+
+탈수초질환이 의심되는 급성 시신경염 초발 환자 160명에게 이 기준을 적용하자 80명은 확정, 12명은 의심으로 분류됐다. 어느 쪽에도 들지 않은 68명 중 52명은 상대구심동공장애(RAPD), 49명은 색각이상 소견이 확인되지 않았다. 연구진은 RAPD를 꼼꼼히 진찰하고 정식 색각검사를 시행하는 것이 중요하다고 지적했다. {{icon-acon-2024}}
+
+## 시신경염 의심 단계에서 안와 MRI를 촬영할 때
+
+2019년 5월부터 두경부 MRI 기준에 시신경염이 명시됐다. 시력저하나 색각이상 등으로 시신경염을 의심하고 진료의가 촬영이 필요하다고 판단했다면 검사 결과가 음성이어도 급여 대상이 될 수 있다. 11월 개정에서도 이 기준을 유지했다. {{orbit-mri-optic-neuritis-77}} {{orbit-mri-optic-neuritis-229}}
+
+시신경병증은 급성·만성 시력저하나 시야이상 등으로 허혈성·자가면역성·영양결핍성·중독성·유전성 시신경병증이 의심될 때 촬영 필요성을 인정한다. 진단 시 1회가 원칙이며, 정확한 진단에 다른 촬영기법이 필요하면 날짜를 달리해 1회 추가할 수 있다. {{orbit-mri-optic-neuropathy-77}} {{orbit-mri-optic-neuropathy-229}}
+
+## 얼음검사의 30분과 5분은 각각 무엇을 뜻하나
+
+안검하수나 안구운동장애 환자에서 신경근접합부 질환을 진단하거나 감별할 때, 2017년 6월부터 적용된 급여기준은 얼음검사를 30분 이상 시행한 경우로 정했다. {{ice-test-ptosis}} {{ice-test-motility}}
+
+심평원 2026년 1월판 별첨 3에서 약 5분은 눈을 감고 얼음주머니를 올려두는 시간이다. 검사 전후 사진으로 눈꺼풀 틈새 길이의 변화를 측정한다. {{ice-test-method-ptosis}} {{ice-test-method-motility}} {{act-e0791-2026}} {{ice-test-motility-2026}}
+
+## 시유발전위를 추가한 두 연구의 차이
+
+시신경염이 의심돼 의뢰된 환자 중 71명을 후향 분석한 연구에서 ICON에 시유발전위(VEP)를 추가하자 민감도가 95.7%에서 100%로 높아졌다. 연구진이 최종 진단을 내릴 때도 VEP를 참고해 민감도가 실제보다 높게 추정됐을 수 있다. {{icon-vep-2026}}
+
+한쪽 눈에 아급성 시신경염이 처음 생긴 환자 46명을 전향적으로 평가한 연구는 **확정으로 분류된 비율**을 비교했다. 기존 ICON으로는 20명(43.5%), 임상 소견이 불완전해도 보조검사 두 가지가 비정상이면 포함하는 수정안으로는 32명(69.6%)이었다. 완화한 임상 요건에 VEP까지 반영하면 39명(84.8%)으로 늘었다. 연구진이 시험한 수정안과 2022년 합의 기준은 구분해야 한다. {{icon-unilateral-2026}} {{icon-2022}}
 
 ## 시신경염에서 항체 검사 결과를 해석할 때
 
@@ -48,18 +80,37 @@ NEMOS는 AQP4-IgG 양성 NMOSD에서 첫 발작 후부터 장기 면역치료를
 
 2026년 9월부터 혈장교환술(마102다) 고시의 기존 별첨은 삭제됐다. 12월 시행 심사지침에 따르면 급성기 MOGAD의 실시 조건과 횟수는 AABB·ASFA 지침 분류 Ⅱ의 NMOSD 기준을 따른다. 혈장교환술과 동시에 투여한 정맥 면역글로불린(IVIG)은 인정하지 않는다. 시신경염 진단만으로 일률적인 급여 횟수를 정할 근거는 확인하지 못했다. {{nmosd-plex-182}} {{mogad-plex-269}} {{optic-neuritis-plex-gap}}
 
-## 질환별 리툭시맙 근거
+## NMOSD에서 선행 치료 요건이 바뀐 시점
 
-시신경척수염범주질환(NMOSD)으로 진단된 환자는 리툭시맙 고시의 허가 초과 사용 인정 항목에 들어간다. 시신경염 진단만으로는 이 항목을 적용할 수 없다. RIN-1에서 재발을 평가한 대상은 아쿠아포린-4(AQP4) 항체 양성 환자였다. {{nmosd-rituximab-2026}} {{nmosd-rituximab-rin1}}
+미코페놀레이트 모페틸(MMF) 경구제는 2024년 10월부터 NMOSD 진단 환자에게 허가 초과 급여를 인정한다. 이전에는 아자티오프린 부작용이나 무반응을 확인해야 했다. {{nmosd-mmf-2024-04}} {{nmosd-mmf-2024-10}}
 
-MOG 항체 관련 질환(MOGAD)에서는 두 차례 이상 발작 후 리툭시맙을 시작한 101명 중 53명이 추적 기간에 재발하지 않았다. 이 후향 연구와 NMOSD 급여 조항만으로 MOGAD의 급여 여부를 판단할 수 없다. {{mogad-rituximab-cohort}} {{mogad-rituximab-gap}}
+리툭시맙은 2026년 12월부터 NMOSD 진단 환자가 허가 초과 급여 대상이다. 종전 조항은 시신경척수염으로 진단받고 아자티오프린 또는 MMF 경구제에 부작용이 있거나 반응하지 않은 환자를 대상으로 했다. 시신경염만으로는 적용할 수 없다. RIN-1의 재발 예방 결과는 AQP4 항체 양성 환자에서 나왔다. {{nmo-rituximab-2024}} {{nmosd-rituximab-2026}} {{nmosd-rituximab-rin1}}
+
+## MOGAD의 재발 예방과 2027년 급여 확대
+
+경구 MMF는 2024년 4월 기준 스테로이드 치료 중 재발한 만 2~18세 환자가 대상이었다. 같은 해 10월에는 성인과 부작용 등으로 스테로이드를 쓸 수 없는 환자까지 확대됐다. 2025년 7월부터는 만 2세 이상 MOGAD 진단 환자에게 스테로이드 치료 실패를 요구하지 않는다. 다만 처음 3~6개월은 저용량 스테로이드와 병용한다. {{mogad-mmf-2024-04}} {{mogad-mmf-2024-10}} {{mogad-mmf-2025-07}}
+
+두 차례 이상 발작 후 리툭시맙을 시작한 MOGAD 환자 101명 중 53명은 추적 중 재발하지 않았다. 이 후향 연구와 NMOSD 급여 조항만으로 MOGAD 급여를 판단할 수 없다. {{mogad-rituximab-cohort}} {{mogad-rituximab-gap}}
+
+**2027년 1월 1일**부터 MMF 치료 중 재발하거나 부작용 등으로 MMF를 쓸 수 없는 MOGAD 환자에게 다음 두 주사제의 허가 초과 급여 기준이 각각 적용된다. 두 약제 모두 2년간 재발 없이 임상적으로 안정되면 단계적으로 감량해 중단한다. {{mogad-rituximab-2027}} {{mogad-ivig-2027}}
+
+- 리툭시맙은 유도치료로 375 mg/㎡씩 매주 4회 또는 1 g씩 2주 간격으로 2회 투여한다. 유지치료에서는 B세포 증가 시 또는 6개월 간격으로 375 mg/㎡ 또는 600~1,000 mg을 재투여한다. {{mogad-rituximab-2027}}
+- 사람 면역글로불린 G는 4주마다 0.4~2.0 g/kg을 1~5일에 걸쳐 투여한다. 혈장분리교환술과 동시에 투여하면 인정하지 않는다. {{mogad-ivig-2027}}
+
+같은 고시에서 NMOSD에 대한 리툭시맙 투여 대상(2.바)과 라불리주맙의 NMOSD 투여 기준(1.다)은 그대로 유지됐다. MOGAD에 신설된 MMF 선행 요건을 NMOSD에 적용하지 않는다. {{nmosd-rituximab-2027}} {{nmosd-ravulizumab-2027}}
 
 ## AQP4 항체 양성 NMOSD의 허가 용법
 
 - 사트랄리주맙(엔스프링)은 성인에서 0·2·4주에 120 mg씩 피하 투여하고 이후 4주마다 투여한다. {{enspryng-nmosd}}
 - 에쿨리주맙(솔리리스)의 성인 용량은 첫 4주간 매주 900 mg, 4회차 7일 후 1,200 mg, 이후 14일마다 1,200 mg이다. {{soliris-nmosd}}
 - 라불리주맙(울토미리스 100 mg/mL)은 성인 체중에 맞게 초기 용량을 투여하고 2주 뒤부터 8주 간격으로 유지한다. 성인 용량표는 40 kg부터 시작한다. {{ultomiris-nmosd}}
-- 이네빌리주맙(업리즈나)은 성인에서 처음과 2주 후에 각각 300 mg을 정맥 투여한다. 첫 투여일 기준 6개월 후부터 6개월마다 300 mg을 투여한다. 고시 제2026-242호에서 이 약의 급여 요건은 확인되지 않았다. {{uplizna-nmosd}} {{nmosd-inebilizumab-gap}}
+- 이네빌리주맙(업리즈나)은 성인에서 처음과 2주 후에 각각 300 mg을 정맥 투여한다. 첫 투여일 기준 6개월 후부터 6개월마다 300 mg을 투여한다. 2025년 10월 약제급여평가위원회는 평가금액 이하 수용을 조건으로 급여 적정성을 인정했다. 고시 제2026-242호에서는 이 약의 급여 요건을 확인하지 못했다. {{uplizna-nmosd}} {{inebilizumab-review-2025}} {{nmosd-inebilizumab-gap}}
+
+## 약제 전환 전 확인할 날짜
+
+사트랄리주맙은 2023년 12월 도입 당시 최근 1년의 1회를 포함해 2년 내 2회 이상 재발해야 했다. 2025년 8월부터는 최근 1년 내 1회 이상으로 완화됐다. {{nmosd-satralizumab-2023}} {{nmosd-satralizumab-2025}}
+
+2026년 12월부터 사트랄리주맙·에쿨리주맙·라불리주맙의 리툭시맙 선행 치료 경로에서 리툭시맙 자체의 급여 기준을 충족해야 한다는 문구가 빠졌다. 투여 기간과 재발 또는 부작용 요건은 유지됐다. {{nmosd-satralizumab-2025}} {{nmosd-eculizumab-2024}} {{nmosd-ravulizumab-2025}} {{nmosd-satralizumab-2026}} {{nmosd-eculizumab-2026}} {{nmosd-ravulizumab-2026}}
 
 ## 에쿨리주맙 전환 시 확인할 기록
 

@@ -2,6 +2,9 @@
 subspecialty: oncology_trauma
 topic_id: oncology-trauma
 entity_ids:
+  - proc:orbital_mri
+  - disease:orbital_tumor
+  - disease:orbital_trauma
   - disease:uveal_melanoma
   - proc:enucleation
   - disease:open_globe_injury
@@ -31,6 +34,7 @@ entity_ids:
   - disease:posttraumatic_endophthalmitis
   - proc:open_globe_antibiotic_prophylaxis
   - endpoint:event_free_survival
+  - proc:orbital_tumor_biopsy
 as_of: 2027-01-01
 title_ko: 안종양 병기와 안외상 수술, 안과 AI의 적용 범위
 summary_ko: 2027년 안종양 부위별 AJCC 판본과 개방성 안구손상 후 수술 시기를 살펴본다. 안과 AI는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
@@ -60,6 +64,16 @@ COMS 무작위시험에서 12년 누적 전체 사망률은 안구적출술군 4
 개방성 안구손상 환자 53명을 수상 후 4일 이내에 수술하는 군과 10~14일에 수술하는 군에 무작위로 배정했다. 6개월까지 추적한 46명 중 망막박리가 동반된 환자는 40명이었다. 첫 수술로 망막이 재유착된 환자는 조기 수술군 18명 중 15명, 지연 수술군 22명 중 7명이었다. {{ogi-vitrectomy-timing}}
 
 두 군을 나눈 수술 시점은 연구에서 정한 기준이다. 개방성 안구손상 후 수술 시점에 관한 국내 급여기준과 심의사례는 아직 확인하지 못했다. 망막을 재유착시키기 위해 유리체절제술 중 망막하액을 배출하는 과정은 자512에 포함되어 별도 산정하지 않는다. {{ogi-vitrectomy-coverage}} {{vitrectomy-drainage}}
+
+## 안와종양과 외상에서 MRI를 산정할 때
+
+두경부 MRI 기준에서 안와는 안와격막 뒤 공간을 가리킨다. 각막·결막을 제외한 안구와 눈물샘·외안근·시신경이 여기에 속한다. 안와에 생긴 림프증식성 질환은 안와종양으로 분류한다. {{orbit-mri-tumor-77}} {{orbit-mri-tumor-229}}
+
+안와외상은 CT에서 시신경 손상이나 외안근 파열이 의심될 때 촬영 필요성을 인정한다. 이물 관련 기준은 안구나 안와에 비금속 이물이 의심되지만 단순방사선촬영이나 CT로 확인하기 어려운 경우에 한한다. {{orbit-mri-trauma-77}} {{orbit-mri-trauma-229}}
+
+## 안와종양 생검에서 수기료를 가르는 기준
+
+절제생검은 안와종양제거술 중 단순 수술(자523가)을 준용한다. 진단적 생검에는 표재성 기타부위 항목을 적용한다. 침생검은 나850가(3), 절개생검은 나853가(3)이다. 2017년 7월 개정에서 산정 항목은 유지하고 명칭을 정비했다. {{orbital-biopsy-excision}} {{orbital-biopsy-diagnosis}} {{act-s5231-2026}} {{act-c8506-2026}} {{act-c8532-2026}}
 
 ## 안와골절 환자의 AI 안구돌출도 측정
 

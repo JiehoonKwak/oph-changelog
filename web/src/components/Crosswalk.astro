@@ -10,6 +10,7 @@ import {
   humanUrl,
   datePresetsFor,
   findingLabel,
+  drugListing,
 } from "../data.js";
 const { topic, rules } = Astro.props;
 const states = {
@@ -124,16 +125,25 @@ const trackShort = {
                     <td data-col={g.key}>
                       <strong class="mobile-label">{g.label}</strong>
                       {cellRules.map((a) => {
-                        const coverage = a.track === "hira_coverage";
+                        const listing = drugListing(a);
+                        const coverage = a.track === "hira_coverage" && (!listing || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
                         const files = sourcesFor(a);
+                        const groupCases = a.linked_precedent_ids.length > 2;
+                        const CaseList = groupCases ? "details" : "div";
+                        const snapshot = a.supporting_evidence_ids.some(
+                          (id) => evidence[id].structured_payload.scope === "device_use_snapshot",
+                        );
                         return (
                           <article
                             id={a.assertion_id}
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-iol-deduction={a.supporting_evidence_ids.some(
+                              (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
+                            ) || undefined}
                             data-gap={a.gap_flags.includes("label_without_reimbursement") || undefined}
                             data-from={a.valid_from}
                             data-to={a.valid_to}
@@ -147,8 +157,8 @@ const trackShort = {
                           >
                             <div class:list={["state", { warning: !verified || !!finding }]}>
                               {g.tracks.length > 1 && `${trackShort[a.track]}, `}
-                              {finding || states[a.status]} (
-                              {verified
+                              {finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[a.status])} (
+                              {verified && !snapshot
                                 ? a.valid_from + "부터"
                                 : a.observed_at + " 확인"}
                               )
@@ -164,41 +174,45 @@ const trackShort = {
                             )}
                             {coverage && (
                               <div class="cases">
-                                {a.linked_precedent_ids.map((id) => {
-                                  const file = fileFor(id);
-                                  const facts = evidence[id].structured_payload;
-                                  const meetsThickness =
-                                    a.supporting_evidence_ids.some(
-                                      (key) =>
-                                        (facts.crt_um ?? 0) >=
-                                        (evidence[key].structured_payload
-                                          .crt_min_um ?? Infinity),
+                                <CaseList>
+                                  {groupCases && <summary>심의 결과</summary>}
+                                  {a.linked_precedent_ids.map((id) => {
+                                    const file = fileFor(id);
+                                    const facts = evidence[id].structured_payload;
+                                    const meetsThickness =
+                                      a.supporting_evidence_ids.some(
+                                        (key) =>
+                                          (facts.crt_um ?? 0) >=
+                                          (evidence[key].structured_payload
+                                            .crt_min_um ?? Infinity),
+                                      );
+                                    const denied = facts.outcome !== "approved";
+                                    const label =
+                                      facts.outcome === "approved"
+                                        ? "인정 사례"
+                                        : meetsThickness
+                                          ? "망막두께 기준 충족에도 불인정"
+                                          : "불인정 사례";
+                                    return (
+                                      <a
+                                        data-published={file.published_at}
+                                        data-case-id={id}
+                                        class:list={{ warning: denied }}
+                                        href={humanUrl(file)}
+                                        target="_blank"
+                                        rel="noopener"
+                                      >
+                                        {denied ? "× " : "● "}
+                                        {label} ({file.published_at} 공개)
+                                        {facts.review_date
+                                          ? ` · ${facts.review_date} 심의 · ${evidence[id].clause_path}`
+                                          : !meetsThickness &&
+                                            " · " + events[file.event_id].title_ko}
+                                        {" ↗"}
+                                      </a>
                                     );
-                                  const denied = facts.outcome !== "approved";
-                                  const label =
-                                    facts.outcome === "approved"
-                                      ? "인정 사례"
-                                      : meetsThickness
-                                        ? "망막두께 기준 충족에도 불인정"
-                                        : "불인정 사례";
-                                  return (
-                                    <a
-                                      data-published={file.published_at}
-                                      class:list={{ warning: denied }}
-                                      href={humanUrl(file)}
-                                      target="_blank"
-                                      rel="noopener"
-                                    >
-                                      {denied ? "× " : "● "}
-                                      {label} ({file.published_at} 공개)
-                                      {facts.review_date
-                                        ? ` · ${facts.review_date} 심의 · ${evidence[id].clause_path}`
-                                        : !meetsThickness &&
-                                          " · " + events[file.event_id].title_ko}
-                                      {" ↗"}
-                                    </a>
-                                  );
-                                })}
+                                  })}
+                                </CaseList>
                                 <span hidden={!!a.linked_precedent_ids.length}>
                                   연결된 심의사례 없음
                                 </span>
@@ -245,23 +259,36 @@ const trackShort = {
   function showBrief(articles: NodeListOf<HTMLElement>) {
     const brief = document.querySelector<HTMLElement>("#topic-brief")!;
     const choices = Array.from(articles, (article) => {
-      const denied = !!article.querySelector(".cases .warning:not([hidden])");
+      const denials = Array.from(
+        article.querySelectorAll<HTMLElement>(".cases .warning:not([hidden])"),
+        (link) => link.dataset.caseId!,
+      ).sort().join("|");
       const uncertain = !!article.querySelector(".state.warning");
+      // A lens deduction affects the bill directly. Base points have a separate chart.
       const priority = article.hasAttribute("data-gap")
-        ? 4
-        : denied
-          ? 3
-          : uncertain
-            ? 2
-            : Number(article.dataset.track === "hira_coverage");
-      return { article, denied, uncertain, priority };
+        ? 5
+        : denials
+          ? 4
+          : article.hasAttribute("data-iol-deduction")
+            ? 3
+            : uncertain
+              ? 2
+              : Number(article.dataset.track === "hira_coverage");
+      return { article, denials, uncertain, priority };
     }).sort((a, b) => b.priority - a.priority);
     brief.replaceChildren();
     brief.hidden = !choices.length;
-    for (const { article, denied, uncertain } of choices.slice(0, 3)) {
+    // Several tests can share the exact same published denial cases.
+    const seen = new Set<string>();
+    for (const { article, denials, uncertain } of choices) {
+      if (brief.childElementCount === 3) break;
+      if (denials && !article.hasAttribute("data-gap")) {
+        if (seen.has(denials)) continue;
+        seen.add(denials);
+      }
       const item = document.createElement("li");
       const subject = document.createElement("span");
-      subject.className = denied ? "em-danger" : uncertain ? "em-warn" : "em-ok";
+      subject.className = denials ? "em-danger" : uncertain ? "em-warn" : "em-ok";
       subject.textContent = article.dataset.subject!;
       item.append(subject, " — ", article.querySelector("p")!.textContent!);
       const source = article.querySelector<HTMLAnchorElement>(".citations a:not([hidden])");
@@ -283,8 +310,20 @@ const trackShort = {
     }
     for (const el of all("[data-published]"))
       el.hidden = el.dataset.published! > cutoff;
-    for (const el of all(".cases span"))
-      el.hidden = !!el.parentNode!.querySelector("a:not([hidden])");
+    for (const group of all(".cases")) {
+      const links = group.querySelectorAll("a:not([hidden])");
+      group.querySelector("span")!.hidden = links.length > 0;
+      const fold = group.querySelector("details");
+      if (fold) {
+        fold.hidden = links.length === 0;
+        const denied = group.querySelectorAll("a.warning:not([hidden])").length;
+        const counts = [
+          links.length > denied && "인정 " + (links.length - denied) + "건",
+          denied && "불인정 " + denied + "건",
+        ];
+        fold.querySelector("summary")!.textContent = "심의 결과 · " + counts.filter(Boolean).join(" · ");
+      }
+    }
     for (const el of all("[data-from]")) {
       const { from, to, observed, end, indication: id } = el.dataset;
       el.hidden =

@@ -228,11 +228,8 @@ export function citationLabel(file) {
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
     const type = url.searchParams.get("docType");
-    const kind = type === "EE"
-      ? "효능·효과 이력"
-      : type === "UD"
-        ? "용법·용량 이력"
-        : name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서";
+    const history = { EE: "효능·효과 이력", UD: "용법·용량 이력", NB: "사용상 주의사항 이력" };
+    const kind = history[type] || (name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서");
     return "식약처 " + kind + " " + (url.searchParams.get("itemSeq") || file.published_at);
   }
   if (file.source_id === "mfds_devices")
@@ -247,7 +244,11 @@ export function citationLabel(file) {
     material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
     price_master: "약제 목록",
   })[file.artifact_role];
-  if (kind) return eventLabel(e) + " (" + kind + ")";
+  if (kind) {
+    const revision = file.attachment_version > 1
+      ? " · " + file.published_at + (name.includes("정정") ? " 정정본" : " 공개본") : "";
+    return eventLabel(e) + " (" + kind + revision + ")";
+  }
   if (!e.notice_number) return eventLabel(e);
   const suffix = file.source_id === "hira" ? "심평원"
     : /\.hwpx?$/i.test(name) && /별지|별표/.test(name) ? "별지"
@@ -302,6 +303,7 @@ const findings = {
   noncovered_listing: ["warn", "비급여 등재"],
   noncovered_with_exceptions: ["warn", "원칙상 비급여"],
   delisted: ["danger", "해당 코드 삭제"],
+  coverage_suspended: ["danger", "급여 중지"],
   selective_benefit: ["warn", "선별급여"],
   selective_for_excess: ["warn", "초과분 선별급여"],
   focused_review: ["warn", "집중심사 대상"],
@@ -331,6 +333,14 @@ export function findingLabel(rule) {
   return findingsFor(rule).map((key) => findings[key][1]).join(" · ");
 }
 
+export function drugListing(rule) {
+  const code = rule.qualifiers.claim_code;
+  if (!code) return;
+  return rule.supporting_evidence_ids
+    .map((id) => evidence[id].structured_payload)
+    .find((p) => p.scope === "product_listing" && p.claim_code === code);
+}
+
 function matrixCell(list, track) {
   const items = list.filter((a) => a.track === track);
   if (!items.length) return marker("none", "—");
@@ -346,6 +356,9 @@ function matrixCell(list, track) {
       return findings[key];
     });
   });
+  const ceiling = items.map(drugListing).find(Boolean)?.listed_ceiling_krw;
+  if (ceiling != null && !notes.length)
+    return marker("ok", "상한 " + ceiling.toLocaleString("ko-KR") + "원");
   if (!notes.length) return marker("ok", track === "hira_coverage" ? "기준 수록" : "자료 수록");
   return marker(
     notes.some(([kind]) => kind === "danger") ? "danger" : "warn",
@@ -368,24 +381,32 @@ function matrixItem(rule) {
     : rule.pitfall_warnings.length ? 3
     : rule.track === "hira_coverage" ? 2 : 1;
   return { rule, files, court, denial, gap, finding, source, priority,
-    label: [trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
+    label: [drugListing(rule)?.listed_ceiling_krw != null ? "약제 상한금액" : trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
+}
+
+// One MFDS permit can cover a bottle and unit-dose tubes. Only the exact package
+// can connect a label to a billing code when its label predates the listing.
+function packageCode(rule) {
+  return rule.qualifiers.claim_code ?? entities[rule.subject_entity_id].external_ids.hira_product_code;
 }
 
 export function homeMatrixRows() {
   const rows = [];
   for (const t of topics) {
-    const byPair = new Map();
+    const groups = new Map();
     for (const id of t.assertion_ids) {
       const a = assertions[id];
       if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
-      const key = a.subject_entity_id + "|" + a.indication_entity_id;
-      if (!byPair.has(key)) byPair.set(key, []);
-      byPair.get(key).push(a);
+      // A delisted package keeps its own billing code even after the ceiling expires.
+      const key = [a.subject_entity_id, a.indication_entity_id, packageCode(a)].join("|");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a);
     }
-    for (const list of byPair.values()) {
+    for (const list of groups.values()) {
       const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
       const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
       const lead = items[0];
+      const code = packageCode(lead.rule);
       const practice = list.some((a) => a.track === "real_world_practice");
       const notes = list.flatMap((a) => a.pitfall_warnings);
       const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
@@ -399,12 +420,12 @@ export function homeMatrixRows() {
       const priority = lead.priority + Number(list.length > 1) + Number(practice) +
         (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
       rows.push({
-        id: [t.topic_id, subjId, indId].join("-").replace(/[^a-z0-9-]/gi, "-"),
+        id: [t.topic_id, subjId, indId, code].filter(Boolean).join("-").replace(/[^a-z0-9-]/gi, "-"),
         topicId: t.topic_id,
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
         subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
-        indicationName: clinicalIndicationNames[indId] || entities[indId].names.ko,
+        indicationName: code ? "제품코드 " + code : clinicalIndicationNames[indId] || entities[indId].names.ko,
         isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
           finding || rule.gap_flags.length || rule.status !== "verified"),
         priority,
@@ -418,7 +439,12 @@ export function homeMatrixRows() {
         mainUrl: humanUrl(lead.source),
         terms: [
           keyword([subjId, indId]),
-          ...files.flatMap((f) => [events[f.event_id].title_ko, events[f.event_id].notice_number]),
+          // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
+          ...files.flatMap((f) => {
+            const event = events[f.event_id];
+            return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
+              ? [event.notice_number] : [event.title_ko, event.notice_number];
+          }),
           ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
         ].join(" "),
       });

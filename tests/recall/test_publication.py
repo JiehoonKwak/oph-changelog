@@ -26,6 +26,41 @@ def test_cli_by_indication(snapshot):
     assert rows["hira-8"] == "unverified_gap" and "rvo-2024" not in rows
 
 
+def test_product_price_follows_the_claim_code_and_repricing_notice(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def prices(entity, day, known):
+            rows = as_of(
+                db,
+                date.fromisoformat(day),
+                entity_id=entity,
+                known_at=date.fromisoformat(known),
+            )["assertions"]
+            return sorted(
+                (p["claim_code"], p["listed_ceiling_krw"])
+                for row in rows
+                if row["indication_entity_id"] == "proc:intravitreal_injection"
+                for e in row["evidence"]
+                if (p := e["structured_payload"]).get("listed_ceiling_krw")
+            )
+
+        old = [("051500121", 298000)]
+        current = [("051500121", 198000), ("051500171", 198000)]
+        assert prices("drug:afilivu", "2026-03-31", "2026-03-24") == old
+        assert prices("drug:afilivu", "2026-04-01", "2026-03-23") == old
+        assert prices("drug:afilivu", "2026-04-01", "2026-03-24") == current
+        ingredient = prices("drug:aflibercept", "2026-04-01", "2026-03-24")
+        assert [item for item in ingredient if item[0].startswith("051500")] == current
+
+        # Lucentis 0.3 mL remained covered through the transition. Other packages stayed listed.
+        lucentis = "drug:ranibizumab"
+        before = dict(prices(lucentis, "2023-09-30", "2023-03-24"))
+        assert before["653600321"] == 574445
+        assert dict(prices(lucentis, "2023-10-01", "2023-03-23")) == before
+        after = dict(prices(lucentis, "2023-10-01", "2023-03-24"))
+        assert "653600321" not in after and "653602561" in after
+
+
 def test_faricimab_has_separate_complete_product_histories(snapshot):
     with closing(readonly(snapshot)) as db:
 
@@ -191,3 +226,179 @@ def test_contemporaneous_laser_warning_and_glaucoma_oct_scope(snapshot):
         assert "oct-glaucoma-duplicates" in {
             r["assertion_id"] for r in glaucoma["assertions"]
         }
+
+
+def test_undated_device_wording_is_known_only_from_the_snapshot(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def labels(cutoff):
+            result = as_of(
+                db,
+                date(2027, 1, 1),
+                indication="disease:myopia",
+                known_at=cutoff,
+            )
+            return {
+                r["assertion_id"]
+                for r in result["assertions"]
+                if r["track"] == "mfds_label"
+            }
+
+        before = labels(date(2026, 12, 28))
+        assert "fargo-withdrawal" in before
+        assert {"dims-label", "ortho-k-label"}.isdisjoint(before)
+        assert {"dims-label", "ortho-k-label"} <= labels(date(2026, 12, 29))
+
+
+def test_cornea_materials_and_technology_assessment_have_distinct_cutoffs(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def rules(subject, day):
+            return {
+                a["assertion_id"]: a
+                for a in as_of(db, date.fromisoformat(day), entity_id=subject)[
+                    "assertions"
+                ]
+            }
+
+        prior = rules("proc:corneal_transplantation", "2027-05-31")
+        assert prior["cornea-material-trephine"]["valid_to"] == "2027-05-31"
+        assert "cornea-trephine-suspension" not in prior
+        after = rules("proc:corneal_transplantation", "2027-06-01")
+        assert "cornea-material-trephine" not in after
+        assert {
+            e["artifact_id"] for e in after["cornea-trephine-suspension"]["evidence"]
+        } == {"mohw-2026-240-xlsx", "mohw-2026-240-hwpx"}
+        for name, procedure in [
+            ("cxl", "corneal_crosslinking"),
+            ("icrs", "intracorneal_ring_segments"),
+        ]:
+            rows = rules("proc:" + procedure, "2027-06-01")
+            assert rows["cornea-material-" + name]["valid_to"] is None
+            item = rows["cornea-" + name + "-assessment"]
+            assert item["track"] == "clinical_evidence"
+            assert {e["layer"] for e in item["evidence"]} == {"clinical_evidence"}
+
+
+def test_conditional_pricing_review_does_not_clear_the_inebilizumab_gap(snapshot):
+    with closing(readonly(snapshot)) as db:
+        for day in [date(2025, 10, 2), date(2026, 11, 30), date(2026, 12, 1)]:
+            rows = as_of(db, day, entity_id="drug:inebilizumab_100mg")["assertions"]
+            (rule,) = [r for r in rows if r["track"] == "hira_coverage"]
+            assert rule["status"] == "unverified_gap"
+            assert rule["gap_flags"] == ["label_without_reimbursement"]
+
+
+def test_corneal_allograft_mmf_uses_notice_date_before_hira_republication(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def rules(day):
+            return {
+                a["assertion_id"]: a
+                for a in as_of(
+                    db,
+                    date(2025, 10, 1),
+                    known_at=day,
+                    entity_id="drug:mycophenolate",
+                    indication="proc:corneal_transplantation",
+                )["assertions"]
+            }
+
+        assert rules(date(2025, 9, 25))["cornea-mmf-2018"]["valid_to"] is None
+        sept = rules(date(2025, 9, 26))["cornea-mmf-2025"]
+        assert "mohw-cornea-2025-169-5" in {e["artifact_id"] for e in sept["evidence"]}
+        assert all(e["published_at"] <= "2025-09-26" for e in sept["evidence"])
+
+
+def test_conjunctivochalasis_electrode_starts_after_the_glaucoma_only_notices(catalog):
+    for key in ("mohw-notice-2022-223", "mohw-notice-2023-54"):
+        assert "결막이완" not in catalog.titles[key]
+    listing = catalog.events["mohw-notice-2023-118"]
+    initial = catalog.assertions["material-i0810001-2023"]
+    assert listing.lifecycle_dates.effective_from == initial.valid_from == date(2023, 7, 1)
+    assert listing.lifecycle_dates.effective_to == initial.valid_to == date(2025, 3, 31)
+    assert listing.lifecycle_stage == "superseded"
+
+
+def test_icga_listing_precedes_coverage_conditions(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def known_on(day):
+            result = as_of(db, date(2020, 9, 1), known_at=day, entity_id="proc:icga")
+            return {r["assertion_id"] for r in result["assertions"]}
+
+        assert not known_on(date(2020, 7, 29))
+        assert known_on(date(2020, 7, 30)) == {"icga-classification"}
+        assert known_on(date(2020, 8, 14)) == {"icga-classification", "icga-repeat"}
+
+
+def test_visual_test_denials_follow_publication_and_outlive_a_fee_book(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def cases(procedure, day):
+            rows = as_of(db, date(2027, 1, 1), known_at=day, entity_id=procedure)["assertions"]
+            return {
+                item["evidence_id"]: item["structured_payload"]["outcome"]
+                for row in rows
+                for item in row["evidence"]
+                if item["role"] == "precedent"
+            }
+
+        for procedure in ("proc:electroretinography", "proc:visual_evoked_potential"):
+            assert not cases(procedure, date(2015, 8, 30))
+            assert cases(procedure, date(2015, 8, 31)) == {
+                "preop-erg-vep-2015-a": "denied",
+                "preop-erg-vep-2015-b": "denied",
+            }
+
+        before = date(2024, 3, 28)
+        public = date(2024, 3, 29)
+        assert not cases("proc:keratometry", before)
+        assert not cases("proc:slit_lamp_staining", before)
+        assert not cases("proc:multifocal_erg", before)
+        assert cases("proc:multifocal_erg", public) == {
+            "visual-02-multifocal-erg": "denied",
+            "visual-03-multifocal-erg": "denied",
+        }
+        keratometry = cases("proc:keratometry", public)
+        assert keratometry["visual-06-keratometry"] == "denied"
+        assert keratometry["visual-07-keratometry"] == "approved"
+        assert cases("proc:slit_lamp_staining", public)["visual-05-staining"] == "denied"
+        assert cases("proc:tear_breakup_test", public)["visual-05-staining"] == "denied"
+
+
+def test_fluorescein_exclusion_was_clarified_when_noninvasive_tbut_was_added(catalog):
+    exclusion = catalog.evidence["tbut-fluorescein-combined"]
+    assert exclusion.change_kind == "carry_forward"
+    assert exclusion.prior_evidence_id == "tbut-combined-2018"
+    assert catalog.evidence["noninvasive-tbut"].change_kind == "new"
+    assert catalog.evidence["meibography-code"].change_kind == "new"
+
+
+def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def quotes(day, known):
+            rows = as_of(
+                db,
+                date.fromisoformat(day),
+                entity_id="device:lacrimal_intubation_set",
+                known_at=date.fromisoformat(known),
+            )["assertions"]
+            return {
+                a["qualifiers"]["material_code"]: a
+                for a in rows
+                if "material_code" in a["qualifiers"]
+            }
+
+        april = quotes("2026-04-27", "2026-04-23")
+        assert april["I0201073"]["valid_to"] == "2026-12-31"
+        assert april["I0201073"]["end_observed_at"] == "2026-04-23"
+        assert not april["I0201318"]["valid_to"]
+        assert "I0201073" not in quotes("2027-01-01", "2026-12-27")
+        replacement = quotes("2027-01-01", "2026-12-28")["I0201073"]
+        assert {
+            e["structured_payload"].get("listed_ceiling_krw")
+            for e in replacement["evidence"]
+            if "listed_ceiling_krw" in e["structured_payload"]
+        } == {105_650}

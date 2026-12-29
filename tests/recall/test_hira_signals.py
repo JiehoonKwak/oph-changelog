@@ -63,6 +63,40 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     assert "fixture" not in str(result)
 
 
+def test_hira_drug_master_finds_biosimilars_without_oncology_or_deleted_prices(monkeypatch):
+    monkeypatch.setenv("DATA_GO_KR_KEY", "fixture+only")
+    # HIRA uses 애플리버셉트 for both classes. An old Lucentis listing has a zero amount.
+    medicines = (
+        ("051500121", "아필리부주40밀리그램/밀리리터(애플리버셉트)", "439", "급여", 198000),
+        ("652000931", "잘트랩주25mg/mL(애플리버셉트)", "421", "급여", 351402),
+        ("643309211", "루센비에스주10밀리그램/밀리리터(라니비주맙)", "439", "급여", 149914),
+        ("653603301", "비오뷰프리필드시린지(브롤루시주맙)", "439", "급여", 735050),
+        ("665600191", "코솝에스점안액_(0.2mL)", "131", "급여", 726),
+        ("E01631541", "루센티스주10mg/ml", "439", "삭제", 0),
+    )
+
+    def get(url, *, timeout):
+        query = dict(parse_qsl(urlsplit(url).query))["itmNm"]
+        rows = "".join(
+            f"<item><mdsCd>{code}</mdsCd><itmNm>{title}</itmNm><meftDivNo>{group}</meftDivNo>"
+            f"<payTpNm>{status}</payTpNm><mxCprc>{price}</mxCprc></item>"
+            for code, title, group, status, price in medicines
+            if query in title
+        )
+        return f"<response><resultCode>00</resultCode><items>{rows}</items></response>"
+
+    monkeypatch.setattr(signals, "_http_get", get)
+    report = signals.fetch_signals(only={"hira_drug_price_api"})
+    assert not report["errors"]
+    assert {s["code"]: s.get("listed_ceiling_krw") for s in report["signals"]} == {
+        "051500121": 198000,
+        "643309211": 149914,
+        "653603301": 735050,
+        "665600191": 726,
+        "E01631541": None,
+    }
+
+
 def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatch):
     url = "https://apis.data.go.kr/example?serviceKey=fixture-only"
     commands = []
@@ -70,7 +104,10 @@ def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatc
     def fail(argv, **kwargs):
         commands.append(argv)
         return CompletedProcess(
-            argv, 22, stdout=f"{url}\n403", stderr=f"curl failed for {url}"
+            argv,
+            22,
+            stdout=f"{url}\n403".encode(),
+            stderr=f"curl failed for {url}".encode(),
         )
 
     monkeypatch.setattr(signals.subprocess, "run", fail)
@@ -89,7 +126,7 @@ def test_openfda_empty_window_is_distinct_from_missing_endpoint(monkeypatch):
     )
 
     def request(argv, **kwargs):
-        return CompletedProcess(argv, 22, stdout=next(responses))
+        return CompletedProcess(argv, 22, stdout=next(responses).encode())
 
     monkeypatch.setattr(signals.subprocess, "run", request)
     assert signals._fetch_openfda_drugs(date.today(), 5) == []

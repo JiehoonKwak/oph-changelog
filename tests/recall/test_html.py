@@ -88,6 +88,7 @@ def test_revisions_are_per_attachment(folder):
     assert "히알루론산" in files["5"].filename
     assert [files[key].version for key in ("5", "11", "7")] == [1, 2, 3]
     assert attachment_version("별지. 신설 및 변경 급여기준(재재수정).hwpx") == 4
+    assert attachment_version("일부개정(2022-41호)_목록표 정정.xlsx") == 2
     assert attachment_version("인공수정체 급여기준.hwpx") == 1
 
 
