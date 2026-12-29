@@ -126,7 +126,11 @@ const trackShort = {
                       <strong class="mobile-label">{g.label}</strong>
                       {cellRules.map((a) => {
                         const listing = drugListing(a);
-                        const coverage = a.track === "hira_coverage" && (!listing || a.linked_precedent_ids.length > 0);
+                        const comparison = a.qualifiers.scope === "source_comparison";
+                        const actFee = a.qualifiers.edi_act_code &&
+                          evidence[a.supporting_evidence_ids[0]]?.layer === "fee_schedule";
+                        const coverage = a.track === "hira_coverage" &&
+                          ((!listing && !actFee) || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
                         const files = sourcesFor(a);
@@ -154,8 +158,8 @@ const trackShort = {
                           >
                             <div class:list={["state", { warning: !verified || !!finding }]}>
                               {g.tracks.length > 1 && `${trackShort[a.track]}, `}
-                              {finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[a.status])} (
-                              {verified && !snapshot
+                              {comparison ? "판본 대조" : finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[a.status])} (
+                              {comparison ? a.observed_at + " 공개" : verified && !snapshot
                                 ? a.valid_from + "부터"
                                 : a.observed_at + " 확인"}
                               )
