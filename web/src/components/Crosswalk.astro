@@ -163,6 +163,7 @@ const trackShort = {
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-fee-schedule={feeSchedule || undefined}
                             data-material-subject={a.qualifiers.material_code ? subjId : undefined}
                             data-iol-deduction={a.supporting_evidence_ids.some(
                               (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
@@ -298,8 +299,12 @@ const trackShort = {
             : uncertain
               ? 2
               : Number(article.dataset.track === "hira_coverage");
-      // Within each priority, prefer general rules, then the newest material change.
-      const order = article.dataset.materialSubject ? article.dataset.from! : "9999-12-31";
+      // Keep eligibility and the latest material price ahead of standalone fee points.
+      const order = article.dataset.materialSubject
+        ? article.dataset.from!
+        : article.hasAttribute("data-fee-schedule")
+          ? ""
+          : "9999-12-31";
       return { article, denials, uncertain, priority, order };
     }).sort((a, b) => b.priority - a.priority || b.order.localeCompare(a.order));
     brief.replaceChildren();

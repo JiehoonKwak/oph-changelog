@@ -569,7 +569,7 @@ def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepa
                 )["assertions"]
             }
 
-        for year in range(2020, 2027):
+        for year in range(2020, 2028):
             first = date(year, 1, 1)
             rule = lookup(first, first)[f"act-s5121-{year}"]
             assert {
