@@ -318,3 +318,38 @@ def test_conjunctivochalasis_electrode_starts_after_the_glaucoma_only_notices(ca
     assert listing.lifecycle_dates.effective_from == initial.valid_from == date(2023, 7, 1)
     assert listing.lifecycle_dates.effective_to == initial.valid_to == date(2025, 3, 31)
     assert listing.lifecycle_stage == "superseded"
+
+
+def test_icga_listing_precedes_coverage_conditions(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def known_on(day):
+            result = as_of(db, date(2020, 9, 1), known_at=day, entity_id="proc:icga")
+            return {r["assertion_id"] for r in result["assertions"]}
+
+        assert not known_on(date(2020, 7, 29))
+        assert known_on(date(2020, 7, 30)) == {"icga-classification"}
+        assert known_on(date(2020, 8, 14)) == {"icga-classification", "icga-repeat"}
+
+
+def test_visual_test_denials_follow_publication_and_outlive_a_fee_book(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def cases(procedure, day):
+            rows = as_of(db, date(2027, 1, 1), known_at=day, entity_id=procedure)["assertions"]
+            return {
+                item["evidence_id"]: item["structured_payload"]["outcome"]
+                for row in rows
+                for item in row["evidence"]
+                if item["role"] == "precedent"
+            }
+
+        before = date(2024, 3, 28)
+        public = date(2024, 3, 29)
+        assert not cases("proc:keratometry", before)
+        assert not cases("proc:slit_lamp_staining", before)
+        keratometry = cases("proc:keratometry", public)
+        assert keratometry["visual-06-keratometry"] == "denied"
+        assert keratometry["visual-07-keratometry"] == "approved"
+        assert cases("proc:slit_lamp_staining", public)["visual-05-staining"] == "denied"
+        assert cases("proc:tear_breakup_test", public)["visual-05-staining"] == "denied"
