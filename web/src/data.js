@@ -12,15 +12,54 @@ export const {
 } = data;
 export const fees = JSON.parse(read("build/web/fees.json"));
 export const labels = {
-  retina: "망막",
-  cataract_refractive: "백내장과 굴절",
-  glaucoma: "녹내장",
-  cornea_external: "각막과 외안부",
-  pediatric_strabismus: "소아안과와 사시",
-  oculoplastics_orbit: "안성형과 안와",
-  neuro_oph: "신경안과",
-  uveitis: "포도막염",
-  oncology_trauma: "안종양과 외상",
+  retina: "Retina",
+  cataract_refractive: "Cataract & Refractive",
+  glaucoma: "Glaucoma",
+  cornea_external: "Cornea & External",
+  pediatric_strabismus: "Pediatric & Strabismus",
+  oculoplastics_orbit: "Oculoplastics & Orbit",
+  neuro_oph: "Neuro-Ophthalmology",
+  uveitis: "Uveitis",
+  oncology_trauma: "Oncology & Trauma",
+};
+export const deptSummary = {
+  retina: "Anti-VEGF, RVO, DME, nAMD",
+  cataract_refractive: "DRG C05100, IOL 제외금액, 실손 판례",
+  glaucoma: "MIGS 스텐트, Omidenepag, 복합점안제",
+  cornea_external: "HA 점안제 한도, Dry Eye IPL",
+  pediatric_strabismus: "Low-dose Atropine, 사시수술 급여",
+  oculoplastics_orbit: "Tepezza, Ptosis repair",
+  neuro_oph: "NMOSD, MOGAD, PLEX",
+  uveitis: "Adalimumab, Yuflyma 20 mg",
+  oncology_trauma: "Retinoblastoma, OGI, Orbit Fx",
+};
+const clinicalSubjectNames = {
+  "drug:aflibercept_8mg": "Eylea 8 mg",
+  "drug:aflibercept_2mg": "Eylea 2 mg",
+  "drug:bevacizumab": "Avastin",
+  "drug:teprotumumab": "Tepezza",
+  "drug:low_dose_atropine": "Atropine 0.05%",
+  "device:trabecular_microstent": "MIGS 스텐트",
+  "device:multifocal_iol": "Multifocal IOL",
+  "device:dims_lens": "DIMS 렌즈",
+  "device:ortho_k": "Ortho-K",
+  "proc:ipl": "Dry Eye IPL",
+  "proc:cataract_surgery": "백내장 DRG",
+  "device:ai_fundus_screening": "DrNoon Fundus AI",
+  "device:ai_proptosis_measurement": "안구돌출도 측정 AI",
+};
+const clinicalIndicationNames = {
+  "disease:rvo": "RVO",
+  "disease:dme": "DME",
+  "disease:amd": "nAMD",
+  "disease:cataract": "Cataract",
+  "disease:poag": "POAG",
+  "disease:glaucoma": "Glaucoma",
+  "disease:dry_eye": "Dry Eye",
+  "disease:myopia": "Myopia",
+  "disease:thyroid_eye_disease": "TED",
+  "disease:orbital_fracture": "Orbit Fx",
+  "proc:fundus_photography": "안저촬영",
 };
 export const eventTypes = {
   administrative_prenotice: "행정예고",
@@ -283,61 +322,60 @@ export function homeMatrixRows() {
       const mainFile = primaryFile(allFiles);
 
       const cellFor = (a, kind) => {
-        if (!a) return { glyph: "—", cls: "g-none", note: "별도 수록 없음" };
+        if (!a) return { cls: "muted", note: "—" };
         if (a.status === "unverified_gap") {
-          return { glyph: "△", cls: "g-warn", note: "미확인 공백" };
+          return { cls: "muted", note: "급여 미확인" };
         }
         if (a.status === "institution_specific") {
-          return { glyph: "△", cls: "g-warn", note: "기관별 판단" };
+          return { cls: "muted", note: "기관별 판단" };
         }
         if (a.status === "disputed") {
-          return { glyph: "△", cls: "g-warn", note: "이견 있음" };
+          return { cls: "muted", note: "이견 있음" };
         }
         const text = a.summary_ko || "";
         if (kind === "ev") {
-          return { glyph: "●", cls: "g-ok", note: "근거 수록" };
+          return { cls: "", note: "근거 수록" };
         }
         if (kind === "mfds") {
           if (/포함되지\s*않|허가\s*외|미허가/.test(text)) {
-            return { glyph: "×", cls: "g-danger", note: "적응증 외" };
+            return { cls: "alert", note: "적응증 외" };
           }
-          return { glyph: "●", cls: "g-ok", note: "허가 수록" };
+          return { cls: "", note: "허가" };
         }
         if (kind === "hira") {
           if (/비급여\s*목록|비급여로|비급여\s*대상/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "비급여 등재" };
+            return { cls: "muted", note: "비급여 등재" };
           }
           if (/선별급여/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "선별급여" };
+            return { cls: "", note: "선별급여" };
           }
           if (/선별집중심사/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "집중심사 대상" };
+            return { cls: "muted", note: "집중심사 대상" };
           }
-          return { glyph: "●", cls: "g-ok", note: "기준 수록" };
+          return { cls: "strong", note: "기준 수록" };
         }
-        return { glyph: "△", cls: "g-warn", note: "현장 기록" };
+        return { cls: "muted", note: "현장 기록" };
       };
 
       const hasCourt = list.some((a) =>
         sourcesFor(a).some((f) => events[f.event_id]?.event_type === "court_ruling"),
       );
-      let trapCell = { glyph: "—", cls: "g-none", note: "특이 함정 없음" };
+      let trapCell = { cls: "muted", note: "—" };
       if (hasDenial) {
-        trapCell = { glyph: "×", cls: "g-danger", note: "불인정 사례" };
+        trapCell = { cls: "alert", note: "불인정 사례" };
       } else if (list.some((a) => a.gap_flags.includes("label_without_reimbursement"))) {
-        trapCell = { glyph: "×", cls: "g-danger", note: "허가 후 급여 공백" };
+        trapCell = { cls: "alert", note: "허가 후 급여 공백" };
       } else if (rwp) {
         trapCell = {
-          glyph: hasCourt || rwp.status === "institution_specific" ? "×" : "△",
-          cls: hasCourt || rwp.status === "institution_specific" ? "g-danger" : "g-warn",
+          cls: hasCourt || rwp.status === "institution_specific" ? "alert" : "muted",
           note: hasCourt
-            ? "실손 판례 주의"
+            ? "실손 입원 기각"
             : rwp.status === "institution_specific"
               ? "허가 초과 경로"
               : "현장 적용 확인",
         };
       } else if (list.some((a) => a.status === "unverified_gap")) {
-        trapCell = { glyph: "△", cls: "g-warn", note: "고시 확인 필요" };
+        trapCell = { cls: "muted", note: "고시 확인 필요" };
       }
 
       const evCell = cellFor(ev, "ev");
@@ -345,19 +383,19 @@ export function homeMatrixRows() {
       const hiraCell = cellFor(hira, "hira");
       const isGapRow =
         hasGap ||
-        trapCell.cls !== "g-none" ||
-        mfdsCell.cls === "g-danger" ||
-        mfdsCell.cls === "g-warn" ||
-        hiraCell.cls === "g-warn" ||
-        hiraCell.cls === "g-danger";
+        trapCell.note !== "—" ||
+        mfdsCell.cls === "alert" ||
+        hiraCell.note === "비급여 등재" ||
+        hiraCell.note === "급여 미확인";
 
       rows.push({
         id: `${t.topic_id}-${subjId}-${indId}`.replace(/[^a-z0-9-]/gi, "-"),
         topicId: t.topic_id,
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
-        subjectName: entities[subjId].names.ko,
-        indicationName: entities[indId].names.ko,
+        subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
+        subjectRaw: entities[subjId].names.ko,
+        indicationName: clinicalIndicationNames[indId] || entities[indId].names.ko,
         isGap: isGapRow,
         priority,
         ev: evCell,

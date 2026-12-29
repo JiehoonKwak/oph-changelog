@@ -1,0 +1,5 @@
+# Web UI & Editorial Contract (`web/`)
+
+- **Brand & Aesthetic**: `Ophthalmology Changelog` — warm ivory medical-journal palette (`#faf8f4` paper, `#ffffff` card, `#171b21` monochrome ink, single crimson `#8f2424` strictly for real clinical/billing warnings) with GitHub Dark (`#0d1117` / `#161b22` / `#f85149`). Do not add navy highlight fills, traffic-light green/amber rainbows, cartoon icons, or stacked horizontal divider bars.
+- **Tables & Disclosure**: Keep tables centered (`text-align: center`) with clickable primary-source links (`↗`). Use progressive disclosure (collapsed detail rows, `<details>` dispatches and diff/reference folds) so landing and topic pages stay calm and scannable.
+- **Clinical Copy & Domain Terms**: Use concise Korean government/medical report style (개조식: `-함`, `-임`, `-불가`, bullet points for multi-fact summaries). Keep standard clinical English terms as Korean ophthalmologists use them (`Anti-VEGF`, `Eylea`, `RVO`, `DME`, `nAMD`, `CRT`, `DRG`, `IOL`, `MIGS`, `OCT`, `IPL`, `Atropine`). Never add translationese UI labels (`4계층 정합 보드`, `괴리와 함정`, `종전 유지 숨기기`, `행 클릭 시...`) or internal row-count dashboards.
