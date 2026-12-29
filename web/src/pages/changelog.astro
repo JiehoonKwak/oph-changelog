@@ -2,18 +2,73 @@
 import Layout from "../components/Layout.astro";
 import Timeline from "../components/Timeline.astro";
 import Search from "../components/Search.astro";
+import { milestoneEvents, eventLabel, eventTypes } from "../data.js";
+const milestones = milestoneEvents();
 ---
 
-<Layout title="변경 이력"
-  ><div class="read">
-    <div class="intro">
+<Layout title="변경 이력">
+  <div class="intro home-intro">
+    <div class="home-head-row">
       <h1>변경 이력</h1>
-      <p>
-        발령일과 공개일 순으로 정리했습니다. 수정 첨부와 후속 수가표는 해당
-        고시에서 함께 볼 수 있습니다.
-      </p>
-      <Search placeholder="고시 번호, 자료명 또는 약제 검색" />
+      <span class="meta">발령일과 공개일 순, 수정 첨부와 후속 수가표 병합</span>
     </div>
-    <Timeline />
-  </div></Layout
->
+    <Search placeholder="고시 번호, 자료명 또는 약제 검색" />
+  </div>
+
+  <section aria-label="주요 정책 변곡점" class="rail-wrap">
+    <div class="rail-track">
+      {
+        milestones.map((m) => (
+          <a class="rail-node" href={"#" + m.event_id}>
+            <span class="rail-dot" aria-hidden="true" />
+            <span class="rail-date">{m.lifecycle_dates.effective_from}</span>
+            <span class="rail-title">
+              {m.notice_number ? eventLabel(m) : eventTypes[m.event_type]}
+            </span>
+            <span class="rail-tag muted">{m.title}</span>
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <div class="changelog-bar">
+    <div class="seg" role="group" aria-label="기록 유형">
+      <button type="button" data-cfilter="all" aria-pressed="true">전체</button>
+      <button type="button" data-cfilter="notice" aria-pressed="false">고시와 기준</button>
+      <button type="button" data-cfilter="case" aria-pressed="false">심의사례와 판결</button>
+      <button type="button" data-cfilter="evidence" aria-pressed="false">허가와 근거</button>
+    </div>
+    <label class="chk">
+      <input type="checkbox" id="hide-carry" />
+      <span>단순 이월만 있는 기록 숨기기</span>
+    </label>
+  </div>
+
+  <Timeline />
+</Layout>
+
+<script>
+  let activeCat = "all";
+  const hideCarry = document.querySelector<HTMLInputElement>("#hide-carry");
+  const items = Array.from(
+    document.querySelectorAll<HTMLLIElement>("#changelog-list > li"),
+  );
+  function filterChangelog() {
+    const noCarry = !!hideCarry?.checked;
+    for (const li of items) {
+      const catOk = activeCat === "all" || li.dataset.cat === activeCat;
+      const carryOk = !noCarry || li.dataset.carryOnly !== "true";
+      li.hidden = !(catOk && carryOk);
+    }
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-cfilter]")) {
+    btn.addEventListener("click", () => {
+      activeCat = btn.dataset.cfilter!;
+      for (const b of document.querySelectorAll("[data-cfilter]"))
+        b.setAttribute("aria-pressed", String(b === btn));
+      filterChangelog();
+    });
+  }
+  hideCarry?.addEventListener("change", filterChangelog);
+</script>

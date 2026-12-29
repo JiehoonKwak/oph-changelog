@@ -47,6 +47,25 @@ export const eventLabel = (e) =>
   e.notice_number
     ? "고시 제" + e.notice_number + "호"
     : eventTypes[e.event_type] + " " + e.lifecycle_dates.issued_at;
+
+export function humanUrl(file) {
+  if (!file) return "#";
+  if (file.source_id === "pubmed") {
+    const m = file.filename_raw.match(/^(\d+)\.xml$/);
+    if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
+  }
+  return file.source_url;
+}
+
+export function primaryFile(files) {
+  if (!files || !files.length) return null;
+  return (
+    files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) => f.source_id === "pubmed") ||
+    files[0]
+  );
+}
+
 export const grouped = Object.values(events)
   .map((e) => {
     const files = Object.values(artifacts).filter(
@@ -56,6 +75,12 @@ export const grouped = Object.values(events)
       (item) => artifacts[item.artifact_id].event_id === e.event_id,
     );
     const ids = [...new Set(items.flatMap((i) => i.entity_ids))];
+    const hasSubstantive = items.some(
+      (i) => i.change_kind === "substantive_change",
+    );
+    const carryOnly =
+      items.length > 0 &&
+      items.every((i) => i.change_kind === "carry_forward");
     const summary = Object.values(assertions)
       .filter(
         (a) =>
@@ -73,11 +98,22 @@ export const grouped = Object.values(events)
               "substantive_change",
           ),
       )[0]?.summary_ko;
-    return { ...e, files, items, ids, summary, title: e.title_ko };
+    return {
+      ...e,
+      files,
+      primary: primaryFile(files),
+      items,
+      ids,
+      hasSubstantive,
+      carryOnly,
+      summary,
+      title: e.title_ko,
+    };
   })
   .sort((a, b) =>
     b.lifecycle_dates.issued_at.localeCompare(a.lifecycle_dates.issued_at),
   );
+
 export function keyword(ids) {
   return [
     ...new Set(
@@ -118,7 +154,7 @@ export const subjects = {
 export function citationLabel(file) {
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
-    return "PubMed · " + file.filename_raw.replace(/\.xml$/, "");
+    return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (!e.notice_number) return eventLabel(e);
   const name =
@@ -131,8 +167,168 @@ export function citationLabel(file) {
           : file.filename_raw.toLowerCase().endsWith(".xlsx")
             ? "목록표"
             : "고시문";
-  return eventLabel(e) + " · " + name;
+  return eventLabel(e) + " (" + name + ")";
 }
 
 export const related = (e, t) =>
   e.ids.some((id) => !id.startsWith("endpoint:") && t.entity_ids.includes(id));
+
+function shiftDay(iso, delta) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+export function datePresetsFor(rules, baseline) {
+  const set = new Set([baseline]);
+  const ended = [
+    ...new Set(
+      rules
+        .map((a) => a.valid_to)
+        .filter((d) => d && d < baseline && d >= "2022-01-01"),
+    ),
+  ].sort();
+  if (ended.length) {
+    const lastEnd = ended.at(-1);
+    set.add(lastEnd);
+    const next = shiftDay(lastEnd, 1);
+    if (next <= baseline) set.add(next);
+  } else {
+    const starts = [
+      ...new Set(
+        rules
+          .map((a) => a.valid_from)
+          .filter((d) => d && d < baseline && d >= "2022-01-01"),
+      ),
+    ].sort();
+    if (starts.length) set.add(starts.at(-1));
+  }
+  if (rules.some((a) => a.assertion_id === "dme-2022")) set.add("2022-08-19");
+  if (rules.some((a) => a.assertion_id === "cataract-iol-2026"))
+    set.add("2026-06-01");
+  return [...set].sort().slice(-4);
+}
+
+export function homeMatrixRows() {
+  const baseline = topics[0].as_of;
+  const rows = [];
+  for (const t of topics) {
+    const active = t.assertion_ids
+      .map((id) => assertions[id])
+      .filter((a) => a.valid_from <= baseline && (!a.valid_to || a.valid_to >= baseline));
+    const byPair = new Map();
+    for (const a of active) {
+      const key = `${a.subject_entity_id}|${a.indication_entity_id}`;
+      if (!byPair.has(key)) byPair.set(key, []);
+      byPair.get(key).push(a);
+    }
+    for (const [key, list] of byPair.entries()) {
+      const [subjId, indId] = key.split("|");
+      const ev = list.find((a) => a.track === "clinical_evidence");
+      const mfds = list.find((a) => a.track === "mfds_label");
+      const hira = list.find((a) => a.track === "hira_coverage");
+      const rwp = list.find((a) => a.track === "real_world_practice");
+      const hasDenial = list.some((a) =>
+        a.linked_precedent_ids.some(
+          (id) => evidence[id]?.structured_payload?.outcome !== "approved",
+        ),
+      );
+      const hasGap = list.some(
+        (a) =>
+          a.status !== "verified" ||
+          a.gap_flags.length > 0 ||
+          a.linked_precedent_ids.some(
+            (id) => evidence[id]?.structured_payload?.outcome !== "approved",
+          ),
+      );
+      const priority =
+        (list.some((a) => a.gap_flags.includes("label_without_reimbursement")) ? 5 : 0) +
+        (hasDenial ? 4 : 0) +
+        (rwp ? 3 : 0) +
+        (list.some((a) => a.status === "unverified_gap") ? 2 : 0) +
+        (list.length >= 2 ? 2 : 0) +
+        (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
+      if (priority < 2) continue;
+
+      const allFiles = [
+        ...new Set(list.flatMap((a) => inlineSourcesFor(a))),
+      ];
+      const mainFile = primaryFile(allFiles);
+
+      const cellFor = (a, kind) => {
+        if (!a) return { glyph: "—", cls: "g-none", note: "별도 수록 없음" };
+        if (a.status === "verified") {
+          if (kind === "hira" && a.linked_precedent_ids.length) {
+            return { glyph: "●", cls: "g-ok", note: "기준 확인" };
+          }
+          if (kind === "rwp") {
+            return { glyph: "×", cls: "g-danger", note: "판례·주의" };
+          }
+          return {
+            glyph: "●",
+            cls: "g-ok",
+            note: kind === "ev" ? "근거 확인" : kind === "mfds" ? "허가 확인" : "급여 확인",
+          };
+        }
+        if (a.status === "institution_specific") {
+          return { glyph: "△", cls: "g-warn", note: "기관별 판단" };
+        }
+        return { glyph: "△", cls: "g-warn", note: "미확인 공백" };
+      };
+
+      const hasCourt = list.some((a) =>
+        sourcesFor(a).some((f) => events[f.event_id]?.event_type === "court_ruling"),
+      );
+      let trapCell = { glyph: "—", cls: "g-none", note: "특이 함정 없음" };
+      if (hasDenial) {
+        trapCell = { glyph: "×", cls: "g-danger", note: "불인정 사례" };
+      } else if (list.some((a) => a.gap_flags.includes("label_without_reimbursement"))) {
+        trapCell = { glyph: "×", cls: "g-danger", note: "허가 후 급여 공백" };
+      } else if (rwp) {
+        trapCell = {
+          glyph: hasCourt || rwp.status === "institution_specific" ? "×" : "△",
+          cls: hasCourt || rwp.status === "institution_specific" ? "g-danger" : "g-warn",
+          note: hasCourt
+            ? "실손 판례 주의"
+            : rwp.status === "institution_specific"
+              ? "허가 초과 경로"
+              : "현장 적용 확인",
+        };
+      } else if (list.some((a) => a.status === "unverified_gap")) {
+        trapCell = { glyph: "△", cls: "g-warn", note: "고시 확인 필요" };
+      }
+
+      rows.push({
+        id: `${t.topic_id}-${subjId}-${indId}`.replace(/[^a-z0-9-]/gi, "-"),
+        topicId: t.topic_id,
+        subspecialty: t.subspecialty,
+        deptLabel: labels[t.subspecialty],
+        subjectName: entities[subjId].names.ko,
+        indicationName: entities[indId].names.ko,
+        isGap: hasGap,
+        priority,
+        ev: cellFor(ev, "ev"),
+        mfds: cellFor(mfds, "mfds"),
+        hira: cellFor(hira, "hira"),
+        trap: trapCell,
+        summaries: list.map((a) => a.summary_ko),
+        files: allFiles.slice(0, 3),
+        mainUrl: humanUrl(mainFile),
+        mainLabel: mainFile ? citationLabel(mainFile) : "원문",
+      });
+    }
+  }
+  return rows.sort((a, b) => b.priority - a.priority).slice(0, 12);
+}
+
+export function milestoneEvents() {
+  const preferred = [
+    "hira-case-2024-08-30-dme-aflibercept",
+    "mfds-review-20260000172",
+    "mohw-notice-2026-222",
+    "mohw-notice-2026-269",
+    "mohw-notice-2026-261",
+  ];
+  const picked = preferred.map((id) => grouped.find((e) => e.event_id === id)).filter(Boolean);
+  return picked.length >= 4 ? picked : grouped.slice(0, 5).reverse();
+}
