@@ -16,10 +16,38 @@ entity_ids:
   - disease:diabetic_retinopathy
   - guideline:nhis_copay
   - disease:ocular_burn
+  - disease:ocular_malignancy
+  - guideline:uicc_tnm
+  - guideline:ajcc_staging
+  - disease:conjunctival_carcinoma
+  - disease:conjunctival_melanoma
+  - disease:lacrimal_gland_carcinoma
+  - disease:retinoblastoma
+  - disease:eyelid_carcinoma
+  - disease:orbital_sarcoma
+  - disease:ocular_adnexal_lymphoma
+  - disease:posttraumatic_endophthalmitis
+  - proc:open_globe_antibiotic_prophylaxis
+  - endpoint:event_free_survival
 as_of: 2027-01-01
-title_ko: 안종양·안외상과 안과 AI의 적용 범위
-summary_ko: 맥락막흑색종 치료 후 생존과 개방성 안구손상 수술 후 망막 재유착을 살펴본다. 안구돌출도 측정과 안저 판독에 AI를 쓸 때는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
+title_ko: 안종양 병기와 안외상 수술, 안과 AI의 적용 범위
+summary_ko: 2027년 안종양 부위별 AJCC 판본과 개방성 안구손상 후 수술 시기를 살펴본다. 안과 AI는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
 ---
+
+## 안종양 병기 분류의 적용 시점
+
+국제암연맹(UICC)은 TNM 제9판을 2026년 1월 1일부터 적용하도록 권고했다. 미국암연합위원회(AJCC)는 종양 부위에 따라 전환 시점이 다르다. 2027년 1월 1일부터 새로 진단하는 결막흑색종에는 Version 9를 적용하지만 포도막흑색종은 제8판을 유지한다. {{uicc-tnm-9}} {{ajcc-conjunctival-melanoma-2027}}
+
+| 안종양         | 2027년 진단 시 AJCC 판본                                |
+| -------------- | ------------------------------------------------------- |
+| 결막암종       | Version 9로 전환 {{ajcc-conjunctival-carcinoma-2027}}   |
+| 결막흑색종     | Version 9로 전환 {{ajcc-conjunctival-melanoma-2027}}    |
+| 눈물샘암종     | Version 9로 전환 {{ajcc-lacrimal-gland-carcinoma-2027}} |
+| 포도막흑색종   | 제8판 유지 {{ajcc-uveal-melanoma-2027}}                 |
+| 망막모세포종   | 제8판 유지 {{ajcc-retinoblastoma-2027}}                 |
+| 눈꺼풀암종     | 제8판 유지 {{ajcc-eyelid-carcinoma-2027}}               |
+| 안와육종       | 제8판 유지 {{ajcc-orbital-sarcoma-2027}}                |
+| 안부속기림프종 | 제8판 유지 {{ajcc-ocular-adnexal-lymphoma-2027}}        |
 
 ## 맥락막흑색종 치료 후 12년 생존
 
@@ -56,3 +84,11 @@ V305는 적용 종료일부터 2년 안에 고시 별첨 3의 수술을 받아�
 V306은 외래 진료 후 입원해 별첨 3의 수술을 받은 경우다. 최초 수상일부터 3년 안에 수술을 시작하고 신청까지 마쳐야 하며, 신청은 수술개시일부터 1년 이내로 제한된다. V306은 재등록할 수 없다. {{copay-burn-243}}
 
 별첨 3은 운동제한이 있어 시행한 반흔구축성형술을 대상으로 한다. 단독 시행과 식피술 또는 국소피판술을 병행한 경우가 포함된다. V305 재등록과 V306 신규 등록 모두 수술코드를 대조한 뒤 공단 지사에 직접 신청한다. {{copay-burn-243}}
+
+## 단안 망막모세포종에서 안구적출 후의 병리 판독
+
+소아종양연구그룹(COG)의 전향적 연구에 등록한 소아 331명 중 321명이 중앙 병리 재판독을 받았다. 2년 무사건생존율은 병리학적 고위험 소견으로 보조항암치료가 필요했던 군에서 96%, 관찰 대상군에서 99%였다. 위험도에 따라 치료를 정했으므로 두 생존율의 차이로 항암치료의 효과를 추정할 수 없다. {{retinoblastoma-cog-pathology}}
+
+## 개방성 안구손상 후 예방적 항생제의 투여 경로
+
+성인 300명을 대상으로 한 무작위시험에서 급성 안내염은 정맥 세파졸린과 경구 시프로플록사신을 쓴 군에서 150명 중 3명, 세푸록심과 시프로플록사신을 모두 경구로 쓴 군에서 150명 중 4명에게 발생했다. 통계적으로 유의한 차이는 없었다(P=0.703). 고위험 소견이 있거나 이미 안내염이 확인된 환자는 연구에서 제외했다. 이 결과로 두 방법의 동등성을 단정할 수 없다. {{open-globe-endophthalmitis-prophylaxis}}

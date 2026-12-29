@@ -144,3 +144,38 @@
 {"entity_id":"proc:fundus_examination","entity_type":"procedure","names":{"ko":"정밀안저검사","en":"Fundus examination"},"subspecialties":["retina"],"external_ids":{"edi_act":"E6660"}}
 {"entity_id":"proc:full_field_light_threshold","entity_type":"procedure","names":{"ko":"전시야광역치검사","en":"Full-field light threshold test","aliases_en":["FST"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6761"}}
 {"entity_id":"proc:oct_angiography","entity_type":"procedure","names":{"ko":"광간섭단층혈관영상","en":"Optical coherence tomography angiography","aliases_en":["OCTA","OCT-A"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6683"}}
+{"entity_id":"guideline:tfos_dews","entity_type":"guideline","subspecialties":["cornea_external"],"names":{"ko":"TFOS DEWS 건성안 보고서","en":"TFOS Dry Eye Workshop","aliases_en":["TFOS DEWS II","TFOS DEWS III"]}}
+{"entity_id":"guideline:imi_myopia","entity_type":"guideline","subspecialties":["pediatric_strabismus"],"names":{"ko":"국제근시연구소(IMI) 보고서","en":"International Myopia Institute reports","aliases_en":["IMI"]}}
+{"entity_id":"guideline:eugogo_ted","entity_type":"guideline","subspecialties":["oculoplastics_orbit"],"names":{"ko":"EUGOGO 갑상선안병증 진료지침","en":"European Group on Graves’ Orbitopathy clinical practice guidelines","aliases_en":["EUGOGO"]}}
+{"entity_id":"guideline:ata_eta_ted","entity_type":"guideline","subspecialties":["oculoplastics_orbit"],"names":{"ko":"미국·유럽 갑상선학회 합의문","en":"American Thyroid Association and European Thyroid Association consensus on thyroid eye disease","aliases_en":["ATA/ETA","ATA-ETA"]}}
+{"entity_id":"guideline:sun_uveitis","entity_type":"guideline","subspecialties":["uveitis"],"names":{"ko":"SUN 포도막염 분류","en":"Standardization of Uveitis Nomenclature Working Group","aliases_en":["SUN"]}}
+{"entity_id":"guideline:ipnd_nmosd","entity_type":"guideline","subspecialties":["neuro_oph"],"names":{"ko":"IPND 시신경척수염범주질환 진단 기준","en":"International Panel for NMO Diagnosis criteria","aliases_en":["IPND"]}}
+{"entity_id":"guideline:mogad_panel","entity_type":"guideline","subspecialties":["neuro_oph"],"names":{"ko":"국제 MOGAD 패널 진단 기준안","en":"International MOGAD Panel proposed diagnostic criteria","aliases_en":["International MOGAD Panel"]}}
+{"entity_id":"guideline:nemos","entity_type":"guideline","subspecialties":["neuro_oph"],"names":{"ko":"NEMOS 진단·치료 권고","en":"Neuromyelitis Optica Study Group recommendations","aliases_en":["NEMOS"]}}
+{"entity_id":"disease:ocular_malignancy","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안구·안부속기 악성종양","en":"Ocular and ocular adnexal malignancies"}}
+{"entity_id":"guideline:uicc_tnm","entity_type":"guideline","subspecialties":["oncology_trauma"],"names":{"ko":"UICC TNM 병기 분류","en":"UICC TNM Classification of Malignant Tumours","aliases_en":["UICC TNM","UICC TNM 9"]}}
+{"entity_id":"guideline:ajcc_staging","entity_type":"guideline","subspecialties":["oncology_trauma"],"names":{"ko":"AJCC 안종양 병기 분류","en":"AJCC Cancer Staging System – ophthalmic sites","aliases_en":["AJCC 8th edition","AJCC Version 9","AJCC V9"]}}
+{"entity_id":"disease:conjunctival_carcinoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"결막암종","en":"Conjunctival carcinoma"}}
+{"entity_id":"disease:conjunctival_melanoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"결막흑색종","en":"Conjunctival melanoma"}}
+{"entity_id":"disease:lacrimal_gland_carcinoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"눈물샘암종","en":"Lacrimal gland carcinoma"}}
+{"entity_id":"disease:eyelid_carcinoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"눈꺼풀암종","en":"Eyelid carcinoma"}}
+{"entity_id":"disease:orbital_sarcoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안와육종","en":"Orbital sarcoma"}}
+{"entity_id":"disease:ocular_adnexal_lymphoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안부속기림프종","en":"Ocular adnexal lymphoma"}}
+{"entity_id":"disease:basic_intermittent_exotropia","entity_type":"disease","names":{"ko":"기본형 간헐외사시","en":"Basic-type intermittent exotropia","aliases_en":["Basic-type IXT"],"aliases_ko":["간헐외사시","기본형 간헐성 외사시"]},"subspecialties":["pediatric_strabismus"]}
+{"entity_id":"drug:methylprednisolone","entity_type":"drug_ingredient","names":{"ko":"메틸프레드니솔론","en":"Methylprednisolone","aliases_en":["IVMP"]},"subspecialties":["neuro_oph","oculoplastics_orbit"]}
+{"entity_id":"drug:prednisone","entity_type":"drug_ingredient","names":{"ko":"프레드니손","en":"Prednisone"},"subspecialties":["neuro_oph","uveitis"]}
+{"entity_id":"drug:satralizumab","entity_type":"drug_ingredient","names":{"ko":"사트랄리주맙","en":"Satralizumab"},"subspecialties":["neuro_oph"]}
+{"entity_id":"endpoint:vep_p100_latency","entity_type":"endpoint","names":{"ko":"시유발전위 P100 잠복기","en":"Visual evoked potential P100 latency","aliases_en":["VEP P100"]},"subspecialties":["neuro_oph"]}
+{"entity_id":"disease:jia_uveitis","entity_type":"disease","names":{"ko":"소아특발관절염 연관 포도막염","en":"Juvenile idiopathic arthritis-associated uveitis","aliases_en":["JIA-associated uveitis","JIA-U"],"aliases_ko":["소아특발성관절염 관련 포도막염"]},"subspecialties":["uveitis"]}
+{"entity_id":"drug:methotrexate","entity_type":"drug_ingredient","names":{"ko":"메토트렉세이트","en":"Methotrexate","aliases_en":["MTX"]},"subspecialties":["uveitis"]}
+{"entity_id":"drug:mycophenolate","entity_type":"drug_ingredient","names":{"ko":"미코페놀레이트","en":"Mycophenolate"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"endpoint:ted_cas","entity_type":"endpoint","names":{"ko":"갑상선안병증 임상활동도 점수","en":"Clinical activity score in thyroid eye disease","aliases_en":["CAS"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"disease:posttraumatic_endophthalmitis","entity_type":"disease","names":{"ko":"외상 후 안내염","en":"Post-traumatic endophthalmitis","aliases_ko":["외상성 안내염"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:open_globe_antibiotic_prophylaxis","entity_type":"procedure","names":{"ko":"개방성 안구손상 후 예방적 항생제 투여","en":"Systemic antibiotic prophylaxis after open globe injury"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"endpoint:event_free_survival","entity_type":"endpoint","names":{"ko":"무사건생존율","en":"Event-free survival","aliases_en":["EFS"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"disease:pdr","entity_type":"disease","names":{"ko":"증식당뇨망막병증","en":"Proliferative diabetic retinopathy","aliases_en":["PDR"]},"subspecialties":["retina"]}
+{"entity_id":"disease:pacs","entity_type":"disease","names":{"ko":"원발폐쇄각의증","en":"Primary angle closure suspect","aliases_en":["PACS"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:lpi","entity_type":"procedure","names":{"ko":"레이저 주변홍채절개술","en":"Laser peripheral iridotomy","aliases_en":["LPI"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:clear_lens_extraction","entity_type":"procedure","names":{"ko":"투명수정체적출술","en":"Clear-lens extraction","aliases_en":["CLE"]},"subspecialties":["glaucoma"]}
+{"entity_id":"disease:corneal_endothelial_dysfunction","entity_type":"disease","names":{"ko":"각막내피기능장애","en":"Corneal endothelial dysfunction","aliases_en":[]},"subspecialties":["cornea_external"]}
+{"entity_id":"drug:epa_dha","entity_type":"drug_ingredient","names":{"ko":"오메가3 지방산(EPA·DHA)","en":"Omega-3 fatty acids (EPA and DHA)","aliases_en":["n-3 fatty acids"]},"subspecialties":["cornea_external"]}

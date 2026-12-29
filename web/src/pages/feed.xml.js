@@ -1,4 +1,4 @@
-import { eventLabel, grouped } from "../data.js";
+import { eventLabel, grouped, humanUrl } from "../data.js";
 
 const SITE = "https://eyechangelog.floaters.dev";
 const HIGH_IMPACT = new Set(["practice_or_billing_changing", "notable_update"]);
@@ -34,7 +34,7 @@ export const GET = () => {
     const summaryParts = [
       e.before_vs_after_ko || e.summary || e.title,
       `시행일: ${eff} · 공개일: ${issued}`,
-      ...e.files.slice(0, 3).map((f) => `원문: ${f.source_url}`),
+      ...e.files.slice(0, 3).map((f) => `원문: ${humanUrl(f)}`),
     ].filter(Boolean);
     return [
       "  <entry>",
