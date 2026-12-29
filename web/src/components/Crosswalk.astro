@@ -6,6 +6,7 @@ import {
   citationLabel,
   fileFor,
   sourcesFor,
+  sourceLinks,
   subjects,
   humanUrl,
   datePresetsFor,
@@ -153,7 +154,7 @@ const trackShort = {
                           ((!listing && !feeSchedule) || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
-                        const files = sourcesFor(a);
+                        const files = sourceLinks(sourcesFor(a));
                         const groupCases = a.linked_precedent_ids.length > 2;
                         const CaseList = groupCases ? "details" : "div";
                         return (
