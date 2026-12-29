@@ -285,6 +285,7 @@ class Facts(Record):
     rationale: Literal["severe_macular_atrophy", "glycemic_control"] | None = None
     crt_um: PositiveInt | None = None
     treatment_date: date | None = None
+    review_date: date | None = None
     claim_code: Annotated[str, Field(pattern=r"^\d{9}$")] | None = None
     listed_ceiling_krw: PositiveInt | None = None
     interval_weeks: PositiveInt | None = None

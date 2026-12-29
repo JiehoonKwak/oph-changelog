@@ -96,9 +96,11 @@ try {
         assert(await visible("#hira-8"));
         await page.selectOption("#indication", "disease:dme");
         await page.fill("#as-of", "2022-08-19");
-        assert(await visible("#dme-2022 .warning"));
+        assert(await visible("#dme-2022 .cases .warning"));
         await page.check("#known");
-        assert(!(await visible("#dme-2022 .warning")));
+        assert(!(await visible("#dme-2022 .cases .warning")));
+        assert(await visible("#dme-2022 aside .warning"));
+        assert.doesNotMatch(await page.locator("#dme-2022").innerText(), /2024-08-30|725 μm/);
         const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();
         assert(await dmeCaseLink.isVisible(), "DME denial paragraph must cite hira-dme case artifact");
         await dmeCaseLink.click();
