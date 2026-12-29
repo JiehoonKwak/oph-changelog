@@ -78,6 +78,7 @@ export const eventTypes = {
   fda_ema_regulatory: "해외 규제 정보",
   mohw_notice: "보건복지부 고시",
   hira_case_review: "심평원 심의사례",
+  hira_off_label: "허가초과 비급여 사용 사례",
   hira_guideline: "심평원 기준",
   mfds_approval: "식약처 허가",
   mfds_safety: "안전 정보",
