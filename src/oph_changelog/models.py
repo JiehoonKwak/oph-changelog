@@ -310,6 +310,7 @@ class Facts(Record):
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
     weekly_max: PositiveInt | None = None
+    annual_max: PositiveInt | None = None
     minimum_field_degrees: Annotated[int, Field(gt=0, le=360)] | None = None
     initial_diagnostic_max: PositiveInt | None = None
     repeat_copay_pct: Annotated[int, Field(ge=0, le=100)] | None = None

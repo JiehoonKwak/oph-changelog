@@ -143,7 +143,7 @@
 {"entity_id":"proc:icga","entity_type":"procedure","names":{"ko":"인도시아닌 안저혈관조영술","en":"Indocyanine green angiography","aliases_en":["ICGA"]},"subspecialties":["retina","uveitis"],"external_ids":{"edi_act":"EZ795"}}
 {"entity_id":"proc:fundus_examination","entity_type":"procedure","names":{"ko":"정밀안저검사","en":"Fundus examination"},"subspecialties":["retina"],"external_ids":{"edi_act":"E6660"}}
 {"entity_id":"proc:full_field_light_threshold","entity_type":"procedure","names":{"ko":"전시야광역치검사","en":"Full-field light threshold test","aliases_en":["FST"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6761"}}
-{"entity_id":"proc:oct_angiography","entity_type":"procedure","names":{"ko":"광간섭단층혈관영상","en":"Optical coherence tomography angiography","aliases_en":["OCTA","OCT-A"]},"subspecialties":["retina"],"external_ids":{"edi_act":"E6683"}}
+{"entity_id":"proc:oct_angiography","entity_type":"procedure","names":{"ko":"광간섭단층혈관영상","en":"Optical coherence tomography angiography","aliases_en":["OCTA","OCT-A"]},"subspecialties":["retina","glaucoma"],"external_ids":{"edi_act":"E6683"}}
 {"entity_id":"guideline:tfos_dews","entity_type":"guideline","subspecialties":["cornea_external"],"names":{"ko":"TFOS DEWS 건성안 보고서","en":"TFOS Dry Eye Workshop","aliases_en":["TFOS DEWS II","TFOS DEWS III"]}}
 {"entity_id":"guideline:imi_myopia","entity_type":"guideline","subspecialties":["pediatric_strabismus"],"names":{"ko":"국제근시연구소(IMI) 보고서","en":"International Myopia Institute reports","aliases_en":["IMI"]}}
 {"entity_id":"guideline:eugogo_ted","entity_type":"guideline","subspecialties":["oculoplastics_orbit"],"names":{"ko":"EUGOGO 갑상선안병증 진료지침","en":"European Group on Graves’ Orbitopathy clinical practice guidelines","aliases_en":["EUGOGO"]}}
@@ -193,3 +193,5 @@
 {"entity_id":"proc:corneal_crosslinking","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막교차결합술","en":"Corneal collagen cross-linking","aliases_en":["CXL","Corneal cross-linking"],"aliases_ko":["각막 콜라겐 교차결합술"]},"external_ids":{"edi_act":"SZ669"}}
 {"entity_id":"proc:intracorneal_ring_segments","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막내 링 삽입술","en":"Intrastromal corneal ring segment implantation","aliases_en":["ICRS"],"aliases_ko":["원추각막 교정 링삽입수술"]},"external_ids":{"edi_act":"SZ668"}}
 {"entity_id":"proc:corneal_photocoagulation","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막 레이저 광응고술","en":"Corneal laser photocoagulation"},"external_ids":{"edi_act":"S5375"}}
+{"entity_id":"proc:rnfl_photography","entity_type":"procedure","names":{"ko":"시신경섬유층사진","en":"Retinal nerve fiber layer photography","aliases_en":["RNFL photography","RNFL photo"]},"subspecialties":["glaucoma","retina"],"external_ids":{"edi_act":"E6673"}}
+{"entity_id":"disease:glaucoma_suspect","entity_type":"disease","names":{"ko":"녹내장 의심","en":"Glaucoma suspect","aliases_en":[]},"subspecialties":["glaucoma"]}
