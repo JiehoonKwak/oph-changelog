@@ -288,5 +288,11 @@
   "rpe65/hira132.pdf": "hira-rpe65-20250829",
   "retina-dose/mohw-186-2.pdf": "mohw-186-vial-basis",
   "retina-dose/1483190-2.pdf": "mohw-189-notice",
-  "retina-dose/1483190-3.xlsx": "list-2024-189"
+  "retina-dose/1483190-3.xlsx": "list-2024-189",
+  "migs/mfds-device-2008005999.json": "mfds-device-2008005999",
+  "migs/mfds-device-2014000734.json": "mfds-device-2014000734",
+  "migs/mfds-device-2017004763.json": "mfds-device-2017004763",
+  "migs/mfds-device-2018007060.json": "mfds-device-2018007060",
+  "migs/mfds-device-2023005344.json": "mfds-device-2023005344",
+  "migs/mfds-device-2026003176.json": "mfds-device-2026003176"
 }
