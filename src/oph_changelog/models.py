@@ -321,6 +321,10 @@ class Facts(Record):
         Annotated[str, Field(pattern=r"^[가-힣]+[0-9]+(?:-[0-9]+)?$")]
     ] | None = None
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
+    # A fee code includes the calculation suffix. A five-character act code does not.
+    edi_fee_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{7,8}$")] | None = None
+    specialist_reading_pct: Annotated[int, Field(gt=0, le=100)] | None = None
+    requires_specialist_report: bool | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
     primary_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     additional_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
