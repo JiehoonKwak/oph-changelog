@@ -317,7 +317,7 @@ const trackShort = {
   for (const btn of presets) {
     btn.addEventListener("click", () => {
       date.value = btn.dataset.preset!;
-      showDay();
+      date.dispatchEvent(new Event("input"));
     });
   }
   showDay();

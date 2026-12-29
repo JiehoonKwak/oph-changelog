@@ -1,27 +1,67 @@
 ---
-import { fees, artifacts, humanUrl } from "../data.js";
+import AnnualPoints from "./AnnualPoints.astro";
+import { fees, artifacts, assertions } from "../data.js";
 const { rows, assumptions } = fees;
-const base = rows[0];
-const codes = [...new Set(rows.map((r) => r.code))];
-const days = [...new Set(rows.map((r) => r.stay_days))];
-const chartRows = rows.map(
-  ({
+const { asOf } = Astro.props;
+const initial = rows.filter(
+  (r) =>
+    r.time_modifier === "기본" &&
+    r.copay_rate_pct === 20 &&
+    r.effective_from <= asOf &&
+    (!r.effective_to || asOf <= r.effective_to),
+);
+const values = (key) => [...new Set(rows.map((row) => row[key]))];
+const codes = values("code");
+const days = values("stay_days").sort((a, b) => a - b);
+const rates = values("copay_rate_pct").sort((a, b) => b - a);
+const initialRows = initial.filter(
+  (r) => r.code === codes[0] && r.stay_days === days[0],
+);
+// Send each worksheet name and schedule once, retaining its exact daily cells.
+const schedules = new Map();
+for (const r of rows) {
+  const cut = r.sheet_cell_locator.lastIndexOf("!") + 1;
+  const sheet = r.sheet_cell_locator.slice(0, cut);
+  const {
     code,
-    stay_days,
     facility_tier,
-    total_krw,
-    patient_krw,
-    insurer_krw,
-    sheet_cell_locator,
-  }) => [
+    time_modifier,
+    copay_rate_pct,
+    artifact_id,
+    effective_from,
+    effective_to,
+    scheduled_to,
+    end_observed_at,
+    observed_at,
+  } = r;
+  const header = {
     code,
-    stay_days,
     facility_tier,
-    total_krw,
-    patient_krw,
-    insurer_krw,
-    sheet_cell_locator,
-  ],
+    time_modifier,
+    copay_rate_pct,
+    artifact_id,
+    effective_from,
+    effective_to,
+    scheduled_to,
+    end_observed_at,
+    observed_at,
+    sheet,
+  };
+  const key = JSON.stringify(header);
+  if (!schedules.has(key)) schedules.set(key, { ...header, cells: {} });
+  schedules.get(key).cells[r.stay_days] = [
+    r.insurer_krw,
+    r.patient_krw,
+    r.total_krw,
+    r.sheet_cell_locator.slice(cut),
+  ];
+}
+const gaps = [
+  ["cataract-drg-2023-night-gap", 20, "야간공휴"],
+  ["cataract-drg-2026-dec-gap", 7, null],
+];
+const sources = Object.fromEntries(
+  rows.map((r) => [r.artifact_id, artifacts[r.artifact_id].source_url]),
 );
 const comparisons = rows.filter(
   (r) => r.facility_tier === "의원" && r.nominal_krw !== null,
@@ -32,132 +72,319 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
 <section class="fee" aria-labelledby="daily-fee">
   <h2 id="daily-fee">입원일수별 포괄수가</h2>
   <p class="meta">
-    <span>{base.effective_from} ~ {base.effective_to}</span>,{" "}
-    <span>{base.time_modifier} 시간대, 본인부담 {base.copay_rate_pct}% 표</span>
+    위에서 선택한 진료일을 입원개시일로 봅니다. 환자에게 적용되는 본인부담
+    구분을 먼저 확인하세요.
   </p>
-  <p class="outside">선택한 진료일의 일자별 수가표가 없습니다.</p>
-  <div
-    data-from={base.effective_from}
-    data-observed={base.observed_at}
-    data-to={base.effective_to}
-  >
-    <div class="controls">
-      <label>
-        질병군
-        <select id="code">
-          {codes.map((code) => <option>{code}</option>)}
-        </select>
-      </label>
-      <label>
-        입원일수
-        <select id="days">
-          {days.map((day) => <option value={day}>{day}일</option>)}
-        </select>
-      </label>
-    </div>
-    <div class="table-wrap">
-      <table id="fee-chart" data-rows={JSON.stringify(chartRows)}>
-        <caption>기관 종별 부담액 비교 (원)</caption>
-        <thead>
-          <tr>
-            <th>종별</th>
-            <th class="insurer">보험자</th>
-            <th class="patient">본인</th>
-            <th>총액</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            rows
-              .filter((r) => r.code === codes[0] && r.stay_days === days[0])
-              .map((r) => (
-                <>
-                  <tr class="values">
-                    <th scope="row">{r.facility_tier}</th>
-                    <>
-                      <td>{r.insurer_krw.toLocaleString("ko-KR")}</td>
-                      <td>{r.patient_krw.toLocaleString("ko-KR")}</td>
-                      <td>{r.total_krw.toLocaleString("ko-KR")}</td>
-                    </>
-                  </tr>
-                  <tr class="bars" aria-hidden="true">
-                    <td colspan="4">
-                      <svg width="100%" height="12">
-                        <>
-                          <rect class="insurer" height="12" />
-                          <rect class="patient" height="12" />
-                        </>
-                      </svg>
-                    </td>
-                  </tr>
-                </>
-              ))
-          }
-        </tbody>
-      </table>
-    </div>
+  <div class="controls" id="fee-options">
+    <label
+      >질병군 <select id="code">
+        {codes.map((code) => <option>{code}</option>)}
+      </select></label
+    >
+    <label
+      >입원일수 <select id="days">
+        {days.map((day) => <option value={day}>{day}일</option>)}
+      </select></label
+    >
+    <label
+      >시간대 <select id="fee-time">
+        {
+          values("time_modifier").map((value) => (
+            <option value={value} selected={value === "기본"}>
+              {value === "야간공휴" ? "야간·공휴일" : value}
+            </option>
+          ))
+        }
+      </select></label
+    >
+    <label
+      >본인부담 <select id="fee-rate">
+        {
+          rates.map((rate) => (
+            <option value={rate} selected={rate === 20}>
+              {rate}%
+            </option>
+          ))
+        }
+      </select></label
+    >
+  </div>
+  <div id="fee-gap" role="status">
+    {
+      gaps.map(([id, rate, modifier]) => {
+        const rule = assertions[id];
+        return (
+          <p
+            hidden
+            data-rate={rate}
+            data-time={modifier}
+            data-start={rule.valid_from}
+            data-until={rule.valid_to}
+            data-seen={rule.observed_at}
+          >
+            {rule.summary_ko}{" "}
+            {rule.checked_artifact_ids.map((ref, i) => (
+              <a href={artifacts[ref].source_url}>확인 자료 {i + 1} ↗ </a>
+            ))}
+          </p>
+        );
+      })
+    }
+  </div>
+  <p class="outside" role="status" hidden={initial.length > 0}>
+    선택한 입원일과 조건에 맞는 일자별 수가표가 없습니다. 적용 대상과 수가표
+    공개일을 확인하세요.
+  </p>
+  <div id="daily" hidden={!initial.length}>
+    <p class="meta">
+      <span id="schedule"></span>
+      <span id="conditions"></span>
+    </p>
+    <table
+      id="fee-chart"
+      data-schedules={JSON.stringify([...schedules.values()])}
+      data-sources={JSON.stringify(sources)}
+    >
+      <caption>기관 종별 부담액 비교 (원)</caption>
+      <thead>
+        <tr
+          ><th>종별</th><th class="insurer">보험자</th><th class="patient"
+            >본인</th
+          ><th>총액</th></tr
+        >
+      </thead>
+      <tbody>
+        {
+          initialRows.map((r) => (
+            <>
+              <tr class="values">
+                <th scope="row">{r.facility_tier}</th>
+                <td>{r.insurer_krw.toLocaleString("ko-KR")}</td>
+                <td>{r.patient_krw.toLocaleString("ko-KR")}</td>
+                <td>{r.total_krw.toLocaleString("ko-KR")}</td>
+              </tr>
+              <tr class="bars" aria-hidden="true">
+                <td colspan="4">
+                  <svg width="100%" height="10">
+                    <rect class="insurer" height="10" />
+                    <rect class="patient" height="10" />
+                  </svg>
+                </td>
+              </tr>
+            </>
+          ))
+        }
+      </tbody>
+    </table>
     <p class="meta" id="fee-status" role="status"></p>
+    <div class="controls">
+      <h3 id="history-title">연도별 포괄수가 총액</h3>
+      <label
+        >종별 <select id="fee-tier" aria-label="포괄수가 종별">
+          {
+            initialRows.map((r) => (
+              <option selected={r.facility_tier === "의원"}>
+                {r.facility_tier}
+              </option>
+            ))
+          }
+        </select></label
+      >
+    </div>
+    <table id="fee-history" aria-labelledby="history-title">
+      <caption id="history-status" class="meta" role="status"></caption>
+      <thead>
+        <tr
+          ><th scope="col">시행일</th><th scope="col">총액(원)</th><th
+            scope="col">증감(원)</th
+          ><th scope="col">증감률</th></tr
+        >
+      </thead>
+      <tbody></tbody>
+    </table>
+    <p class="meta">
+      같은 입원일수·시간대·본인부담 구분의 전년도 수가와 비교합니다. 시행일을
+      누르면 해당 심평원 수가표를 내려받을 수 있습니다.
+    </p>
     {
       comparisons.map((clinic) => (
         <p
           class="difference"
+          data-from-date={clinic.effective_from}
           data-code={clinic.code}
-          hidden={clinic.code !== base.code}
+          data-days={clinic.stay_days}
+          hidden
         >
-          <strong>점수로 계산한 금액과의 차이</strong> {clinic.code} 의원{" "}
-          {clinic.stay_days}일 기준으로 수가표의 {won(clinic.total_krw)}은
-          기준점수 {clinic.base_points.toLocaleString("ko-KR")}점에{" "}
-          {clinic.conversion_factor_krw}원을 곱해 반올림한{" "}
-          {won(clinic.nominal_krw)}보다 {won(Math.abs(clinic.difference_krw))}{" "}
-          {clinic.difference_krw < 0 ? "낮습니다" : "높습니다"} (
-          {won(clinic.difference_krw)}).
+          <strong>의원 기준점수 환산액</strong>　{clinic.code} 입원{" "}
+          {clinic.stay_days}일의 기준점수{" "}
+          {clinic.base_points.toLocaleString("ko-KR")}점에{" "}
+          {clinic.conversion_factor_krw}원을 곱해 반올림하면{" "}
+          {won(clinic.nominal_krw)}입니다. 심평원 수가표의 총액은{" "}
+          {won(clinic.total_krw)}으로 환산액과의 차이는{" "}
+          {won(clinic.difference_krw)}입니다.
         </p>
       ))
     }
     <details>
       <summary>계산 가정과 원표 위치</summary>
-      <p>
-        {assumptions.formula}
-        {assumptions.scope}
-        {assumptions.exclusions}
-      </p>
-      <a
-        href={humanUrl(artifacts[base.artifact_id])}
-        target="_blank"
-        rel="noopener"
-      >
-        심평원 일자별 수가표 원문 ↗
-      </a>
+      <p>{assumptions.formula} {assumptions.scope} {assumptions.exclusions}</p>
+      <a id="schedule-source">심평원 일자별 수가표</a>
       <ul id="cells"></ul>
     </details>
   </div>
 </section>
+<AnnualPoints {asOf} />
 <script>
   const table = document.querySelector<HTMLTableElement>("#fee-chart")!;
   const code = document.querySelector<HTMLSelectElement>("#code")!;
   const days = document.querySelector<HTMLSelectElement>("#days")!;
-  const rows = JSON.parse(table.dataset.rows!) as [
-    string,
-    number,
-    string,
-    number,
-    number,
-    number,
-    string,
-  ][];
+  const date = document.querySelector<HTMLInputElement>("#as-of")!;
+  const known = document.querySelector<HTMLInputElement>("#known")!;
+  const tier = document.querySelector<HTMLSelectElement>("#fee-tier")!;
+  const rate = document.querySelector<HTMLSelectElement>("#fee-rate")!;
+  const time = document.querySelector<HTMLSelectElement>("#fee-time")!;
+  const history = document.querySelector<HTMLTableElement>("#fee-history")!;
+  const sources = JSON.parse(table.dataset.sources!);
+  const pair = document.createDocumentFragment();
+  pair.append(
+    ...Array.from(table.tBodies[0].rows)
+      .slice(0, 2)
+      .map((row) => row.cloneNode(true)),
+  );
+  const signed = new Intl.NumberFormat("ko-KR", { signDisplay: "exceptZero" });
+  const percent = new Intl.NumberFormat("ko-KR", {
+    style: "percent",
+    signDisplay: "exceptZero",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const schedules = JSON.parse(table.dataset.schedules!) as {
+    code: string;
+    facility_tier: string;
+    sheet: string;
+    cells: Record<string, [number, number, number, string]>;
+    artifact_id: string;
+    time_modifier: string;
+    copay_rate_pct: number;
+    effective_from: string;
+    effective_to: string | null;
+    observed_at: string;
+    scheduled_to: string | null;
+    end_observed_at: string | null;
+  }[];
+
+  type Schedule = (typeof schedules)[number];
+  function drawHistory(published: Schedule[]) {
+    const series = published
+      .filter((r) => r.facility_tier === tier.value)
+      .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+    const body = history.tBodies[0];
+    body.replaceChildren();
+    document.querySelector("#history-status")!.textContent =
+      code.value + " · 입원 " + days.value + "일 · " + tier.value;
+    series.forEach((r, i) => {
+      const row = body.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      const link = document.createElement("a");
+      link.href = sources[r.artifact_id];
+      const [, , total, cell] = r.cells[days.value];
+      link.title = r.sheet + cell;
+      link.textContent = r.effective_from;
+      heading.append(link);
+      row.append(heading);
+      const previous = series[i - 1];
+      const prior =
+        previous &&
+        Number(previous.effective_from.slice(0, 4)) + 1 ===
+          Number(r.effective_from.slice(0, 4))
+          ? previous.cells[days.value][2]
+          : null;
+      row.insertCell().textContent = total.toLocaleString("ko-KR");
+      row.insertCell().textContent = prior ? signed.format(total - prior) : "—";
+      row.insertCell().textContent = prior
+        ? percent.format(total / prior - 1)
+        : "—";
+    });
+  }
   function draw() {
-    for (const note of document.querySelectorAll<HTMLElement>(".difference"))
-      note.hidden = note.dataset.code !== code.value;
-    const selected = rows.filter(
-      (r) => r[0] === code.value && r[1] === Number(days.value),
+    const day = date.value;
+    const cutoff = known.checked ? day : "9999-12-31";
+    for (const gap of document.querySelectorAll<HTMLElement>("#fee-gap p")) {
+      const g = gap.dataset;
+      gap.hidden =
+        g.rate !== rate.value ||
+        !!(g.time && g.time !== time.value) ||
+        day < g.start! ||
+        day > g.until! ||
+        cutoff < g.seen!;
+    }
+    const published = schedules.filter(
+      (r) =>
+        r.code === code.value &&
+        r.cells[days.value] &&
+        r.time_modifier === time.value &&
+        r.copay_rate_pct === Number(rate.value) &&
+        r.effective_from <= day &&
+        r.observed_at <= cutoff,
     );
-    const max = Math.max(...selected.map((row) => row[3]));
+    const until = (r: Schedule) =>
+      known.checked && r.end_observed_at && r.end_observed_at > day
+        ? r.scheduled_to
+        : r.effective_to;
+    const selected = published
+      .filter((r) => {
+        const end = until(r);
+        return !end || day <= end;
+      })
+      .sort((a, b) => b.cells[days.value][2] - a.cells[days.value][2]);
+    document.querySelector<HTMLElement>("#daily")!.hidden = !selected.length;
+    document.querySelector<HTMLElement>(".fee .outside")!.hidden =
+      !!selected.length || !!document.querySelector("#fee-gap p:not([hidden])");
+    if (!selected.length) return;
+
+    const currentTier = tier.value;
+    const tiers = [...new Set(selected.map((r) => r.facility_tier))];
+    tier.replaceChildren(...tiers.map((name) => new Option(name, name)));
+    tier.value = tiers.includes(currentTier)
+      ? currentTier
+      : tiers.includes("의원")
+        ? "의원"
+        : tiers[0];
+    drawHistory(published);
+    const first = selected[0];
+    const end = until(first);
+    const period = first.effective_from + (end ? " ~ " + end : "부터");
+    document.querySelector("#schedule")!.textContent = period;
+    document.querySelector("#conditions")!.textContent =
+      (first.time_modifier === "야간공휴"
+        ? "야간·공휴일"
+        : first.time_modifier) +
+      " 시간대 · 본인부담 " +
+      first.copay_rate_pct +
+      "% 표";
+    document.querySelector<HTMLAnchorElement>("#schedule-source")!.href =
+      sources[first.artifact_id];
+    for (const note of document.querySelectorAll<HTMLElement>(".difference"))
+      note.hidden =
+        rate.value !== "20" ||
+        time.value !== "기본" ||
+        tier.value !== "의원" ||
+        note.dataset.fromDate !== first.effective_from ||
+        note.dataset.code !== code.value ||
+        note.dataset.days !== days.value;
+
+    const max = selected[0].cells[days.value][2];
     const width = (value: number) => (100 * value) / max + "%";
     const cells = document.querySelector("#cells")!;
     cells.replaceChildren();
-    selected.forEach(([, , tier, total, patient, insurer, locator], i) => {
-      const row = table.tBodies[0].rows[i * 2];
-      row.cells[0].textContent = tier;
+    const body = table.tBodies[0];
+    body.replaceChildren();
+    selected.forEach((r) => {
+      body.append(pair.cloneNode(true));
+      const row = body.rows[body.rows.length - 2];
+      row.cells[0].textContent = r.facility_tier;
+      const [insurer, patient, total, locator] = r.cells[days.value];
       [insurer, patient, total].forEach(
         (n, j) => (row.cells[j + 1].textContent = n.toLocaleString("ko-KR")),
       );
@@ -166,13 +393,16 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       b.setAttribute("x", width(insurer));
       b.setAttribute("width", width(patient));
       const item = document.createElement("li");
-      item.textContent = locator;
+      item.textContent = r.sheet + locator;
       cells.append(item);
     });
     document.querySelector("#fee-status")!.textContent =
-      `${code.value}, 입원 ${days.value}일, 막대 길이는 종별 총액에 비례합니다.`;
+      code.value +
+      " · 입원 " +
+      days.value +
+      "일 · 막대 길이는 종별 총액에 비례합니다.";
   }
-  code.addEventListener("change", draw);
-  days.addEventListener("change", draw);
+  for (const input of [code, days, date, known, tier, time, rate])
+    input.addEventListener("input", draw);
   draw();
 </script>

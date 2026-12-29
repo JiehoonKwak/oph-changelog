@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { topics, fees } from "../src/data.js";
+import { topics, fees, artifacts } from "../src/data.js";
 
 const folder = process.env.CI
   ? join(tmpdir(), "oph-changelog-ui-verify")
@@ -65,6 +65,12 @@ try {
           await page.screenshot({
             path: join(folder, [width, theme, slug].join("-") + ".png"),
           });
+        if (slug === "cataract-refractive") {
+          for (const chart of ["daily-fee", "annual-points"])
+            await page.locator(`section[aria-labelledby="${chart}"]`).screenshot({
+              path: join(folder, [width, theme, chart].join("-") + ".png"),
+            });
+        }
       }
       if (path === "/") {
         assert(await visible("#home-matrix"));
@@ -183,27 +189,106 @@ try {
         await page.locator(".jump").click();
         await page.screenshot({ path: join(folder, width + "-chart.png") });
         assert.match(await page.locator("#fee-chart").innerText(), /1,037,190/);
-        for (const code of new Set(fees.rows.map((r) => r.code))) {
-          await page.selectOption("#code", code);
-          for (const day of new Set(fees.rows.map((r) => r.stay_days))) {
-            await page.selectOption("#days", String(day));
-            const expected = fees.rows.filter(
-              (r) => r.code === code && r.stay_days === day,
-            );
-            assert.equal(expected.length, 5);
-            assert.deepEqual(
-              await page.locator(".values td").allTextContents(),
-              expected.flatMap((r) =>
-                [r.insurer_krw, r.patient_krw, r.total_krw].map((n) =>
-                  n.toLocaleString("ko-KR"),
+        const base = fees.rows.filter(r => r.time_modifier === "기본" && r.copay_rate_pct === 20);
+        const history = page.locator("#fee-history tbody tr");
+        assert.match(await history.last().innerText(), /1,037,190[\s\S]*-103,780/);
+        for (const year of [2022, 2023, 2024, 2025, 2026, 2027]) {
+          const when = year + "-12-31";
+          await page.fill("#as-of", when);
+          const applicable = base.filter(r => r.effective_from <= when && when <= r.effective_to);
+          for (const code of new Set(base.map((r) => r.code))) {
+            await page.selectOption("#code", code);
+            for (const day of [1, 2, 3, 4, 5, 6, 30]) {
+              await page.selectOption("#days", String(day));
+              const expected = applicable.filter(r => r.code === code && r.stay_days === day);
+              assert.equal(expected.length, year < 2025 ? 4 : 5);
+              assert.deepEqual(
+                await page.locator(".values td").allTextContents(),
+                expected.flatMap((r) =>
+                  [r.insurer_krw, r.patient_krw, r.total_krw].map((n) =>
+                    n.toLocaleString("ko-KR"),
+                  ),
                 ),
-              ),
+              );
+              if (year === 2027) {
+                for (const row of expected) {
+                  await page.selectOption("#fee-tier", row.facility_tier);
+                  const series = base.filter(r => r.code === code && r.stay_days === day && r.facility_tier === row.facility_tier)
+                    .sort((a,b) => a.effective_from.localeCompare(b.effective_from));
+                  assert.deepEqual(
+                    await history.evaluateAll(rows => rows.map(r => [r.cells[0].innerText, r.cells[1].innerText, r.querySelector("a").getAttribute("href")])),
+                    series.map(r => [r.effective_from, r.total_krw.toLocaleString("ko-KR"), artifacts[r.artifact_id].source_url]),
+                  );
+                }
+              }
+              await fit();
+            }
+          }
+        }
+        await page.selectOption("#fee-tier", "의원");
+        assert(!(await visible(".difference:visible")), "A one-day estimate cannot describe a 30-day admission");
+        await page.selectOption("#code", "C05100");
+        await page.selectOption("#days", "1");
+        await page.fill("#as-of", "2025-01-14");
+        assert.match(await page.locator(".difference:visible").innerText(), /1,126,810/);
+        await page.check("#known");
+        assert(!(await visible("#fee-chart")));
+        assert(!(await visible("#fee-history")));
+        await page.fill("#as-of", "2025-01-15");
+        assert(await visible("#fee-chart"));
+        assert.equal(await history.count(), 4);
+        await page.uncheck("#known");
+        await page.fill("#as-of", "2027-01-01");
+        const pointRows = "#points-chart tbody tr:visible";
+        assert.match(await page.locator(pointRows).last().innerText(), /10,754\.20[\s\S]*-9\.97%/);
+        for (const code of new Set(fees.points.map((r) => r.code))) {
+          await page.selectOption("#points-code", code);
+          for (const tier of new Set(fees.points.map((r) => r.facility_tier))) {
+            await page.selectOption("#points-tier", tier);
+            const series = fees.points
+              .filter((r) => r.code === code && r.facility_tier === tier)
+              .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+            assert.deepEqual(
+              await page.locator(pointRows + " td:first-of-type").allTextContents(),
+              series.map((r) => Number(r.base_points).toLocaleString("ko-KR", { minimumFractionDigits: 2 })),
             );
             await fit();
           }
         }
         await page.fill("#as-of", "2026-12-31");
+        assert.match(await page.locator("#fee-chart").innerText(), /1,140,970/);
+        assert.doesNotMatch(await page.locator("#fee-history").innerText(), /2027-01-01/);
+        assert.doesNotMatch(await page.locator("#points-chart").innerText(), /2027-01-01/);
+        // Changing the date by preset must update both tables as well as the evidence cards.
+        await page.locator('.preset-btn[data-preset="2027-01-01"]:visible').click();
+        assert.match(await page.locator("#fee-chart").innerText(), /1,037,190/);
+        assert.match(await page.locator("#points-chart").innerText(), /2027-01-01/);
+        await page.selectOption("#fee-rate", "7");
+        assert(!(await visible(".difference:visible")));
+        await page.fill("#as-of", "2026-12-01");
         assert(!(await visible("#fee-chart")));
+        assert.match(await page.locator("#fee-gap").innerText(), /7%/);
+        await page.selectOption("#fee-rate", "10");
+        assert(!(await visible("#fee-chart")));
+        await page.fill("#as-of", "2026-11-30");
+        assert(await visible("#fee-chart"));
+        await page.selectOption("#fee-rate", "20");
+        await page.selectOption("#fee-time", "야간공휴");
+        await page.selectOption("#days", "30");
+        await page.fill("#as-of", "2023-09-01");
+        const night = fees.rows.filter(r => r.code === "C05100" && r.stay_days === 30 &&
+          r.effective_from === "2023-01-01" && r.time_modifier === "야간공휴" && r.copay_rate_pct === 20);
+        assert.equal(night.length, 3);
+        assert.deepEqual(await page.locator(".values th").allTextContents(), night.map(r => r.facility_tier));
+        assert.deepEqual(await page.locator("#cells li").allTextContents(), night.map(r => r.sheet_cell_locator));
+        assert.match(await page.locator("#fee-gap").innerText(), /종합병원/);
+        assert(!(await visible(".difference:visible")));
+        await page.fill("#as-of", "2024-01-01");
+        await page.selectOption("#fee-tier", "종합병원");
+        assert.match(await history.last().innerText(), /2024-01-01[\s\S]*—\s*—/);
+        await page.fill("#as-of", "2021-12-31");
+        assert(!(await visible("#fee-chart")));
+        assert(!(await visible("#points-chart")));
       }
       if (path.startsWith("/topics/")) {
         await page.locator(".note").first().click();

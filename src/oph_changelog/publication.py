@@ -147,7 +147,7 @@ def export_web(folder, db, c):
         },
     )
     cursor = db.execute(
-        "SELECT * FROM fees WHERE stay_days<=6 AND time_modifier='기본' AND copay_rate_pct=20 ORDER BY code,stay_days,total_krw DESC"
+        "SELECT * FROM fees ORDER BY code,stay_days,total_krw DESC"
     )
     columns = [r[0] for r in cursor.description]
     write(

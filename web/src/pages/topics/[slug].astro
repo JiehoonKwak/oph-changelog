@@ -70,7 +70,7 @@ const specialty = topic.subspecialty;
     )
   }
   <Crosswalk {rules} {topic} />
-  {specialty === "cataract_refractive" && <Fees />}
+  {specialty === "cataract_refractive" && <Fees asOf={topic.as_of} />}
   <div class="read guide">
     <p class="date">분야 해설 ({topic.as_of} 기준)</p>
     <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
