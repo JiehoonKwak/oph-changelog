@@ -75,6 +75,28 @@ def read_topics(folder: Path, catalog):
     return [topics[k] for k in get_args(Specialty)]
 
 
+def _drg_points(catalog):
+    """Keep notice points separate from the payer totals in HIRA daily tables."""
+    for rule in catalog.assertions.values():
+        for key in rule.supporting_evidence_ids:
+            evidence = catalog.evidence[key]
+            points = evidence.structured_payload.drg_base_points
+            if not points:
+                continue
+            for code, tiers in points.items():
+                for tier, value in tiers.items():
+                    yield {
+                        "code": code,
+                        "facility_tier": tier,
+                        "effective_from": rule.valid_from.isoformat(),
+                        "effective_to": rule.valid_to and rule.valid_to.isoformat(),
+                        "observed_at": rule.observed_at.isoformat(),
+                        "base_points": value,
+                        "artifact_id": evidence.artifact_id,
+                        "points_locator": f"{evidence.clause_path} / {code} / {tier}",
+                    }
+
+
 def export_web(folder, db, c):
     folder.mkdir()
 
@@ -116,6 +138,7 @@ def export_web(folder, db, c):
         "fees.json",
         {
             "rows": [dict(zip(columns, row, strict=True)) for row in cursor],
+            "points": list(_drg_points(c)),
             "assumptions": c.assumptions.model_dump(),
         },
     )

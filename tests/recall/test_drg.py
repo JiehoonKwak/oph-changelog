@@ -146,3 +146,34 @@ def test_all_ophthalmology_schedules(drg_zip, catalog):
         assert {r.stay_days for r in fees} == set(range(1, 31))
     else:
         assert len(keys) == len(fees) == 2 * 5 * 2
+
+
+def test_annual_drg_points_match_cited_cells_and_daily_table(snapshot, catalog):
+    exported = json.loads((snapshot.parent / "web/fees.json").read_text())
+    points = {
+        (p["effective_from"], p["code"], p["facility_tier"]): p
+        for p in exported["points"]
+    }
+    expected = {
+        (f"{year}-01-01", code, tier)
+        for year in range(2022, 2028)
+        for code in ("C05100", "C05101")
+        for tier in ("상급종합", "종합병원", "병원", "의원")
+    }
+    assert expected <= points.keys()
+    assert len(points) == len(exported["points"])
+    cells = {
+        (e.artifact_id, span.locator): span.quote_or_value
+        for e in catalog.evidence.values()
+        for span in e.claim_spans
+    }
+    for row in points.values():
+        assert cells[row["artifact_id"], row["points_locator"]] == row["base_points"]
+        assert (
+            row["observed_at"]
+            == catalog.artifacts[row["artifact_id"]].published_at.isoformat()
+        )
+    for row in exported["rows"]:
+        if row["base_points"] is not None:
+            point = points[row["effective_from"], row["code"], row["facility_tier"]]
+            assert point["base_points"] == row["base_points"]
