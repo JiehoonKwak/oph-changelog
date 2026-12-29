@@ -184,16 +184,21 @@ const trackShort = {
                                             .crt_min_um ?? Infinity),
                                       );
                                     const denied = facts.outcome !== "approved";
-                                    const label =
-                                      facts.outcome === "approved"
-                                        ? "인정 사례"
-                                        : meetsThickness
-                                          ? "망막두께 기준 충족에도 불인정"
-                                          : "불인정 사례";
+                                    const decision = (
+                                      {
+                                        prior_authorization: ["승인", "불승인"],
+                                        appeal: ["이의신청 인용", "이의신청 기각"],
+                                      }[facts.review_stage] ?? ["인정", "불인정"]
+                                    )[Number(denied)];
+                                    const label = denied && meetsThickness
+                                      ? "망막두께 기준 충족에도 불인정"
+                                      : decision + (facts.case_count ? ` ${facts.case_count}건` : " 사례");
                                     return (
                                       <a
                                         data-published={file.published_at}
                                         data-case-id={id}
+                                        data-decision={decision}
+                                        data-count={facts.case_count}
                                         class:list={{ warning: denied }}
                                         href={humanUrl(file)}
                                         target="_blank"
@@ -305,17 +310,19 @@ const trackShort = {
     for (const el of all("[data-published]"))
       el.hidden = el.dataset.published! > cutoff;
     for (const group of all(".cases")) {
-      const links = group.querySelectorAll("a:not([hidden])");
+      const links = Array.from(group.querySelectorAll<HTMLAnchorElement>("a:not([hidden])"));
       group.querySelector("span")!.hidden = links.length > 0;
       const fold = group.querySelector("details");
       if (fold) {
         fold.hidden = links.length === 0;
-        const denied = group.querySelectorAll("a.warning:not([hidden])").length;
-        const counts = [
-          links.length > denied && "인정 " + (links.length - denied) + "건",
-          denied && "불인정 " + denied + "건",
-        ];
-        fold.querySelector("summary")!.textContent = "심의 결과 · " + counts.filter(Boolean).join(" · ");
+        const counts = new Map<string, number>();
+        // One HIRA review may group several decisions under the same finding.
+        for (const link of links.sort((a, b) => Number(a.matches(".warning")) - Number(b.matches(".warning")))) {
+          const label = link.dataset.decision!;
+          counts.set(label, (counts.get(label) ?? 0) + Number(link.dataset.count ?? 1));
+        }
+        fold.querySelector("summary")!.textContent = "심의 결과 · " +
+          Array.from(counts, ([label, n]) => `${label} ${n}건`).join(" · ");
       }
     }
     for (const el of all("[data-from]")) {

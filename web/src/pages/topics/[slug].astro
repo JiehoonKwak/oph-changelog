@@ -32,7 +32,10 @@ const files = Object.values(artifacts)
 const body = marked.parse(
   topic.body.replace(/\{\{[^{}]+\}\}(?:[ \t]+\{\{[^{}]+\}\})*/g, (group) => {
     const citedFiles = [...group.matchAll(/\{\{([^{}]+)\}\}/g)].flatMap(
-      ([, id]) => inlineSourcesFor(assertions[id]),
+      ([, ref]) => {
+        const [id, evidenceId] = ref.split("#");
+        return evidenceId ? [fileFor(evidenceId)] : inlineSourcesFor(assertions[id]);
+      },
     );
     return [...new Set(citedFiles)]
       .map((f) => {

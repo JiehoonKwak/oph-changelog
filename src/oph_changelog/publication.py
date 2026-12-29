@@ -42,7 +42,17 @@ def read_topics(folder: Path, catalog):
             if r.subject_entity_id in topic.entity_ids
             and r.indication_entity_id in topic.entity_ids
         ]
-        cited = set(re.findall(r"\{\{([^{}]+)\}\}", body))
+        cited = set()
+        for ref in re.findall(r"\{\{([^{}]+)\}\}", body):
+            rule_id, separator, evidence_id = ref.partition("#")
+            if separator:
+                rule = catalog.assertions.get(rule_id)
+                if not rule or evidence_id not in (
+                    *rule.supporting_evidence_ids,
+                    *rule.linked_precedent_ids,
+                ):
+                    raise ValueError(f"invalid topic citations: {key} {ref}")
+            cited.add(rule_id)
         for paragraph in body.strip().split("\n\n"):
             if not paragraph.startswith("## ") and "{{" not in paragraph:
                 raise ValueError(f"missing paragraph citation: {key}")

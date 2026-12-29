@@ -206,10 +206,11 @@ def test_nine_specialty_publication(snapshot):
         assert values <= {s["quote_or_value"] for s in evidence[key]["claim_spans"]}
 
 
-def test_unrelated_citation_rejected(catalog, tmp_path):
+@pytest.mark.parametrize("ref", ["ipl-coverage-gap", "rpe65-coverage#denial-atrophy"])
+def test_unrelated_citation_rejected(catalog, tmp_path, ref):
     shutil.copytree(ROOT / "content/topics", tmp_path / "topics")
     retina = tmp_path / "topics/retina.md"
-    retina.write_text(retina.read_text() + "\n{{ipl-coverage-gap}}\n")
+    retina.write_text(retina.read_text() + "\n{{" + ref + "}}\n")
     with pytest.raises(ValueError, match="invalid topic citations"):
         read_topics(retina.parent, catalog)
 
@@ -455,3 +456,49 @@ def test_additional_cryo_denials_do_not_apply_to_retinal_repair_or_base_fees(sna
                 for item in row["evidence"]
                 if item["evidence_id"].startswith("endolaser-cryo-denial")
             } == {"cryo-endolaser"}
+
+
+def test_rpe65_review_volumes_are_separate_from_repeat_response_assessments(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def read(known):
+            return {
+                a["assertion_id"]: a["evidence"]
+                for a in as_of(
+                    db, date(2026, 12, 29), entity_id="drug:luxturna", known_at=known
+                )["assertions"]
+            }
+
+        def decisions(known):
+            cases = {}
+            for item in read(known)["rpe65-coverage"]:
+                if item["role"] != "precedent":
+                    continue
+                facts = item["structured_payload"]
+                key = (facts["review_stage"], facts["outcome"])
+                cases[key] = cases.get(key, 0) + facts["case_count"]
+                assert facts["review_date"] < item["published_at"] <= known.isoformat()
+            return cases
+
+        yes = ("prior_authorization", "approved")
+        no = ("prior_authorization", "denied")
+        appeal = ("appeal", "denied")
+        assert decisions(date(2024, 3, 28)) == {}
+        assert decisions(date(2024, 3, 29)) == {yes: 2, no: 1}
+        assert decisions(date(2025, 2, 26)) == {yes: 5, no: 2}
+        assert decisions(date(2025, 2, 27)) == {yes: 6, no: 2, appeal: 1}
+        assert decisions(date(2026, 3, 2)) == {yes: 7, no: 2, appeal: 1}
+        assert decisions(date(2026, 3, 3)) == {yes: 8, no: 3, appeal: 1}
+        assert "rpe65-response-202609" not in read(date(2026, 9, 16))
+        assessments = {}
+        for key, items in read(date(2026, 9, 17)).items():
+            if key.startswith("rpe65-response-"):
+                (support,) = items
+                facts = support["structured_payload"]
+                assert support["role"] == "support" and "outcome" not in facts
+                assessments[support["published_at"]] = (
+                    facts["case_count"], facts["met_criterion_count"]
+                )
+        assert assessments == {
+            "2024-10-31": (4, 2), "2025-08-29": (6, 3),
+            "2026-03-31": (2, 1), "2026-09-17": (4, 2),
+        }
