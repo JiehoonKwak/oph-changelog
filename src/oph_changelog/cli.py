@@ -37,7 +37,7 @@ def _parser():
                 "--recheck",
                 metavar="ARTIFACT_ID",
                 nargs="+",
-                help="Download selected public attachments and compare SHA-256 (default: offline)",
+                help="Check attachment SHA-256 and cited material-list XLSX cells (default: offline)",
             )
     check = commands.add_parser("check-sources")
     check.set_defaults(func=_check_sources)
