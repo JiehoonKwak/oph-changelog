@@ -469,5 +469,9 @@
   "acts/lab-master-6644-1.xlsx": "hira-acts-6644",
   "acts/lab-master-7154-1.xlsx": "hira-acts-7154",
   "acts/lab-master-7403-1.xlsx": "hira-acts-7403",
-  "acts/lab-master-8806-1.xlsx": "hira-acts-8806"
+  "acts/lab-master-8806-1.xlsx": "hira-acts-8806",
+  "migs/earlier-permit-2018000085.json": "mfds-device-2018000085",
+  "migs/earlier-permit-2019002459.json": "mfds-device-2019002459",
+  "migs/earlier-permit-2022001642.json": "mfds-device-2022001642",
+  "migs/earlier-permit-2022005362.json": "mfds-device-2022005362"
 }

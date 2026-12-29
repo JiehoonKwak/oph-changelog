@@ -35,6 +35,8 @@ entity_ids:
   - proc:open_globe_antibiotic_prophylaxis
   - endpoint:event_free_survival
   - proc:orbital_tumor_biopsy
+  - device:primary_o
+  - disease:orbital_rim_or_floor_defect
 as_of: 2027-01-01
 title_ko: 안종양 병기와 안외상 수술, 안과 AI의 적용 범위
 summary_ko: 2027년 안종양 부위별 AJCC 판본과 개방성 안구손상 후 수술 시기를 살펴본다. 안과 AI는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
@@ -74,6 +76,12 @@ COMS 무작위시험에서 12년 누적 전체 사망률은 안구적출술군 4
 ## 안와종양 생검에서 수기료를 가르는 기준
 
 절제생검은 안와종양제거술 중 단순 수술(자523가)을 준용한다. 진단적 생검에는 표재성 기타부위 항목을 적용한다. 침생검은 나850가(3), 절개생검은 나853가(3)이다. 2017년 7월 개정에서 산정 항목은 유지하고 명칭을 정비했다. {{orbital-biopsy-excision}} {{orbital-biopsy-diagnosis}} {{act-s5231-2026}} {{act-c8506-2026}} {{act-c8532-2026}}
+
+## 안와연·안와저 결손에 쓰는 맞춤형 임플란트
+
+커스메디의 PRIMARY-O는 환자별로 3D 프린팅해 안와연이나 안와저의 결손부를 지지하는 인공안와연이다. 국내 품목허가일은 2018년 1월 5일이다. {{device-use-2018000085}} {{permit-2018000085}}
+
+비급여 치료재료로 등재된 날은 같은 해 4월 1일이다. 심평원 2026년 12월 목록에서도 코드 BC8002QH는 비급여다. 이 분류는 해당 임플란트에만 적용되므로 안와골절 수술료나 다른 재건 재료는 따로 확인한다. {{primary-o-initial}} {{primary-o-december}}
 
 ## 안와골절 환자의 AI 안구돌출도 측정
 

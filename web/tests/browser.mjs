@@ -342,6 +342,9 @@ try {
         ).allTextContents();
         assert.equal(corrections.length, 2);
         for (const label of corrections) assert.match(label, /제2018-256호/);
+        assert.match(await page.locator("#iol-bi0200eb .state").innerText(), /비급여 목록 \(2026-12-01 기준\)/);
+        await page.fill("#as-of", "2018-12-01");
+        assert.match(await page.locator("#iol-bi0200eb-start .state").innerText(), /비급여 등재 \(2018-12-01부터\)/);
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");
