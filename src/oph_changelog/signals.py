@@ -880,7 +880,12 @@ def diff_clauses(old_text: str, new_text: str) -> list[dict[str, str]]:
     return changes
 
 
-def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
+def parse_notice(
+    path: Path,
+    *,
+    kind: str = "auto",
+    undated_period: tuple[date, date] | None = None,
+) -> dict[str, Any]:
     """Unified deterministic parser for cached HIRA HWP, DRG ZIP/XLSX, and HTML notices/cases."""
     resolved = path.resolve(strict=True)
     suffix = resolved.suffix.lower()
@@ -906,7 +911,7 @@ def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
             "clauses": [asdict(r) for r in rows],
         }
     if mode == "drg-zip":
-        rows = parse_drg_zip(resolved)
+        rows = parse_drg_zip(resolved, undated_period=undated_period)
         return {
             "kind": "drg-zip",
             "path": str(resolved),
@@ -914,7 +919,7 @@ def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
             "sample": [asdict(r) for r in rows[:10]],
         }
     if mode == "drg-xlsx":
-        rows = parse_drg_xlsx(resolved)
+        rows = parse_drg_xlsx(resolved, undated_period=undated_period)
         return {
             "kind": "drg-xlsx",
             "path": str(resolved),

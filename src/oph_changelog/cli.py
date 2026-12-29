@@ -68,6 +68,13 @@ def _parser():
     parse_cmd.add_argument(
         "--kind", choices=["auto", "hwp", "drg-zip", "drg-xlsx", "html"], default="auto"
     )
+    parse_cmd.add_argument(
+        "--undated-period",
+        type=date.fromisoformat,
+        nargs=2,
+        metavar=("START", "END"),
+        help="Inclusive dates from the notice for DRG sheets without date columns",
+    )
     diff_cmd = commands.add_parser("diff-clauses")
     diff_cmd.set_defaults(func=_diff_clauses)
     diff_cmd.add_argument("old_path", type=Path)
@@ -203,7 +210,11 @@ def _fetch_signals(args):
 
 
 def _parse_notice(args):
-    result = parse_notice(args.path, kind=args.kind)
+    result = parse_notice(
+        args.path,
+        kind=args.kind,
+        undated_period=tuple(args.undated_period) if args.undated_period else None,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
 
 

@@ -171,7 +171,19 @@ def test_drg_payers_and_effective_dates(db, snapshot):
             "fees"
         ]
 
-    assert not clinic(date(2028, 1, 1))
+    assert not clinic(date(2021, 12, 31)) and not clinic(date(2028, 1, 1))
+    assert not clinic(date(2022, 1, 1), date(2021, 12, 29))
+    (first,) = clinic(date(2022, 1, 1), date(2021, 12, 30))
+    assert first["total_krw"] == 1090420
+    assert first["sheet_cell_locator"].endswith("의원!C3:C5")
+    assert clinic(date(2024, 7, 1)) == clinic(date(2024, 6, 30))
+    assert not clinic(date(2025, 1, 1), date(2025, 1, 14))
+    (late,) = clinic(date(2025, 1, 1), date(2025, 1, 15))
+    assert (late["total_krw"], late["insurer_krw"], late["patient_krw"]) == (
+        1126810,
+        902190,
+        224620,
+    )
     assert not clinic(date(2026, 1, 1), date(2025, 12, 23))
     (current,) = clinic(date(2026, 12, 31), date(2025, 12, 24))
     assert (current["total_krw"], current["insurer_krw"], current["patient_krw"]) == (
@@ -198,8 +210,15 @@ def test_drg_payers_and_effective_dates(db, snapshot):
             [str(snapshot.parent / "parquet/fees.parquet")],
         ).fetchall()
         assert rows == [
-            (start, code, 1500, 1, 30, 0)
-            for start in ("2026-01-01", "2027-01-01")
+            (f"{year}-01-01", code, count, 1, 30, 0)
+            for year, count in [
+                (2022, 1200),
+                (2023, 1170),  # HIRA #10050 omits one 30-day schedule per code.
+                (2024, 1200),
+                (2025, 1500),
+                (2026, 1500),
+                (2027, 1500),
+            ]
             for code in ("C05100", "C05101")
         ]
 

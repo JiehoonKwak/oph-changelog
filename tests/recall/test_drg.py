@@ -181,3 +181,28 @@ def test_annual_drg_points_match_cited_cells_and_daily_table(snapshot, catalog):
         if row["base_points"] is not None:
             point = points[row["effective_from"], row["code"], row["facility_tier"]]
             assert point["base_points"] == row["base_points"]
+
+
+def test_undated_layout_reads_the_notice_period_and_leaves_missing_tier_empty(tmp_path):
+    # 2022 columns A:B contain only code and payer. A headerless tier starting
+    # with non-ophthalmic rows also occurs in HIRA #10050, attachment 7.
+    book = Workbook()
+    book.active.title = "종합병원"
+    book.active["A126"] = "G09701"
+    for tier in ("상급종합", "병원", "의원"):
+        sheet = book.create_sheet(tier)
+        sheet.append(["DRG 번호", "보험자/본인", "입원일수"])
+        sheet.append([None, None, "1일"])
+        sheet.append(["C05100", "전체", "1090420"])
+        sheet.append([None, "보험자", "873080"])
+        sheet.append([None, "본인", "217340"])
+    path = tmp_path / "undated.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("기본/붙임2_본인부담 20%.xlsx", _xlsx(book))
+    with pytest.raises(ValueError, match="undated"):
+        parse_drg_zip(path)
+    period = date(2022, 1, 1), date(2022, 12, 31)
+    rows = parse_drg_zip(path, undated_period=period)
+    assert [r.facility_tier for r in rows] == ["상급종합", "병원", "의원"]
+    assert all((r.effective_from, r.effective_to) == period for r in rows)
+    assert rows[-1].sheet_cell_locator.endswith("#의원!C3:C5")
