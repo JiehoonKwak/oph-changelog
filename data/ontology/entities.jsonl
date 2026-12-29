@@ -170,3 +170,9 @@
 {"entity_id":"disease:posttraumatic_endophthalmitis","entity_type":"disease","names":{"ko":"외상 후 안내염","en":"Post-traumatic endophthalmitis","aliases_ko":["외상성 안내염"]},"subspecialties":["oncology_trauma"]}
 {"entity_id":"proc:open_globe_antibiotic_prophylaxis","entity_type":"procedure","names":{"ko":"개방성 안구손상 후 예방적 항생제 투여","en":"Systemic antibiotic prophylaxis after open globe injury"},"subspecialties":["oncology_trauma"]}
 {"entity_id":"endpoint:event_free_survival","entity_type":"endpoint","names":{"ko":"무사건생존율","en":"Event-free survival","aliases_en":["EFS"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"disease:pdr","entity_type":"disease","names":{"ko":"증식당뇨망막병증","en":"Proliferative diabetic retinopathy","aliases_en":["PDR"]},"subspecialties":["retina"]}
+{"entity_id":"disease:pacs","entity_type":"disease","names":{"ko":"원발폐쇄각의증","en":"Primary angle closure suspect","aliases_en":["PACS"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:lpi","entity_type":"procedure","names":{"ko":"레이저 주변홍채절개술","en":"Laser peripheral iridotomy","aliases_en":["LPI"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:clear_lens_extraction","entity_type":"procedure","names":{"ko":"투명수정체적출술","en":"Clear-lens extraction","aliases_en":["CLE"]},"subspecialties":["glaucoma"]}
+{"entity_id":"disease:corneal_endothelial_dysfunction","entity_type":"disease","names":{"ko":"각막내피기능장애","en":"Corneal endothelial dysfunction","aliases_en":[]},"subspecialties":["cornea_external"]}
+{"entity_id":"drug:epa_dha","entity_type":"drug_ingredient","names":{"ko":"오메가3 지방산(EPA·DHA)","en":"Omega-3 fatty acids (EPA and DHA)","aliases_en":["n-3 fatty acids"]},"subspecialties":["cornea_external"]}
