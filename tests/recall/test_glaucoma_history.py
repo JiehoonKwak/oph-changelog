@@ -56,3 +56,28 @@ def test_istent_price_uses_both_publication_and_effective_dates(snapshot):
         assert ceiling(effective, date(2026, 4, 22)) == 1_049_400
         assert ceiling(date(2026, 4, 26), published) == 1_049_400
         assert ceiling(effective, published) == 1_070_380
+
+
+def test_glazol_s_revision_and_delisting_stay_on_the_same_single_use_tube(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def history(day, known):
+            [row] = as_of(
+                db,
+                date.fromisoformat(day),
+                entity_id="drug:dt_649508121",
+                known_at=date.fromisoformat(known),
+            )["assertions"]
+            return {
+                e["artifact_id"]: e["structured_payload"].get("listed_ceiling_krw")
+                or e["structured_payload"]["regulatory_finding"]
+                for e in row["evidence"]
+            }
+
+        first = {"list-2022-41": 763}
+        revised = first | {"list-2022-41-correction": 763}
+        assert history("2022-03-01", "2022-02-21") == first
+        assert history("2022-03-01", "2022-02-23") == revised
+        assert history("2026-11-01", "2026-10-26") == revised
+        assert history("2026-10-31", "2026-10-27") == revised
+        assert history("2026-11-01", "2026-10-27") == {"list-2026-219": "delisted"}

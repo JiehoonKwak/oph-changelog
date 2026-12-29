@@ -136,6 +136,12 @@ try {
           assert.match(row, /해당 코드 삭제/);
           assert.doesNotMatch(row, /상한 |자료 수록/);
         }
+        await page.fill("#search", "글라졸에스");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /글라졸에스 0\.3 mL[\s\S]*649508121/);
+        await page.fill("#search", "유플라이마");
+        assert(await visibleRows.count() > 0);
+        assert.equal(await visibleRows.filter({ hasText: "도르졸라미드" }).count(), 0);
         await page.fill("#search", "도티몰");
         assert.equal(await visibleRows.count(), 2);
         const bottle = visibleRows.filter({ hasText: "643505711" });

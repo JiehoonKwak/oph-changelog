@@ -244,7 +244,11 @@ export function citationLabel(file) {
     material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
     price_master: "약제 목록",
   })[file.artifact_role];
-  if (kind) return eventLabel(e) + " (" + kind + ")";
+  if (kind) {
+    const revision = file.attachment_version > 1
+      ? " · " + file.published_at + (name.includes("정정") ? " 정정본" : " 공개본") : "";
+    return eventLabel(e) + " (" + kind + revision + ")";
+  }
   if (!e.notice_number) return eventLabel(e);
   const suffix = file.source_id === "hira" ? "심평원"
     : /\.hwpx?$/i.test(name) && /별지|별표/.test(name) ? "별지"
@@ -435,10 +439,11 @@ export function homeMatrixRows() {
         mainUrl: humanUrl(lead.source),
         terms: [
           keyword([subjId, indId]),
-          // Shared notice titles also name unrelated drugs. Keep each product searchable by its own terms.
+          // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
           ...files.flatMap((f) => {
             const event = events[f.event_id];
-            return code ? [event.notice_number] : [event.title_ko, event.notice_number];
+            return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
+              ? [event.notice_number] : [event.title_ko, event.notice_number];
           }),
           ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
         ].join(" "),

@@ -49,6 +49,7 @@ entity_ids:
   - drug:dt_670606201
   - drug:dt_651205561
   - drug:dt_674100841
+  - drug:dt_649508121
   - drug:dt_648603481
   - drug:dt_643903651
 as_of: 2027-01-01
