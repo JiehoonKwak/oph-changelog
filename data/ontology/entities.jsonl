@@ -117,3 +117,4 @@
 {"entity_id":"device:istent_inject","entity_type":"device","names":{"ko":"아이스텐트 인젝트","en":"iStent inject"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601173"}}
 {"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt"},"subspecialties":["glaucoma"]}
 {"entity_id":"endpoint:diplopia","entity_type":"endpoint","names":{"ko":"복시","en":"Diplopia","aliases_en":["Double vision"]},"subspecialties":["pediatric_strabismus","oculoplastics_orbit","neuro_oph"]}
+{"entity_id":"device:fci_glaucoma_valve","entity_type":"device","names":{"ko":"FCI 녹내장 밸브","en":"FCI Glaucoma Valve"},"external_ids":{"hira_material_code":"I0601001"},"subspecialties":["glaucoma"]}

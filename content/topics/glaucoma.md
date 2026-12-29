@@ -12,6 +12,7 @@ entity_ids:
   - device:preserflo
   - device:xen_gel_implant
   - device:ex_press
+  - device:fci_glaucoma_valve
   - proc:glaucoma_aqueous_tube
   - proc:trabeculectomy
   - drug:omidenepag_isopropyl
@@ -42,6 +43,10 @@ EX-PRESS는 방수유출관삽입술용 재료다. 2020년 12월 행위코드 SZ
 - XEN GEL IMPLANT는 1,272,000원에서 1,297,440원으로, EX-PRESS는 583,000원에서 594,660원으로 올랐다. {{material-i0602093-2026}} {{material-i0603009-2026}}
 
 선별급여 중분류표와 환율 조정표만으로 PRESERFLO MicroShunt와 Hydrus의 개별 품목 등재 여부를 확인할 수 없다. 비급여로 단정해서도 안 된다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+
+## 녹내장 밸브 급여중지 예정일
+
+FCI GLAUCOMA VALVE(I0601001, S4-2000·S4-2050)의 급여중지일은 2027년 6월 1일이다. 고시 제2026-240호는 2026년 12월 1일부터 시행됐지만, 별지 6의 급여중지 품목은 각 행의 적용일을 따른다. 다른 밸브나 스텐트는 제품코드별로 확인해야 한다. {{valve-i0601001-suspension}}
 
 ## 백내장 동시수술과 진행성 녹내장의 5년 결과
 
