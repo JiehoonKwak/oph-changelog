@@ -1,8 +1,8 @@
 hira-selective-review-2027: 2027년 병·의원 안구광학단층촬영(OCT) 선별집중심사 유지
 mohw-notice-2026-285: 유플라이마 프리필드시린지주 20 mg의 약제 목록 신설
-mohw-notice-2026-269: 슈렘관·결막하 스텐트 삽입술과 치료재료의 선별급여
+mohw-notice-2026-269: 녹내장 스텐트와 각막 레이저 광응고술의 선별급여
 mohw-notice-2026-261: 백내장 포괄수가와 인공수정체 제외금액
-mohw-notice-2026-256: 슈렘관 스텐트와 건성안 IPL의 평가 대상
+mohw-notice-2026-256: 녹내장 스텐트·건성안 IPL·원추각막 수술과 각막 레이저의 평가 대상
 hira-guideline-2026-269: 급성기 MOGAD 혈장교환술 심사지침
 mohw-notice-2026-242: NMOSD의 리툭시맙·에쿨리주맙·사트랄리주맙·라불리주맙 투여 기준
 mohw-notice-2026-236: 안저영상 판독 보조 AI의 비급여 목록 등재
@@ -91,7 +91,7 @@ mohw-notice-2022-223: 녹내장 스텐트·방수유출관 상한금액 인상
 mohw-notice-2023-54: 녹내장 스텐트·방수유출관 상한금액 인상
 mohw-notice-2025-53: 녹내장 스텐트·방수유출관 상한금액 인상
 mohw-material-fx-2026-04: 별도산정 녹내장 치료재료 4개 품목의 상한금액 인상
-mohw-notice-2026-240: FCI 녹내장 밸브 급여중지 적용일
+mohw-notice-2026-240: FCI 녹내장 밸브와 각막이식용 트레핀 두 품목의 급여중지 적용일
 mohw-notice-2024-10: 녹내장 방수유출관 ASTREAM 등재
 mohw-notice-2026-193: 녹내장 방수유출관 A-STREAM GLAUCOMA SHUNT 등재
 mohw-notice-2026-162: 희귀질환·중증난치질환 산정특례 본인부담률 10% 유지
@@ -133,7 +133,7 @@ mohw-notice-2023-56: 망막수술을 함께 할 때의 산정 비율과 별도 �
 mohw-notice-2023-181: 녹내장 진단·추적 때 OCT와 중복되는 두 검사
 mohw-notice-2024-18: 유리체내주입술의 동시 수술 기준과 럭스터나 망막하 주입
 mohw-notice-2025-249: 2026년 안과 행위별 점수와 전시야광역치검사 인상
-mohw-notice-2026-252: 종합병원·상급종합병원 사시수술 전용 코드와 상대가치점수
+mohw-notice-2026-252: 종합병원·상급종합병원 사시수술·각막이식 전용 코드와 상대가치점수
 tfos-dews-ii-diagnosis: TFOS DEWS II · 증상 설문과 눈물막 검사
 tfos-dews-iii-diagnosis: TFOS DEWS III · 건성안 선별에 OSDI-6 도입
 tfos-dews-iii-management: TFOS DEWS III · 마이봄샘기능장애와 건성안 치료 선택
@@ -212,3 +212,27 @@ mohw-notice-2024-20: 럭스터나주 급여 신설과 전시야광역치검사 �
 hira-rpe65-20241202: 럭스터나주 사전승인 거절 · 후극부 생존 망막 면적 부족
 hira-rpe65-20250829: 럭스터나주 성과평가 · 6건 중 3건에서 광감수성 개선 기준 충족
 mohw-notice-2024-189: 아일리아주 8 mg 바이알의 약제 급여 목록 등재
+mfds-device-2008005999: EX-PRESS 국내 품목허가
+mfds-device-2014000734: iStent 국내 품목허가
+mfds-device-2017004763: XEN Gel Implant 국내 품목허가
+mfds-device-2018007060: iStent inject 국내 품목허가
+mfds-device-2023005344: ASTREAM 국내 품목허가
+mfds-device-2026003176: A-STREAM GLAUCOMA SHUNT 국내 품목허가
+mfds-199907094-label-2024: 코솝 다회용의 이상반응과 개봉 후 사용기한
+mfds-201908209-label-2019: 에이베리스 최초 허가 당시 투여 대상과 금기
+mohw-notice-2017-193: 성인 난치성 비감염성 포도막염의 아달리무맙 급여 신설
+mohw-notice-2023-229: 시신경척수염범주질환의 사트랄리주맙 급여 신설
+mohw-notice-2025-102: MOGAD의 미코페놀레이트 모페틸 투여 전 스테로이드 선행 치료 요건 삭제
+mohw-notice-2025-129: 사트랄리주맙의 재발 횟수 기준 완화
+mohw-notice-2025-177: 라불리주맙의 NMOSD 급여와 에쿨리주맙 전환 기준 신설
+mohw-notice-2026-286: MOGAD의 리툭시맙·면역글로불린 G 허가 초과 급여 신설
+hira-drug-committee-2025-10: 업리즈나주의 약제급여평가위원회 조건부 심의 결과
+mohw-notice-2012-71: 각막이식 때 펨토초 레이저 각막절제료 포함
+mohw-notice-2013-129: 각막교차결합술 비급여 등재
+mohw-notice-2015-129: 각막내피층판이식술 급여 항목 신설과 이식편 재부착 산정
+mohw-notice-2018-234: 동종각막이식의 미코페놀레이트모페틸 경구제 기준 유지
+mohw-notice-2023-187: 각막 표층·전층·내피층판이식과 윤부세포이식의 상대가치점수 인상
+mohw-notice-2024-23: 각막 레이저 광응고술 행위 코드 신설
+mohw-notice-2024-24: 각막 레이저 광응고술 선별급여 지정
+mohw-notice-2024-39: 각막 레이저 광응고술의 급여 대상과 산정 단위
+mohw-notice-2025-169: 동종각막이식의 미코페놀레이트모페틸 경구제 인정 조건 재확인

@@ -191,3 +191,85 @@ def test_contemporaneous_laser_warning_and_glaucoma_oct_scope(snapshot):
         assert "oct-glaucoma-duplicates" in {
             r["assertion_id"] for r in glaucoma["assertions"]
         }
+
+
+def test_undated_device_wording_is_known_only_from_the_snapshot(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def labels(cutoff):
+            result = as_of(
+                db,
+                date(2027, 1, 1),
+                indication="disease:myopia",
+                known_at=cutoff,
+            )
+            return {
+                r["assertion_id"]
+                for r in result["assertions"]
+                if r["track"] == "mfds_label"
+            }
+
+        before = labels(date(2026, 12, 28))
+        assert "fargo-withdrawal" in before
+        assert {"dims-label", "ortho-k-label"}.isdisjoint(before)
+        assert {"dims-label", "ortho-k-label"} <= labels(date(2026, 12, 29))
+
+
+def test_cornea_materials_and_technology_assessment_have_distinct_cutoffs(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def rules(subject, day):
+            return {
+                a["assertion_id"]: a
+                for a in as_of(db, date.fromisoformat(day), entity_id=subject)[
+                    "assertions"
+                ]
+            }
+
+        prior = rules("proc:corneal_transplantation", "2027-05-31")
+        assert prior["cornea-material-trephine"]["valid_to"] == "2027-05-31"
+        assert "cornea-trephine-suspension" not in prior
+        after = rules("proc:corneal_transplantation", "2027-06-01")
+        assert "cornea-material-trephine" not in after
+        assert {
+            e["artifact_id"] for e in after["cornea-trephine-suspension"]["evidence"]
+        } == {"mohw-2026-240-xlsx", "mohw-2026-240-hwpx"}
+        for name, procedure in [
+            ("cxl", "corneal_crosslinking"),
+            ("icrs", "intracorneal_ring_segments"),
+        ]:
+            rows = rules("proc:" + procedure, "2027-06-01")
+            assert rows["cornea-material-" + name]["valid_to"] is None
+            item = rows["cornea-" + name + "-assessment"]
+            assert item["track"] == "clinical_evidence"
+            assert {e["layer"] for e in item["evidence"]} == {"clinical_evidence"}
+
+
+def test_conditional_pricing_review_does_not_clear_the_inebilizumab_gap(snapshot):
+    with closing(readonly(snapshot)) as db:
+        for day in [date(2025, 10, 2), date(2026, 11, 30), date(2026, 12, 1)]:
+            rows = as_of(db, day, entity_id="drug:inebilizumab_100mg")["assertions"]
+            (rule,) = [r for r in rows if r["track"] == "hira_coverage"]
+            assert rule["status"] == "unverified_gap"
+            assert rule["gap_flags"] == ["label_without_reimbursement"]
+
+
+def test_corneal_allograft_mmf_uses_notice_date_before_hira_republication(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def rules(day):
+            return {
+                a["assertion_id"]: a
+                for a in as_of(
+                    db,
+                    date(2025, 10, 1),
+                    known_at=day,
+                    entity_id="drug:mycophenolate",
+                    indication="proc:corneal_transplantation",
+                )["assertions"]
+            }
+
+        assert rules(date(2025, 9, 25))["cornea-mmf-2018"]["valid_to"] is None
+        sept = rules(date(2025, 9, 26))["cornea-mmf-2025"]
+        assert "mohw-cornea-2025-169-5" in {e["artifact_id"] for e in sept["evidence"]}
+        assert all(e["published_at"] <= "2025-09-26" for e in sept["evidence"])

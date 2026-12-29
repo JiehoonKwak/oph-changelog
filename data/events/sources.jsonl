@@ -1,7 +1,7 @@
-{"source_id":"hira","last_success_at":"2026-12-29T02:06:58.993208Z","last_attempt_at":"2026-12-29T02:06:58.993208Z","status":"ok"}
+{"source_id":"hira","last_success_at":"2026-12-29T03:02:44.071069Z","last_attempt_at":"2026-12-29T03:02:44.071069Z","status":"ok"}
 {"source_id": "hira_drg", "last_success_at": "2026-12-28T23:14:42.769662Z", "last_attempt_at": "2026-12-28T23:14:42.769662Z", "status": "ok"}
-{"source_id":"mfds","last_success_at":"2026-12-29T02:04:32.080002Z","last_attempt_at":"2026-12-29T02:04:32.080002Z","status":"ok"}
-{"source_id":"mohw","last_success_at":"2026-12-29T02:24:54.214815Z","last_attempt_at":"2026-12-29T02:24:54.214815Z","status":"ok"}
+{"source_id": "mfds", "last_success_at": "2026-12-29T02:55:04.712399Z", "last_attempt_at": "2026-12-29T02:55:04.712399Z", "status": "ok"}
+{"source_id":"mohw","last_success_at":"2026-12-29T02:58:31.074738Z","last_attempt_at":"2026-12-29T02:58:31.074738Z","status":"ok"}
 {"source_id":"pubmed","last_success_at":"2026-12-29T02:04:01.564361Z","last_attempt_at":"2026-12-29T02:04:01.564361Z","status":"ok"}
 {"source_id":"law_go_kr","last_success_at":"2026-12-29T01:58:27.222333Z","last_attempt_at":"2026-12-29T01:58:27.222333Z","status":"ok"}
 {"source_id": "clinicaltrials", "last_success_at": "2026-12-28T23:14:42.769662Z", "last_attempt_at": "2026-12-28T23:14:42.769662Z", "status": "ok"}
@@ -9,7 +9,7 @@
 {"source_id": "kmedi_dispute", "last_success_at": "2026-12-29T01:27:02.887951Z", "last_attempt_at": "2026-12-29T01:27:02.887951Z", "status": "ok"}
 {"source_id": "kca_dispute", "last_success_at": "2026-12-29T01:27:02.887951Z", "last_attempt_at": "2026-12-29T01:27:02.887951Z", "status": "ok"}
 {"source_id": "nhis_copay", "last_success_at": "2026-12-29T01:24:22.912908Z", "last_attempt_at": "2026-12-29T01:24:22.912908Z", "status": "ok"}
-{"source_id": "mfds_devices", "last_success_at": "2026-12-29T01:58:27.222333Z", "last_attempt_at": "2026-12-29T01:58:27.222333Z", "status": "ok"}
+{"source_id": "mfds_devices", "last_success_at": "2026-12-29T02:51:30.838190Z", "last_attempt_at": "2026-12-29T02:51:30.838190Z", "status": "ok"}
 {"source_id": "nhis_noncovered", "last_success_at": "2026-12-29T01:58:27.222333Z", "last_attempt_at": "2026-12-29T01:58:27.222333Z", "status": "ok"}
 {"source_id": "pmc", "last_success_at": "2026-12-29T01:28:38.050231Z", "last_attempt_at": "2026-12-29T01:28:38.050231Z", "status": "ok"}
 {"source_id": "ajcc", "last_success_at": "2026-12-29T01:28:38.050231Z", "last_attempt_at": "2026-12-29T01:28:38.050231Z", "status": "ok"}
