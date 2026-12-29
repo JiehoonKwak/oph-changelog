@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from .catalog import Catalog
 from .models import Specialty
 from .parsers.hira_html import attachment_version
+from .parsers.material_xlsx import check_material_cells
 from .signals import fetch_bytes
 
 MAX_WRITES = 50_000
@@ -220,6 +221,12 @@ def _provenance(c):
         )
         a = c.artifacts[e.artifact_id]
         _require(a.sha256 == e.artifact_sha256, "artifact digest mismatch")
+        ceiling = e.structured_payload.listed_ceiling_krw
+        if a.artifact_role == "material_list" and ceiling is not None:
+            _require(
+                any(span.quote_or_value == ceiling for span in e.claim_spans),
+                f"{e.evidence_id}: missing material ceiling in source values",
+            )
         if not a.redistributable:
             for span in e.claim_spans:
                 _require(
@@ -515,18 +522,20 @@ def validate(c: Catalog):
 
 
 def recheck_attachments(c: Catalog, artifact_ids: list[str]):
-    """Compare explicitly selected downloads with pinned digests, without updating the cache."""
+    """Compare selected downloads with pinned digests and material-list cells in memory."""
     failures = []
     for key in dict.fromkeys(artifact_ids):
         a = c.artifacts.get(key)
         if not a:
             failures.append(f"{key}: unknown artifact")
             continue
-        if Path(a.filename_raw).suffix.lower() not in _ATTACHMENTS:
+        extension = Path(a.filename_raw).suffix.lower()
+        if extension not in _ATTACHMENTS:
             failures.append(f"{key}: expected a direct attachment")
             continue
         try:
-            digest = sha256(fetch_bytes(a.source_url)).hexdigest()
+            raw = fetch_bytes(a.source_url)
+            digest = sha256(raw).hexdigest()
         except (RuntimeError, OSError) as exc:
             failures.append(f"{key}: {exc}")
             continue
@@ -534,6 +543,12 @@ def recheck_attachments(c: Catalog, artifact_ids: list[str]):
             failures.append(
                 f"{key}: download digest mismatch (got {digest}, expected {a.sha256})"
             )
+        elif a.artifact_role == "material_list" and extension == ".xlsx":
+            items = [e for e in c.evidence.values() if e.artifact_id == key]
+            try:
+                check_material_cells(raw, a, items)
+            except ValueError as exc:
+                failures.append(f"{key}: {exc}")
     if failures:
         raise ValueError("\n".join(failures))
 

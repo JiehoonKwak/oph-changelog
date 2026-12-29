@@ -3,9 +3,11 @@ import subprocess
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from openpyxl import Workbook
 from pydantic import ValidationError
 
 from oph_changelog.compile_db import compile_db, delta, populate
@@ -77,6 +79,30 @@ def test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest(
         ValueError, match="mohw-222-comparison: download digest mismatch"
     ):
         recheck_attachments(catalog, [notice.artifact_id])
+
+
+def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, monkeypatch):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "별지1. 본인일부부담"
+    sheet["H5"], sheet["I5"] = 550000, 561000
+    data = BytesIO()
+    book.save(data)
+    raw = data.getvalue()
+    monkeypatch.setattr("oph_changelog.verify.fetch_bytes", lambda url: raw)
+
+    item = catalog.evidence["ex-press-transition"]
+    notice = catalog.artifacts[item.artifact_id]
+    notice.sha256 = item.artifact_sha256 = sha256(raw).hexdigest()
+    span = item.claim_spans[0]
+    item.claim_spans = [span]
+    span.artifact_sha256 = notice.sha256
+    span.locator, span.quote_or_value = f"{sheet.title}!I5", 561000
+    recheck_attachments(catalog, [item.artifact_id])
+
+    span.locator = f"{sheet.title}!H5"
+    with pytest.raises(ValueError, match=r"ex-press-transition.*!H5"):
+        recheck_attachments(catalog, [item.artifact_id])
 
 
 def test_digest_cannot_be_borrowed(catalog):
