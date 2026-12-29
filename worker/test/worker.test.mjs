@@ -173,10 +173,18 @@ test("a scheduled delisting survives a price change published later", async () =
   const deleted = await query("2013-06-01", "2013-02-19");
   assert.equal(deleted.evidence[0].structured_payload.regulatory_finding, "delisted");
   const repriced = await query("2013-04-01", "2013-03-18");
+  assert.equal(repriced.valid_to, "2013-05-31");
   assert.deepEqual(
     repriced.evidence.map((e) => e.structured_payload.listed_ceiling_krw).filter(Number.isFinite),
     [96610],
   );
+});
+
+test("a published material expiry still applies before the next price is public", async () => {
+  const result = await call("get_crosswalk_as_of", {
+    entity_id: "device:lacrimal_intubation_set", as_of: "2027-01-01", known_at: "2026-12-27",
+  });
+  assert(!result.assertions.some((r) => r.qualifiers.material_code === "I0201073"));
 });
 
 test("RVO boundary includes CRVO only from Nov 1 and keeps the 8 mg gap separate", async () => {

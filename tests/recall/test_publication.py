@@ -405,6 +405,11 @@ def test_announced_delisting_bounds_the_price_before_an_intervening_repricing(sn
             if "listed_ceiling_krw" in e["structured_payload"]
         ] == [96610]
         assert april["valid_to"] == "2013-05-31"
+        # Only the comparison workbook contains both prices on this row.
+        comparison, = (
+            e for e in april["evidence"] if "listed_ceiling_krw" in e["structured_payload"]
+        )
+        assert comparison["source_url"].endswith("list_no=321591&seq=3")
 
 
 def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
