@@ -15,6 +15,8 @@ entity_ids:
   - proc:phacoemulsification
   - proc:ophthalmic_biometry
   - proc:keratometry
+  - proc:electroretinography
+  - proc:visual_evoked_potential
 as_of: 2027-01-01
 title_ko: 백내장 수술 포괄수가와 인공수정체 비용
 summary_ko: 단안 소절개 수술의 질병군별 수가와 렌즈 비용을 빼는 조건을 살펴본다. 소아 피기백 예외와 다초점 렌즈의 실손보험 보상 범위, 수술 전 설명도 함께 다룬다.
@@ -38,6 +40,14 @@ C05100과 C05101을 가르는 기준은 합병증이나 동반상병의 중증�
 2020년 9월 1일 기존 초음파 계측 코드 EB413과 비급여 레이저 간섭계 코드 EZ797이 삭제됐다. 같은 날부터 질병군 진료 중 시행한 나780의 해당 점수를 세부 인정기준에 따라 추가 산정한다. 2027년 1월 1일에는 이 조항의 번호가 제30항에서 제29항으로 바뀌고 산정 방식은 유지된다. {{biometry-methods}} {{biometry-drg-2020}} {{biometry-drg-2027}}
 
 심평원 2026년 1월판 기준으로 편측 초음파 계측은 402.65점, 레이저 간섭계 계측은 498.50점이다. 각막곡률측정(E6870)은 55.84점이다. {{act-e7800-2026}} {{act-e7801-2026}} {{act-e6870-2026}}
+
+## 백내장 수술 전 망막전위도와 시각유발전위
+
+심한 백내장으로 수술 전 잠재시력을 평가할 때는 망막전위도검사(나668-1)를 인정한다. 양안을 검사해도 1회만 산정한다. {{cataract-preop-erg-2008}} {{cataract-preop-erg-2019}} {{erg-indications-2008}} {{erg-indications-2019}} {{act-e6685-2026}} {{act-e6686-2026}}
+
+심평원이 2015년 8월 공개한 초기 백내장 두 사례에서는 안저 촬영이 가능했고 시신경 이상도 확인되지 않았다. 두 사례 모두 망막전위도검사와 전체시야 시각유발전위검사를 인정하지 않았다. {{cataract-preop-erg-2008}} {{cataract-preop-vep}}
+
+Jet 전극과 기록지는 별도 산정하지 않는다. 2017년에 삭제된 것은 치료재료 편의 중복 조항이다. {{erg-material-duplicate}} {{erg-indications-2019}}
 
 ## 다초점 인공수정체와 제외금액
 

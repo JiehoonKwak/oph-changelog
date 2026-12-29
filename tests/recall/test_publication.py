@@ -344,6 +344,13 @@ def test_visual_test_denials_follow_publication_and_outlive_a_fee_book(snapshot)
                 if item["role"] == "precedent"
             }
 
+        for procedure in ("proc:electroretinography", "proc:visual_evoked_potential"):
+            assert not cases(procedure, date(2015, 8, 30))
+            assert cases(procedure, date(2015, 8, 31)) == {
+                "preop-erg-vep-2015-a": "denied",
+                "preop-erg-vep-2015-b": "denied",
+            }
+
         before = date(2024, 3, 28)
         public = date(2024, 3, 29)
         assert not cases("proc:keratometry", before)
