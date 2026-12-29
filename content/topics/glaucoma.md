@@ -8,6 +8,8 @@ entity_ids:
   - proc:migs
   - device:trabecular_microstent
   - device:istent
+  - device:istent_inject
+  - device:preserflo
   - device:xen_gel_implant
   - device:ex_press
   - proc:glaucoma_aqueous_tube
@@ -18,7 +20,7 @@ entity_ids:
   - endpoint:iop
 as_of: 2027-01-01
 title_ko: 녹내장 스텐트와 섬유주절제술, 복합점안제
-summary_ko: 슈렘관과 결막하 스텐트의 평가 대상과 본인부담률을 비교하고, iStent·XEN·EX-PRESS의 등재 당시 재료코드를 짚는다. 복합점안제는 제형과 제품코드별로 구분한다.
+summary_ko: 슈렘관과 결막하 스텐트의 평가 대상과 본인부담률을 비교하고, iStent·iStent inject·XEN·EX-PRESS의 재료코드와 상한금액 변화를 짚는다. 복합점안제는 제형과 제품코드별로 구분한다.
 ---
 
 ## 슈렘관과 결막하 스텐트의 청구 구분
@@ -28,15 +30,22 @@ summary_ko: 슈렘관과 결막하 스텐트의 평가 대상과 본인부담률
 - 슈렘관 삽입술은 자504차(1) S5039, 치료재료 중분류는 250098이다. 2017년 9월 선별급여로 신설됐다. {{schlemm-2017}} {{schlemm-rate-2017}} {{stent-routes-2020}} {{schlemm-copay}} 신의료기술 평가 대상은 부작용 등으로 약을 쓸 수 없는 개방각녹내장 환자다. {{schlemm-hta}}
 - 결막하 삽입술은 2020년 2월 자504차(2) S5038로 추가됐다. 치료재료 중분류는 250177이다. {{stent-routes-2020}} {{subconj-copay}} 약물치료로 안압이 조절되지 않는 환자에서 단독 수술과 백내장 병합수술의 효과를 평가했다. 이 평가만으로 동시수술 청구 방법을 판단할 수는 없다. {{subconj-hta}}
 
-## 제품별 등재 당시 코드와 상한금액
+## 스텐트와 방수유출관의 품목별 상한금액
 
-등재 당시 1개당 상한금액은 슈렘관용 iStent(I0601073)가 2017년 9월 990,000원, 결막하용 XEN GEL IMPLANT(I0602093)가 2020년 2월 1,200,000원이었다. 두 제품 모두 당시 본인부담률은 50%였다. 실제 청구 전에는 진료일의 상한금액과 산정 조건을 확인한다. {{listing-i0601073}} {{listing-i0602093}}
+슈렘관용 iStent(I0601073)는 2017년 9월, 결막하용 XEN GEL IMPLANT(I0602093)는 2020년 2월에 등재됐다. {{listing-i0601073}} {{listing-i0602093}} 2020년 10월 추가된 iStent inject(I0601173)는 기존 iStent와 코드가 다르다. {{material-i0601173-2020}}
 
 EX-PRESS는 방수유출관삽입술용 재료다. 2020년 12월 행위코드 SZ670은 그대로 두고 비급여 조670에서 급여 자504타로 옮겼다. {{tube-code-2020}} 재료코드는 비급여 BI0702EB에서 본인일부부담 I0603009로 바뀌었다. 자504차 스텐트의 본인부담률 50%를 적용하면 안 된다. {{ex-press-transition}} 신의료기술 평가 대상은 약물로 조절되지 않는 개방각녹내장·가성탈락녹내장·색소성녹내장 환자다. {{tube-hta}}
 
+2026년 4월 27일 환율 조정으로 1개당 상한금액이 다음과 같이 올랐다. 실제 청구액과 환자 부담액은 별도로 확인해야 한다. {{material-i0601073-2026}}
+
+- iStent는 1,049,400원에서 1,070,380원으로, iStent inject는 1,364,220원에서 1,391,500원으로 올랐다. {{material-i0601073-2026}} {{material-i0601173-2026}}
+- XEN GEL IMPLANT는 1,272,000원에서 1,297,440원으로, EX-PRESS는 583,000원에서 594,660원으로 올랐다. {{material-i0602093-2026}} {{material-i0603009-2026}}
+
+선별급여 중분류표와 환율 조정표만으로 PRESERFLO MicroShunt와 Hydrus의 개별 품목 등재 여부를 확인할 수 없다. 비급여로 단정해서도 안 된다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+
 ## 백내장 동시수술과 진행성 녹내장의 5년 결과
 
-HORIZON은 백내장과 원발개방각녹내장이 있는 눈에서 백내장 수술에 Hydrus를 추가했을 때의 효과를 살폈다. 5년 뒤 약 없이 안압이 18 mmHg 이하인 눈은 병합수술군의 49.5%, 백내장 수술 단독군의 33.8%였다. {{horizon-five-years}} Hydrus의 국내 개별 품목 등재 여부와 백내장 동시수술 시 산정 기준은 확인하지 못했다. {{hydrus-product-gap}}
+HORIZON은 백내장과 원발개방각녹내장이 있는 눈에서 백내장 수술에 Hydrus를 추가했을 때의 효과를 살폈다. 5년 뒤 약 없이 안압이 18 mmHg 이하인 눈은 병합수술군의 49.5%, 백내장 수술 단독군의 33.8%였다. {{horizon-five-years}} 국내 백내장 동시수술 시 Hydrus의 산정 기준은 확인하지 못했다. {{hydrus-product-gap}}
 
 TAGS에서는 진행성 개방각녹내장을 처음 진단받은 환자를 대상으로 첫 치료를 비교했다. 5년 뒤 평균 안압은 섬유주절제술군 12.07 mmHg, 약물치료군 14.76 mmHg였다. 일차 평가변수인 시각 관련 삶의 질에서는 두 군 간 유의한 차이가 없었다. {{tags-five-years}}
 

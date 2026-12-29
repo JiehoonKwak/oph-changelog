@@ -114,3 +114,5 @@
 {"entity_id":"device:xen_gel_implant","entity_type":"device","names":{"ko":"젠 젤 임플란트","en":"XEN GEL IMPLANT"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0602093"}}
 {"entity_id":"device:ex_press","entity_type":"device","names":{"ko":"엑스프레스","en":"EX-PRESS"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0603009"}}
 {"entity_id":"proc:glaucoma_aqueous_tube","entity_type":"procedure","names":{"ko":"녹내장 방수유출관삽입술","en":"Glaucoma aqueous tube insertion"},"subspecialties":["glaucoma"],"external_ids":{"hira_procedure_code":"SZ670"}}
+{"entity_id":"device:istent_inject","entity_type":"device","names":{"ko":"아이스텐트 인젝트","en":"iStent inject"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601173"}}
+{"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt"},"subspecialties":["glaucoma"]}
