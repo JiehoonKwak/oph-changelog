@@ -280,14 +280,14 @@ def _assertions(c):
                 artifact = c.artifacts[e.artifact_id]
                 event = c.events[artifact.event_id]
                 available = artifact.published_at
-                if e.structured_payload.scope == "device_use_snapshot":
-                    # A permit date does not date the unversioned intended-use wording.
+                if e.structured_payload.scope in {"device_use_snapshot", "device_model_snapshot"}:
+                    # A permit date does not establish when an undated model list or use took effect.
                     available = artifact.retrieved_at.astimezone(ZoneInfo("Asia/Seoul")).date()
                     _require(
                         artifact.source_id == "mfds_devices"
                         and a.track == "mfds_label"
                         and a.observed_at == a.valid_from == available,
-                        "undated device use must start at its registry snapshot",
+                        "undated device details must start at their registry snapshot",
                     )
                 support_dates.append(available)
                 _require(

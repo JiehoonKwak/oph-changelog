@@ -23,8 +23,14 @@ function ruleHeading(rule, finding, listing) {
   if (rule.qualifiers.scope === "source_comparison")
     return `판본 대조 (${rule.observed_at} 공개)`;
   const facts = rule.supporting_evidence_ids.map((id) => evidence[id]);
-  if (facts.some((fact) => fact.structured_payload.scope === "device_use_snapshot"))
-    return `${finding || "등록 사용목적"} (${rule.observed_at} 확인)`;
+  const snapshot = facts.find((fact) =>
+    ["device_use_snapshot", "device_model_snapshot"].includes(fact.structured_payload.scope),
+  );
+  if (snapshot) {
+    const label = snapshot.structured_payload.scope === "device_model_snapshot"
+      ? "등록 모델" : "등록 사용목적";
+    return `${finding ? finding + " · " : ""}${label} (${rule.observed_at} 확인)`;
+  }
   // A HIRA list or fee book dates the reference, not the item's first listing.
   if (facts.some((fact) =>
     fact.structured_payload.regulatory_finding === "noncovered_listing" &&
