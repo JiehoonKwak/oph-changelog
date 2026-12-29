@@ -6,9 +6,11 @@ from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 
 import pytest
+from bs4 import BeautifulSoup
 from openpyxl import Workbook
 
 from oph_changelog.parsers.hira_drg_xlsx import parse_drg_points, parse_drg_zip
@@ -181,6 +183,52 @@ def test_annual_drg_points_match_cited_cells_and_daily_table(snapshot, catalog):
         if row["base_points"] is not None:
             point = points[row["effective_from"], row["code"], row["facility_tier"]]
             assert point["base_points"] == row["base_points"]
+
+
+def test_night_lookup_uses_general_hospital_column_and_actual_patient_share(catalog):
+    cache = TESTS.parent / "synced/raw-cache"
+    manifest = json.loads((TESTS / "fixtures/provenance.json").read_text())
+    paths = {key: cache / name for name, key in manifest.items()}
+    rows = {
+        (f.code, f.stay_days, f.copay_rate_pct): f
+        for f in catalog.fees
+        if f.effective_from == date(2023, 1, 1)
+        and f.time_modifier == "야간공휴"
+        and f.facility_tier == "종합병원"
+    }
+    for days in range(1, 31):
+        first = rows["C05100", days, 20]
+        file = catalog.artifacts[first.artifact_id]
+        assert file.artifact_role == "drg_fee_lookup"
+        # The gross amount is also printed in the lower copay workbooks.
+        for code in ("C05100", "C05101"):
+            f = rows[code, days, 20]
+            assert f.artifact_id == first.artifact_id
+            assert f.total_krw == rows[code, days, 14].total_krw
+            assert f.patient_krw != f.total_krw // 5
+        path = paths[file.artifact_id]
+        if not path.is_file():
+            continue
+        page = BeautifulSoup(path.read_bytes(), "html.parser")
+        query = parse_qs(urlsplit(file.source_url).query)
+        assert page.select_one("[name=adpDt]")["value"] == query["adpDt"][0]
+        assert page.select_one("[name=ngtHolYn][checked]")
+        assert page.select_one("[name=ipatDdcnt] option[selected]")["value"] == str(days)
+        assert page.select_one("[name=qlfCrtrCd] option[selected]").get_text(strip=True) == "본인부담금 20%"
+        labels = [h.get_text(strip=True) for h in page.select("table th")]
+        total = labels.index("종합병원총진료비")
+        patient = labels.index("종합병원본인부담금")
+        for label in page.select("td .phide"):
+            label.decompose()
+        result = {
+            cells[0]: cells
+            for tr in page.select("table tr")
+            if (cells := [td.get_text(strip=True) for td in tr.select("td")])
+        }
+        for code in ("C05100", "C05101"):
+            f = rows[code, days, 20]
+            assert result[code][total] == f"{f.total_krw:,}"
+            assert result[code][patient] == f"{f.patient_krw:,}"
 
 
 def test_undated_layout_reads_the_notice_period_and_leaves_missing_tier_empty(tmp_path):

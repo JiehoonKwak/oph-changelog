@@ -31,7 +31,7 @@ CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REF
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role));
 CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
-CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
+CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,insurer_calculation TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
 PRIMARY KEY(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from,facility_tier)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(indication_entity_id,valid_from);
@@ -155,6 +155,11 @@ def _rows(c):
             "fees",
             dict(
                 row,
+                insurer_calculation=(
+                    "total_krw - patient_krw"
+                    if c.artifacts[f.artifact_id].artifact_role == "drg_fee_lookup"
+                    else None
+                ),
                 nominal_krw=nominal,
                 difference_krw=delta,
                 entity_id="drg:" + f.code.lower(),

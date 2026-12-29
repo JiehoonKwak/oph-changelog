@@ -1,5 +1,5 @@
 {"source_id":"hira","last_success_at":"2026-12-29T06:47:02.109918Z","last_attempt_at":"2026-12-29T06:47:02.109918Z","status":"ok"}
-{"source_id":"hira_drg","last_success_at":"2026-12-29T01:38:52.910035Z","last_attempt_at":"2026-12-29T01:38:52.910035Z","status":"ok"}
+{"source_id":"hira_drg","last_success_at":"2026-12-29T07:41:25.181318Z","last_attempt_at":"2026-12-29T07:41:25.181318Z","status":"ok"}
 {"source_id":"mfds","last_success_at":"2026-12-29T05:12:21.740849Z","last_attempt_at":"2026-12-29T05:12:21.740849Z","status":"ok"}
 {"source_id":"mohw","last_success_at":"2026-12-29T07:20:07.693920Z","last_attempt_at":"2026-12-29T07:20:07.693920Z","status":"ok"}
 {"source_id":"pubmed","last_success_at":"2026-12-29T04:08:56.096523Z","last_attempt_at":"2026-12-29T04:08:56.096523Z","status":"ok"}

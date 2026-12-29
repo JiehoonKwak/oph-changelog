@@ -68,6 +68,7 @@ def test_additive_schema_migration_and_cross_schema_failed_retention(
         )
         .replace("pitfall_warnings TEXT,", "")
         .replace("scheduled_to TEXT,end_observed_at TEXT,", "")
+        .replace("insurer_calculation TEXT,", "")
     )
     with closing(sqlite3.connect(legacy_db, uri=True)) as ldb:
         ldb.executescript("PRAGMA foreign_keys=ON;" + legacy_schema)
@@ -90,14 +91,21 @@ def test_additive_schema_migration_and_cross_schema_failed_retention(
     assert any("ALTER TABLE events ADD COLUMN decision_impact TEXT;" in m for m in plan.migrations)
     assert any("ALTER TABLE assertions ADD COLUMN pitfall_warnings TEXT;" in m for m in plan.migrations)
     assert "ALTER TABLE fees ADD COLUMN end_observed_at TEXT;" in plan.migrations
-    # SQLite supplies NULL for the added columns. Only shortened schedules need a write.
+    assert "ALTER TABLE fees ADD COLUMN insurer_calculation TEXT;" in plan.migrations
+    # Only schedules with an end revision or calculated insurer share need a write.
     fee_updates = [q for q in plan.upserts if q.startswith("INSERT INTO fees ")]
-    assert len(fee_updates) == sum(f.end_observed_at is not None for f in clean_catalog.fees)
+    revised = sum(f.end_observed_at is not None for f in clean_catalog.fees)
+    calculated = sum(
+        clean_catalog.artifacts[f.artifact_id].artifact_role == "drg_fee_lookup"
+        for f in clean_catalog.fees
+    )
+    assert len(fee_updates) == revised + calculated
 
     with closing(sqlite3.connect(legacy_db, uri=True)) as ldb:
         ldb.executescript("PRAGMA foreign_keys=ON;" + plan.sql())
         assert ldb.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert ldb.execute("SELECT count(end_observed_at) FROM fees").fetchone()[0] == len(fee_updates)
+        assert ldb.execute("SELECT count(end_observed_at) FROM fees").fetchone()[0] == revised
+        assert ldb.execute("SELECT count(insurer_calculation) FROM fees").fetchone()[0] == calculated
         ev_cols = {r[1] for r in ldb.execute("PRAGMA table_info(events)").fetchall()}
         assert {"lifecycle_stage", "decision_impact", "before_vs_after_ko", "proposal_notice_number"} <= ev_cols
 

@@ -45,6 +45,7 @@ for (const r of rows) {
     scheduled_to,
     end_observed_at,
     observed_at,
+    insurer_calculation: r.insurer_calculation,
     sheet,
   };
   const key = JSON.stringify(header);
@@ -116,6 +117,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
           <p
             hidden
             data-rate={rate}
+            data-tier={rule.qualifiers.facility_tier}
             data-time={modifier}
             data-start={rule.valid_from}
             data-until={rule.valid_to}
@@ -130,6 +132,9 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       })
     }
   </div>
+  <p id="fee-lookup" role="status" hidden>
+    배포표에 빠진 <a></a>은 심평원에서 따로 조회했습니다. 보험자 부담금은 총진료비에서 본인부담금을 뺀 값입니다.
+  </p>
   <p class="outside" role="status" hidden={initial.length > 0}>
     해당 조건의 일자별 수가표 미확인. 입원일·본인부담 구분·공개일 확인 필요.
   </p>
@@ -262,6 +267,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
     effective_from: string;
     effective_to: string | null;
     observed_at: string;
+    insurer_calculation: string | null;
     scheduled_to: string | null;
     end_observed_at: string | null;
   }[];
@@ -303,15 +309,6 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
   function draw() {
     const day = date.value;
     const cutoff = known.checked ? day : "9999-12-31";
-    for (const gap of document.querySelectorAll<HTMLElement>("#fee-gap p")) {
-      const g = gap.dataset;
-      gap.hidden =
-        g.rate !== rate.value ||
-        !!(g.time && g.time !== time.value) ||
-        day < g.start! ||
-        day > g.until! ||
-        cutoff < g.seen!;
-    }
     const published = schedules.filter(
       (r) =>
         r.code === code.value &&
@@ -331,9 +328,27 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
         return !end || day <= end;
       })
       .sort((a, b) => b.cells[days.value][2] - a.cells[days.value][2]);
+    for (const gap of document.querySelectorAll<HTMLElement>("#fee-gap p")) {
+      const g = gap.dataset;
+      gap.hidden =
+        selected.some((row) => row.facility_tier === g.tier) ||
+        g.rate !== rate.value ||
+        !!(g.time && g.time !== time.value) ||
+        day < g.start! ||
+        day > g.until! ||
+        cutoff < g.seen!;
+    }
     document.querySelector<HTMLElement>("#daily")!.hidden = !selected.length;
     document.querySelector<HTMLElement>(".fee .outside")!.hidden =
       !!selected.length || !!document.querySelector("#fee-gap p:not([hidden])");
+    const supplement = selected.find((r) => r.insurer_calculation);
+    const note = document.querySelector<HTMLElement>("#fee-lookup")!;
+    note.hidden = !supplement;
+    if (supplement) {
+      const link = note.querySelector("a")!;
+      link.href = sources[supplement.artifact_id];
+      link.textContent = `${supplement.facility_tier} 입원 ${days.value}일 금액(${supplement.observed_at} 확인)`;
+    }
     if (!selected.length) return;
 
     const currentTier = tier.value;
@@ -386,7 +401,10 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       b.setAttribute("x", width(insurer));
       b.setAttribute("width", width(patient));
       const item = document.createElement("li");
-      item.textContent = r.sheet + locator;
+      const link = document.createElement("a");
+      link.href = sources[r.artifact_id];
+      link.textContent = r.sheet + locator;
+      item.append(link);
       cells.append(item);
     });
     document.querySelector("#fee-status")!.textContent =

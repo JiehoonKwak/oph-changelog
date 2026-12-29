@@ -187,6 +187,11 @@ try {
         await page.fill("#search", "");
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
+        // A generated calculator response must not replace the underlying notice.
+        assert.equal(
+          await page.locator("#mohw-notice-2022-293 h2 a").getAttribute("href"),
+          artifacts["mohw-2022-293-drg"].source_url,
+        );
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
         await page.fill("#search", "2026-261");
         assert(await visible("#mohw-notice-2026-261"));
@@ -384,7 +389,10 @@ try {
         await page.selectOption("#fee-time", "야간공휴");
         await page.selectOption("#days", "30");
         await page.fill("#as-of", "2023-09-01");
+        await page.check("#known");
+        assert(!(await visible("#fee-lookup")));
         const night = fees.rows.filter(r => r.code === "C05100" && r.stay_days === 30 &&
+          r.observed_at <= "2023-09-01" &&
           r.effective_from === "2023-01-01" && r.time_modifier === "야간공휴" && r.copay_rate_pct === 20);
         assert.equal(night.length, 3);
         assert.deepEqual(await page.locator(".values th").allTextContents(), night.map(r => r.facility_tier));
@@ -394,6 +402,18 @@ try {
         await page.fill("#as-of", "2024-01-01");
         await page.selectOption("#fee-tier", "종합병원");
         assert.match(await history.last().innerText(), /2024-01-01[\s\S]*—\s*—/);
+        await page.uncheck("#known");
+        assert.doesNotMatch(await history.last().innerText(), /2024-01-01[\s\S]*—\s*—/);
+        await page.fill("#as-of", "2023-09-01");
+        assert.equal(await page.locator(".values th").count(), 4);
+        assert(await visible("#fee-lookup"));
+        assert(!(await visible("#fee-gap p:visible")));
+        assert.match(await page.locator("#fee-lookup").innerText(), /2026-12-29.*본인부담금을 뺀 값/);
+        assert.match(await page.locator("#fee-lookup a").getAttribute("href"), /ipatDdcnt=30&/);
+        assert.match(await page.locator(".values").nth(1).innerText(), /종합병원[\s\S]*4,563,930[\s\S]*1,274,490[\s\S]*5,838,420/);
+        await page.selectOption("#days", "1");
+        assert.match(await page.locator("#fee-lookup a").getAttribute("href"), /ipatDdcnt=1&/);
+        assert.match(await page.locator(".values").nth(1).innerText(), /종합병원[\s\S]*299,220/);
         // Admission-day amounts and notice points have different historical coverage.
         await page.selectOption("#points-code", "C05100");
         await page.selectOption("#points-tier", "의원");

@@ -254,6 +254,33 @@ test("Fee result cites the exact operational row and follows the parent event", 
   assert.deepEqual(await rest.json(), alternative);
 });
 
+test("Night DRG lookup dates and payer calculation survive REST and MCP", async () => {
+  const args = {
+    code: "C05101", as_of: "2023-12-31", facility_tier: "종합병원",
+    time_modifier: "야간공휴", stay_days: 30, copay_rate_pct: 20,
+  };
+  for (const known_at of ["2026-12-28", "2026-12-29"]) {
+    const params = { ...args, known_at };
+    const result = await call("get_drg_fees", params);
+    const rest = await http("/api/as-of?" + new URLSearchParams(params));
+    assert.deepEqual(await rest.json(), result);
+    if (known_at === "2026-12-28") {
+      assert.equal(result.status, "no_match");
+      assert.deepEqual(result.fees, []);
+      continue;
+    }
+    assert.equal(result.fees.length, 1);
+    const [fee] = result.fees;
+    citation(fee);
+    assert.equal(fee.total_krw, 5998000);
+    assert.equal(fee.patient_krw, 1299680);
+    assert.equal(fee.insurer_krw, 4698320);
+    assert.equal(fee.insurer_calculation, "total_krw - patient_krw");
+    assert.equal(fee.published_at, known_at);
+    assert.equal(new URL(fee.source_url).searchParams.get("ipatDdcnt"), "30");
+  }
+});
+
 test("Bad dates and mixed filters fail, missing fees have no invented citation", async () => {
   const args = { code: "C05100", as_of: "2027-02-29" };
   assert.equal((await rpc("tools/call", { name: "get_drg_fees", arguments: args })).isError, true);

@@ -245,7 +245,8 @@ def test_drg_payers_and_effective_dates(db, snapshot):
     with duckdb.connect() as con:
         rows = con.execute(
             """SELECT effective_from,code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
-           FROM read_parquet(?) GROUP BY effective_from,code ORDER BY effective_from,code""",
+           FROM read_parquet(?) WHERE insurer_calculation IS NULL
+           GROUP BY effective_from,code ORDER BY effective_from,code""",
             [str(snapshot.parent / "parquet/fees.parquet")],
         ).fetchall()
         assert rows == [
@@ -260,6 +261,38 @@ def test_drg_payers_and_effective_dates(db, snapshot):
             ]
             for code in ("C05100", "C05101")
         ]
+
+
+def test_missing_2023_night_rows_only_appear_with_the_dated_hira_lookup(db, snapshot):
+    with duckdb.connect() as con:
+        assert con.execute(
+            """SELECT code,count(distinct stay_days),min(stay_days),max(stay_days),
+                sum(abs(total_krw-insurer_krw-patient_krw))
+            FROM read_parquet(?) WHERE insurer_calculation = 'total_krw - patient_krw'
+            GROUP BY code ORDER BY code""",
+            [str(snapshot.parent / "parquet/fees.parquet")],
+        ).fetchall() == [("C05100", 30, 1, 30, 0), ("C05101", 30, 1, 30, 0)]
+
+    for code, stay, total, patient in [
+        ("C05100", 1, 1500140, 299220),
+        ("C05101", 1, 1659730, 324410),
+        ("C05100", 30, 5838420, 1274490),
+        ("C05101", 30, 5998000, 1299680),
+    ]:
+        filters = {
+            "entity_id": "drg:" + code.lower(), "facility": "종합병원", "stay_days": stay,
+            "modifier": "야간공휴", "copay": 20,
+        }
+        day = date(2023, 6, 1)
+        assert not as_of(db, day, known_at=date(2026, 12, 28), **filters)["fees"]
+        (fee,) = as_of(db, day, known_at=date(2026, 12, 29), **filters)["fees"]
+        assert (fee["total_krw"], fee["patient_krw"], fee["insurer_krw"]) == (
+            total, patient, total - patient,
+        )
+        assert fee["insurer_calculation"] == "total_krw - patient_krw"
+        assert fee["nominal_krw"] is fee["points_locator"] is None
+        assert f"&ipatDdcnt={stay}&" in fee["source_url"]
+        assert fee["event_id"] == "mohw-notice-2022-293"
 
 
 def test_rare_disease_drg_uses_admission_day_for_copay_cut(db):

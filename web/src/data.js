@@ -117,7 +117,7 @@ export function humanUrl(file) {
 export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
-    files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) => f.artifact_role !== "drg_fee_lookup" && f.filename_raw.toLowerCase().endsWith(".html")) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
   );
@@ -221,6 +221,7 @@ export function citationLabel(file) {
     const label = /\.pdf$/i.test(file.filename_raw) ? "AJCC 부위별 판본표" : "ACS 개정 안내";
     return label + " " + file.published_at;
   }
+  if (file.artifact_role === "drg_fee_lookup") return file.filename_raw.replace(/\.html$/, "");
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;

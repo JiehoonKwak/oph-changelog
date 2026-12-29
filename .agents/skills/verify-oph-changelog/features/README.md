@@ -21,6 +21,7 @@ For direct PDF, HWP, HWPX, XLS, XLSX and ZIP attachments, run `uv run oph verify
 - Covers: `web/**`, `content/**`, `data/**` @ 324ea5e
 - Tier: render
 - Positive control: `uv run oph compile && (cd web && npm run build && npm run test:ui)` renders all 12 static pages across `1440px` and `390px` in light and dark themes with zero console/page errors, accurate `as-of` / `known-at` transitions, DRG fee table/chart accuracy (`1,037,190`), and clickable precedent citations.
+- For 2023 C05100/C05101 general hospital night or holiday stays at 20%, retain the workbook gap under a same-day cutoff. Retrospective results link the matching HIRA lookup for each stay length and label the calculated insurer share. Check the source-generation boundary in `tests/recall/test_engine.py` and `worker/test/worker.test.mjs`. `tests/recall/test_drg.py` compares all available cached responses with their exact columns.
 - Negative control: Simulated `upstream-failure` in a clean worktree (`test_real_cli_clean_checkout_with_baseline_and_astro_failure_render`) fails without `--baseline` and renders visible `수집 실패` + `시도` status on `/sources/index.html` with `--baseline`.
 
 ## 4. Deterministic Signal Collection & Clause Diff CLI

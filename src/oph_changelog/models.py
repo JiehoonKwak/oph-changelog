@@ -182,6 +182,7 @@ class Artifact(Record):
         "prenotice_draft",
         "amendment_table",
         "operational_fee_table",
+        "drg_fee_lookup",
         "price_master",
         "material_list",
         "committee_minutes",
