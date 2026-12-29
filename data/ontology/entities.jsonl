@@ -251,3 +251,5 @@
 {"entity_id":"disease:central_retinitis","entity_type":"disease","names":{"ko":"중심성 망막염","en":"Central retinitis"},"subspecialties":["retina"]}
 {"entity_id":"disease:neovascular_glaucoma","entity_type":"disease","names":{"ko":"신생혈관녹내장","en":"Neovascular glaucoma","aliases_ko":["NVG"]},"subspecialties":["glaucoma","retina"]}
 {"entity_id":"disease:coloboma_cnv","entity_type":"disease","names":{"ko":"눈 콜로보마 관련 맥락막신생혈관","en":"Coloboma-associated choroidal neovascularization"},"subspecialties":["retina","pediatric_strabismus"]}
+{"entity_id":"device:primary_o","entity_type":"device","names":{"ko":"맞춤형 인공안와연 PRIMARY-O","en":"PRIMARY-O custom orbital implant","aliases_ko":["인공안와연","커스메디"],"aliases_en":["PRIMARY-O","BC8002QH"]},"subspecialties":["oncology_trauma","oculoplastics_orbit"]}
+{"entity_id":"disease:orbital_rim_or_floor_defect","entity_type":"disease","names":{"ko":"안와연·안와저 결손","en":"Orbital rim or floor defect","aliases_ko":["안와연 결손","안와저 결손"]},"subspecialties":["oncology_trauma","oculoplastics_orbit"]}
