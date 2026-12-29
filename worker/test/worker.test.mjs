@@ -143,6 +143,27 @@ test("Entity search uses literal aliases, specialties and real references", asyn
   assert.deepEqual((await call("search_entities", { query: "%" })).entities, []);
 });
 
+test("Exact procedure and fee codes find their subjects and code-specific references", async () => {
+  for (const [query, subject, code] of [
+    ["s5121", "proc:vitrectomy", "S5121"],
+    ["SS187", "proc:strabismus_surgery", "SS187"],
+    ["C5071006", "proc:aqp4_antibody", "C5071006"],
+  ]) {
+    const { entities } = await call("search_entities", { query });
+    assert.equal(entities.length, 1, query);
+    assert.equal(entities[0].entity_id, subject);
+    const ref = entities[0].latest_reference;
+    citation(ref);
+    const item = db.prepare("SELECT structured_payload FROM evidence WHERE evidence_id=?")
+      .get(ref.evidence_id);
+    const fact = JSON.parse(item.structured_payload);
+    assert.equal(fact.edi_act_code ?? fact.edi_fee_code, code);
+    if (code === "S5121") assert.equal(fact.relative_points, 12269.40);
+  }
+  const unrelated = { query: "S5121", subspecialty: "glaucoma" };
+  assert.equal((await call("search_entities", unrelated)).status, "no_match");
+});
+
 test("Vabysmo vial joins product-specific coverage and labels without the syringe price", async () => {
   const query = async (entity_id) =>
     (await call("get_crosswalk_as_of", { entity_id, as_of: "2026-04-01" })).assertions;

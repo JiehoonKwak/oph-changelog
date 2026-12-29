@@ -397,6 +397,8 @@ const trackShort = {
     const target = document.getElementById(location.hash.slice(1));
     if (!target?.dataset.indication) return;
     indication.value = target.dataset.indication;
+    if (target.dataset.to && target.dataset.to < date.value)
+      date.value = target.dataset.to;
     showDay();
     if (!target.hidden) target.scrollIntoView({ block: "center" });
   }
