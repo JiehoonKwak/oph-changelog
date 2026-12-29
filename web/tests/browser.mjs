@@ -182,6 +182,12 @@ try {
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
+        await page.fill("#search", "2018-256");
+        const toric = page.locator("#mohw-notice-2018-248");
+        assert(await toric.isVisible());
+        assert.equal(await page.locator("#mohw-notice-2018-256").count(), 0);
+        assert.equal(await toric.locator(".files a").count(), 3);
+        assert.match(await toric.locator("h2 a").getAttribute("href"), /list_no=346823&seq=1/);
         await page.fill("#search", "2026-261");
         assert(await visible("#mohw-notice-2026-261"));
         await page.locator('[data-cfilter="case"]').click();
@@ -315,6 +321,11 @@ try {
         assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        const corrections = await page.locator(
+          '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',
+        ).allTextContents();
+        assert.equal(corrections.length, 2);
+        for (const label of corrections) assert.match(label, /제2018-256호/);
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");
