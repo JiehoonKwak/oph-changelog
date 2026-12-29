@@ -65,7 +65,7 @@ export function humanUrl(file) {
     if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
   }
   if (file.source_id === "pmc") {
-    const id = new URL(file.source_url).searchParams.get("id");
+    const id = new URL(file.source_url).searchParams.get("id")?.replace(/^PMC/i, "");
     if (id) return `https://pmc.ncbi.nlm.nih.gov/articles/PMC${id}/`;
   }
   return file.source_url;
@@ -170,6 +170,10 @@ export function citationLabel(file) {
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
   if (file.source_id === "pmc") return file.filename_raw.replace(/\.xml$/, "");
+  if (file.source_id === "ajcc") {
+    const label = /\.pdf$/i.test(file.filename_raw) ? "AJCC 부위별 판본표" : "ACS 개정 안내";
+    return label + " " + file.published_at;
+  }
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;
@@ -189,7 +193,8 @@ export function citationLabel(file) {
   const annex = name.match(/^\[([^\]]+)\]/)?.[1];
   const kind = annex || ({
     qa_doc: "질의응답",
-    operational_fee_table: "일자별 수가표",
+    operational_fee_table: file.source_id === "hira_drg" ? "일자별 수가표"
+      : file.source_id === "nhis_noncovered" ? "비급여 보고 안내" : "건강보험요양급여비용",
     amendment_table: "신구대비표",
     guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
     material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
