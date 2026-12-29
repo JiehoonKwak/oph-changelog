@@ -233,127 +233,120 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
     baseline_db = tmp_path / "baseline.db"
     compile_db(clean_catalog, baseline_db)
 
-    # Fresh temporary worktree (zero build/ directory)
+    # Copy one coherent snapshot, including pending provenance and data edits.
+    # A detached HEAD plus working-tree tests mixes incompatible snapshots.
     wt = tmp_path / "wt"
-    subprocess.run(
-        ["git", "worktree", "add", "--detach", str(wt), "HEAD"],
+    subprocess.run(["git", "init", "-q", str(wt)], check=True)
+    public_files = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=repo_root,
-        check=True,
-        capture_output=True,
     )
-    try:
-        # Sync current working-tree tests so pre-commit runs test the latest fixtures
-        shutil.rmtree(wt / "tests")
-        shutil.copytree(repo_root / "tests", wt / "tests")
+    for name in public_files.decode().split("\0"):
+        if name and (repo_root / name).is_file():
+            (wt / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(repo_root / name, wt / name)
 
-        # Seed healthy baseline sources, then simulate failed HIRA fetch using real check_sources()
-        sources_file = wt / "data" / "events" / "sources.jsonl"
-        _write_sources(sources_file, clean_catalog.sources)
-        orig = Catalog.read(wt / "data")
-        check_sources(
-            sources_file,
-            only={"hira"},
-            now=orig.sources["hira"].last_attempt_at + timedelta(hours=1),
-            probe=lambda _url: 500,
+    # Seed healthy baseline sources, then simulate failed HIRA fetch using real check_sources()
+    sources_file = wt / "data" / "events" / "sources.jsonl"
+    _write_sources(sources_file, clean_catalog.sources)
+    orig = Catalog.read(wt / "data")
+    check_sources(
+        sources_file,
+        only={"hira"},
+        now=orig.sources["hira"].last_attempt_at + timedelta(hours=1),
+        probe=lambda _url: 500,
+    )
+    # Without --baseline, real CLI MUST reject
+    no_base = subprocess.run(
+        ["uv", "run", "--project", str(repo_root), "oph", "compile"],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert no_base.returncode != 0
+    assert "requires a previous snapshot" in no_base.stderr
+
+    # With --baseline, real CLI verify MUST pass
+    ver = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--project",
+            str(repo_root),
+            "oph",
+            "verify",
+            "--baseline",
+            str(baseline_db),
+        ],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ver.returncode == 0, ver.stderr
+    assert "hira upstream-failure" in ver.stdout
+
+    # Full pytest suite MUST also pass on a clean failed-source checkout when OPH_BASELINE_DB is set
+    suite = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--project",
+            str(repo_root),
+            "pytest",
+            "-q",
+            "-k",
+            "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render",
+        ],
+        cwd=wt,
+        env=os.environ | {"OPH_BASELINE_DB": str(baseline_db)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert suite.returncode == 0, suite.stdout + "\n" + suite.stderr
+
+    # With --baseline, real CLI compile MUST pass
+    comp = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--project",
+            str(repo_root),
+            "oph",
+            "compile",
+            "--baseline",
+            str(baseline_db),
+        ],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert comp.returncode == 0, comp.stderr
+
+    # Verify compiled web JSON always exposes failure status
+    web_ref = json.loads((wt / "build" / "web" / "reference.json").read_text())
+    assert web_ref["sources"]["hira"]["status"] == "upstream-failure"
+
+    # Verify built Astro /sources/ renders visible failure status ("수집 실패" + "시도")
+    if (repo_root / "web" / "node_modules").exists():
+        shutil.copytree(
+            repo_root / "web" / "node_modules",
+            wt / "web" / "node_modules",
+            symlinks=True,
         )
-        # Without --baseline, real CLI MUST reject
-        no_base = subprocess.run(
-            ["uv", "run", "--project", str(repo_root), "oph", "compile"],
-            cwd=wt,
+        built = subprocess.run(
+            ["npm", "run", "build"],
+            cwd=wt / "web",
             capture_output=True,
             text=True,
             check=False,
         )
-        assert no_base.returncode != 0
-        assert "requires a previous snapshot" in no_base.stderr
-
-        # With --baseline, real CLI verify MUST pass
-        ver = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--project",
-                str(repo_root),
-                "oph",
-                "verify",
-                "--baseline",
-                str(baseline_db),
-            ],
-            cwd=wt,
-            capture_output=True,
-            text=True,
-            check=False,
+        assert built.returncode == 0, built.stderr
+        sources_html = (wt / "web" / "dist" / "sources" / "index.html").read_text(
+            encoding="utf-8"
         )
-        assert ver.returncode == 0, ver.stderr
-        assert "hira upstream-failure" in ver.stdout
-
-        # Full pytest suite MUST also pass on a clean failed-source checkout when OPH_BASELINE_DB is set
-        suite = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--project",
-                str(repo_root),
-                "pytest",
-                "-q",
-                "-k",
-                "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render",
-            ],
-            cwd=wt,
-            env=os.environ | {"OPH_BASELINE_DB": str(baseline_db)},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert suite.returncode == 0, suite.stdout + "\n" + suite.stderr
-
-        # With --baseline, real CLI compile MUST pass
-        comp = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--project",
-                str(repo_root),
-                "oph",
-                "compile",
-                "--baseline",
-                str(baseline_db),
-            ],
-            cwd=wt,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert comp.returncode == 0, comp.stderr
-
-        # Verify compiled web JSON always exposes failure status
-        web_ref = json.loads((wt / "build" / "web" / "reference.json").read_text())
-        assert web_ref["sources"]["hira"]["status"] == "upstream-failure"
-
-        # Verify built Astro /sources/ renders visible failure status ("수집 실패" + "시도")
-        if (repo_root / "web" / "node_modules").exists():
-            shutil.copytree(
-                repo_root / "web" / "node_modules",
-                wt / "web" / "node_modules",
-                symlinks=True,
-            )
-            built = subprocess.run(
-                ["npm", "run", "build"],
-                cwd=wt / "web",
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert built.returncode == 0, built.stderr
-            sources_html = (wt / "web" / "dist" / "sources" / "index.html").read_text(
-                encoding="utf-8"
-            )
-            assert "수집 실패" in sources_html
-            assert "시도" in sources_html
-    finally:
-        subprocess.run(
-            ["git", "worktree", "remove", "--force", str(wt)],
-            cwd=repo_root,
-            check=False,
-            capture_output=True,
-        )
+        assert "수집 실패" in sources_html
+        assert "시도" in sources_html
