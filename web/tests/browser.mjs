@@ -136,6 +136,18 @@ try {
           assert.match(row, /해당 코드 삭제/);
           assert.doesNotMatch(row, /상한 |자료 수록/);
         }
+        await page.fill("#search", "도티몰");
+        assert.equal(await visibleRows.count(), 2);
+        const bottle = visibleRows.filter({ hasText: "643505711" });
+        const tube = visibleRows.filter({ hasText: "643506031" });
+        assert.match(await bottle.innerText(), /자료 수록[\s\S]*상한 11,789원/);
+        assert.match(await tube.innerText(), /자료 수록[\s\S]*상한 763원/);
+        await bottle.click();
+        const bottleDetail = page.locator(".detail-row:visible");
+        await bottleDetail.locator("summary").filter({ hasText: "관련 근거" }).click();
+        const bottleNotes = await bottleDetail.innerText();
+        assert.match(bottleNotes, /벤잘코늄염화물/);
+        assert.doesNotMatch(bottleNotes, /643506031|0\.3 mL/);
         await page.fill("#search", "051500121");
         assert.equal(await visibleRows.count(), 1);
         assert.match(await visibleRows.innerText(), /051500121[\s\S]*상한 198,000원/);
