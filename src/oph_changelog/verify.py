@@ -77,7 +77,6 @@ def scan_file(path: Path, raw: bytes):
         )
     # The repository contract and verifier name the forbidden sources themselves.
     if path.as_posix() not in {
-        "README.md",
         "AGENTS.md",
         "VISION.md",
         ".gitignore",
