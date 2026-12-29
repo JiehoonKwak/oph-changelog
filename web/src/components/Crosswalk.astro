@@ -19,6 +19,22 @@ const states = {
   institution_specific: "기관별 판단",
   disputed: "이견 있음",
 };
+function ruleHeading(rule, finding, listing) {
+  if (rule.qualifiers.scope === "source_comparison")
+    return `판본 대조 (${rule.observed_at} 공개)`;
+  const facts = rule.supporting_evidence_ids.map((id) => evidence[id]);
+  if (facts.some((fact) => fact.structured_payload.scope === "device_use_snapshot"))
+    return `${finding || "등록 사용목적"} (${rule.observed_at} 확인)`;
+  // A HIRA list or fee book dates the reference, not the item's first listing.
+  if (facts.some((fact) =>
+    fact.structured_payload.regulatory_finding === "noncovered_listing" &&
+    fileFor(fact.evidence_id).source_id === "hira",
+  ))
+    return `비급여 목록 (${rule.valid_from} 기준)`;
+  const label = finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[rule.status]);
+  const date = rule.status === "verified" ? rule.valid_from + "부터" : rule.observed_at + " 확인";
+  return `${label} (${date})`;
+}
 const indications = [...new Set(rules.map((a) => a.indication_entity_id))];
 const initial = subjects[topic.subspecialty] || indications[0];
 const presetDates = Object.fromEntries(
@@ -126,7 +142,6 @@ const trackShort = {
                       <strong class="mobile-label">{g.label}</strong>
                       {cellRules.map((a) => {
                         const listing = drugListing(a);
-                        const comparison = a.qualifiers.scope === "source_comparison";
                         const actFee = a.qualifiers.edi_act_code &&
                           evidence[a.supporting_evidence_ids[0]]?.layer === "fee_schedule";
                         const coverage = a.track === "hira_coverage" &&
@@ -136,9 +151,6 @@ const trackShort = {
                         const files = sourcesFor(a);
                         const groupCases = a.linked_precedent_ids.length > 2;
                         const CaseList = groupCases ? "details" : "div";
-                        const snapshot = a.supporting_evidence_ids.some(
-                          (id) => evidence[id].structured_payload.scope === "device_use_snapshot",
-                        );
                         return (
                           <article
                             id={a.assertion_id}
@@ -161,11 +173,7 @@ const trackShort = {
                           >
                             <div class:list={["state", { warning: !verified || !!finding }]}>
                               {g.tracks.length > 1 && `${trackShort[a.track]}, `}
-                              {comparison ? "판본 대조" : finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[a.status])} (
-                              {comparison ? a.observed_at + " 공개" : verified && !snapshot
-                                ? a.valid_from + "부터"
-                                : a.observed_at + " 확인"}
-                              )
+                              {ruleHeading(a, finding, listing)}
                             </div>
                             <p>{a.summary_ko}</p>
                             {a.pitfall_warnings.length > 0 && (
