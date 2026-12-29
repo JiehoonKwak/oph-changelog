@@ -244,7 +244,11 @@ export function citationLabel(file) {
     material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
     price_master: "약제 목록",
   })[file.artifact_role];
-  if (kind) return eventLabel(e) + " (" + kind + ")";
+  if (kind) {
+    const revision = file.attachment_version > 1
+      ? " · " + file.published_at + (name.includes("정정") ? " 정정본" : " 공개본") : "";
+    return eventLabel(e) + " (" + kind + revision + ")";
+  }
   if (!e.notice_number) return eventLabel(e);
   const suffix = file.source_id === "hira" ? "심평원"
     : /\.hwpx?$/i.test(name) && /별지|별표/.test(name) ? "별지"
@@ -380,6 +384,12 @@ function matrixItem(rule) {
     label: [drugListing(rule)?.listed_ceiling_krw != null ? "약제 상한금액" : trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
 }
 
+// One MFDS permit can cover a bottle and unit-dose tubes. Only the exact package
+// can connect a label to a billing code when its label predates the listing.
+function packageCode(rule) {
+  return rule.qualifiers.claim_code ?? entities[rule.subject_entity_id].external_ids.hira_product_code;
+}
+
 export function homeMatrixRows() {
   const rows = [];
   for (const t of topics) {
@@ -388,7 +398,7 @@ export function homeMatrixRows() {
       const a = assertions[id];
       if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
       // A delisted package keeps its own billing code even after the ceiling expires.
-      const key = [a.subject_entity_id, a.indication_entity_id, a.qualifiers.claim_code].join("|");
+      const key = [a.subject_entity_id, a.indication_entity_id, packageCode(a)].join("|");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(a);
     }
@@ -396,7 +406,7 @@ export function homeMatrixRows() {
       const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
       const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
       const lead = items[0];
-      const code = lead.rule.qualifiers.claim_code;
+      const code = packageCode(lead.rule);
       const practice = list.some((a) => a.track === "real_world_practice");
       const notes = list.flatMap((a) => a.pitfall_warnings);
       const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
@@ -429,7 +439,12 @@ export function homeMatrixRows() {
         mainUrl: humanUrl(lead.source),
         terms: [
           keyword([subjId, indId]),
-          ...files.flatMap((f) => [events[f.event_id].title_ko, events[f.event_id].notice_number]),
+          // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
+          ...files.flatMap((f) => {
+            const event = events[f.event_id];
+            return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
+              ? [event.notice_number] : [event.title_ko, event.notice_number];
+          }),
           ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
         ].join(" "),
       });
