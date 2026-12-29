@@ -228,11 +228,8 @@ export function citationLabel(file) {
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
     const type = url.searchParams.get("docType");
-    const kind = type === "EE"
-      ? "효능·효과 이력"
-      : type === "UD"
-        ? "용법·용량 이력"
-        : name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서";
+    const history = { EE: "효능·효과 이력", UD: "용법·용량 이력", NB: "사용상 주의사항 이력" };
+    const kind = history[type] || (name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서");
     return "식약처 " + kind + " " + (url.searchParams.get("itemSeq") || file.published_at);
   }
   if (file.source_id === "mfds_devices")
@@ -302,6 +299,7 @@ const findings = {
   noncovered_listing: ["warn", "비급여 등재"],
   noncovered_with_exceptions: ["warn", "원칙상 비급여"],
   delisted: ["danger", "해당 코드 삭제"],
+  coverage_suspended: ["danger", "급여 중지"],
   selective_benefit: ["warn", "선별급여"],
   selective_for_excess: ["warn", "초과분 선별급여"],
   focused_review: ["warn", "집중심사 대상"],

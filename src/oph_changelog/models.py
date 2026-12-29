@@ -269,6 +269,7 @@ class Facts(Record):
             "noncovered_listing",
             "noncovered_with_exceptions",
             "delisted",
+            "coverage_suspended",
             "selective_benefit",
             "selective_for_excess",
             "focused_review",
