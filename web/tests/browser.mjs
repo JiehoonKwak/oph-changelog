@@ -77,7 +77,7 @@ try {
       }
       if (path === "/") {
         assert(await visible("#home-matrix"));
-        assert.match(await page.locator(".lead-title").innerText(), /1,037,190원.*139,400원/);
+        assert.match(await page.locator(".front-main h1").innerText(), /1,037,190원.*139,400원/);
         const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(allRows >= 4, "Home matrix should render multiple clinical rows");
         assert.equal(
