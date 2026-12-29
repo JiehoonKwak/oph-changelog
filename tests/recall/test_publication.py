@@ -26,6 +26,31 @@ def test_cli_by_indication(snapshot):
     assert rows["hira-8"] == "unverified_gap" and "rvo-2024" not in rows
 
 
+def test_faricimab_has_separate_complete_product_histories(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def facts(product, day):
+            return {
+                a["assertion_id"]: a["subject_entity_id"]
+                for a in as_of(db, day, entity_id="drug:" + product)["assertions"]
+            }
+
+        for day, version in [(date(2023, 10, 1), "2023"), (date(2026, 4, 1), "2026")]:
+            vial = facts("faricimab_vial", day)
+            pfs = facts("faricimab_pfs", day)
+            assert facts("faricimab", day) == vial | pfs
+            assert set(vial.values()) == {"drug:faricimab_vial"}
+            assert not vial.keys() & pfs.keys()
+            for indication in ("namd", "dme"):
+                assert f"mfds-far-vial-{indication}" in vial
+                assert (
+                    f"faricimab-{indication}-2023-184"
+                    if version == "2023"
+                    else f"faricimab-2026-{indication}"
+                ) in vial
+        assert pfs["listing-645001661"] == "drug:faricimab_pfs"
+
+
 def test_vabysmo_pfs_listing_and_criteria(snapshot):
     with closing(readonly(snapshot)) as db:
 
@@ -46,8 +71,16 @@ def test_vabysmo_pfs_listing_and_criteria(snapshot):
         assert gap["status"] == "unverified_gap"
         assert gap["gap_flags"] == ["label_without_reimbursement"]
         rows = [a for a in coverage if a["status"] == "verified"]
-    assert {a["assertion_id"] for a in rows} == {"vabysmo-pfs-namd", "vabysmo-pfs-dme"}
-    for rule in rows:
+    assert {a["assertion_id"] for a in rows} == {
+        "vabysmo-pfs-namd",
+        "vabysmo-pfs-dme",
+        "listing-645001661",
+    }
+    (price,) = [
+        a for a in rows if a["indication_entity_id"] == "proc:intravitreal_injection"
+    ]
+    assert price["assertion_id"] == "listing-645001661"
+    for rule in (a for a in rows if a is not price):
         citations = {e["evidence_id"]: e for e in rule["evidence"]}
         assert citations["listing-645001661"]["event_id"] == "mohw-notice-2026-58"
         assert citations["vabysmo-pfs-basis"]["event_id"] == "mohw-notice-2026-69"
@@ -144,6 +177,7 @@ def test_unrelated_citation_rejected(catalog, tmp_path):
     retina.write_text(retina.read_text() + "\n{{ipl-coverage-gap}}\n")
     with pytest.raises(ValueError, match="invalid topic citations"):
         read_topics(retina.parent, catalog)
+
 
 def test_contemporaneous_laser_warning_and_glaucoma_oct_scope(snapshot):
     with closing(readonly(snapshot)) as db:

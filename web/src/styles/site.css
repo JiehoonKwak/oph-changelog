@@ -1176,7 +1176,7 @@ rect {
   .crosswalk td {
     padding: 12px 10px;
   }
-  .mobile-label {
+  .crosswalk .mobile-label {
     display: block;
     color: var(--muted);
     font-size: 12px;

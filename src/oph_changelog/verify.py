@@ -135,6 +135,15 @@ def _provenance(c):
         "incomplete ontology",
     )
     for entity in c.entities.values():
+        if entity.parent_entity_id:
+            parent = c.entities.get(entity.parent_entity_id)
+            _require(
+                parent is not None
+                and not parent.parent_entity_id
+                and (entity.entity_type, parent.entity_type)
+                in {("drug_product", "drug_ingredient"), ("device", "device")},
+                f"invalid product group: {entity.entity_id}",
+            )
         if entity.market_status_kr:
             _require(
                 entity.market_status_kr.source_id in c.sources,

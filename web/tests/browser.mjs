@@ -111,13 +111,23 @@ try {
         await page.locator('[data-mcat="all"]').click();
         assert.equal(await visibleRows.count(), 1);
         for (const [term, note] of [
-          ["DrNoon Fundus AI", /비급여 등재/],
+          ["DrNoon", /비급여 등재/],
           ["Atropine 0.05%", /적응증 외/],
           ["아달리무맙", /적응증 삭제/],
         ]) {
           await page.fill("#search", term);
           assert.match((await visibleRows.allInnerTexts()).join(" "), note);
         }
+        await page.fill("#search", "DrNoon");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /DrNoon/);
+        await page.fill("#search", "EyeArt");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /EyeArt/);
+        assert.doesNotMatch(await visibleRows.innerText(), /DrNoon/);
+        await page.fill("#search", "파리시맙");
+        const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
+        assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
         await page.fill("#search", "아일리아프리필드시린지 8 mg");
         const pfs = visibleRows.filter({ hasText: "RVO" }).first();
         assert.match(await pfs.innerText(), /급여 미확인/);
@@ -128,6 +138,7 @@ try {
         assert(await visible("#hira-8"));
         await page.goto("/");
         await page.fill("#search", "2026-222");
+        assert((await visibleRows.count()) > 0);
         assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));
         await page.fill("#search", "");
