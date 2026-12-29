@@ -248,6 +248,7 @@ class Facts(Record):
         "drg",
         "rvo_label",
         "device_use_snapshot",
+        "device_model_snapshot",
         "denial",
         "clinical_evidence",
         "coverage",

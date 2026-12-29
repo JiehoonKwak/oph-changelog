@@ -75,7 +75,7 @@ mohw-notice-2017-150: 슈렘관 스텐트 iStent의 치료재료 등재
 mohw-notice-2017-151: 슈렘관 스텐트 삽입술의 행위코드 신설
 mohw-notice-2020-4: 스텐트 삽입술의 슈렘관·결막하 행위코드 구분
 mohw-notice-2020-5: 결막하 스텐트 삽입술의 선별급여 지정
-mohw-notice-2020-18: 결막하 스텐트 XEN의 치료재료 등재
+mohw-notice-2020-18: 결막하 스텐트 XEN의 선별급여 등재와 비젼포커스 RayOne Trifocal의 비급여 등재
 mohw-notice-2020-251: 녹내장 방수유출관삽입술의 급여 전환
 mohw-notice-2020-252: EX-PRESS의 비급여 코드 삭제와 급여 등재
 mohw-notice-2025-55: 녹내장 스텐트 두 술식의 선별급여 평가주기 변경
@@ -83,12 +83,12 @@ mfds-201908209-label-2024: 에이베리스 0.002%의 일회용 제형과 투여 
 mfds-201004551-label-2024: 코솝-에스 일회용 점안액의 허가 범위와 개봉 후 사용
 mohw-notice-2024-234: 에이베리스 일회용 0.3 mL의 급여 목록 등재
 mohw-notice-2026-175: 에이베리스 다회용·일회용 상한금액 인하
-mohw-notice-2018-61: iStent·누관 삽관 재료 상한금액 인하와 인공안와연 PRIMARY-O의 비급여 등재
-mohw-notice-2019-53: iStent와 누관 삽관 재료 상한금액 인상
-mohw-notice-2020-212: iStent inject 등재와 기존 스텐트·누관 삽관 재료 상한금액 변경
-mohw-notice-2021-92: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인하
-mohw-notice-2022-223: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인상
-mohw-notice-2023-54: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인상
+mohw-notice-2018-61: iStent·녹내장 밸브·누관 삽관 재료 가격 인하와 인공안와연 PRIMARY-O 비급여 등재
+mohw-notice-2019-53: iStent·녹내장 밸브·누관 삽관 재료의 상한금액 인상
+mohw-notice-2020-212: iStent inject 등재와 기존 스텐트·녹내장 밸브·누관 삽관 재료 가격 조정
+mohw-notice-2021-92: PAUL 녹내장 임플란트 등재와 녹내장·누관 수술 재료 상한금액 인하
+mohw-notice-2022-223: 녹내장 수술 재료·누관 삽관 재료 상한금액 인상
+mohw-notice-2023-54: 녹내장 수술 재료·누관 삽관 재료 상한금액 인상
 mohw-notice-2025-53: 녹내장 수술 재료·결막이완증 수술용 전극·누관 삽관 재료 상한금액 인상
 mohw-material-fx-2026-04: 녹내장 수술 재료·결막이완증 수술용 전극·누관스텐트 재료의 상한금액 인상
 mohw-notice-2026-240: FCI 녹내장 밸브·각막이식용 트레핀 2품목·누관 삽관 세트 1품목의 급여중지 적용일
@@ -356,9 +356,9 @@ mohw-notice-2013-10: 실거래가 조사로 눈물소관 삽관 세트 I0201011 
 mohw-notice-2013-24: 누관 삽관 세트 I0201046의 6월 삭제
 mohw-notice-2013-183: 누도 실리콘 튜브 I0201024 등재와 기존 재료 상한금액 조정
 mohw-notice-2013-142: 누관 삽관 재료의 환율 연동 인상과 SONG 급여중지 유지
-mohw-notice-2014-43: 누관 삽관 재료의 환율 연동 인하와 SONG 급여중지 유지
+mohw-notice-2014-43: 녹내장 밸브와 누관 삽관 재료의 상한금액 인하, SONG 급여중지 유지
 mohw-notice-2014-187: 실거래가 조사로 누관 삽관 세트 I0201318 상한금액 인하
-mohw-notice-2015-165: 누관 삽관 재료 14품목 상한금액 인상
+mohw-notice-2015-165: 녹내장 밸브와 누관 삽관 재료의 상한금액 인상
 mohw-notice-2015-225: 급여중지 상태인 SONG 누관스텐트의 목록 삭제
 mohw-notice-2016-17: 누관 삽관 세트 I0201003의 5월 삭제
 mohw-notice-2016-43: 바이오옵틱스 누관 삽관 재료 I0201014 등재
@@ -367,3 +367,15 @@ mohw-notice-2017-232: 누액누도실리콘튜브 I0201124 등재
 mohw-notice-2019-120: 누관 삽관 재료 2품목의 2020년 급여중지
 mohw-notice-2022-200: 누관 삽관 재료 NUNCHAKU 등재
 mohw-notice-2023-195: 회수 장치가 있는 OASIS 누관 삽관 세트 등재
+mfds-device-2019006828: 비젼포커스 RayOne Trifocal(RAO603F) 품목허가 · 수허19-357호
+mfds-withdrawal-2019006828: 비젼포커스 RayOne Trifocal(RAO603F) 품목허가 취하 · 수허19-357호
+mfds-device-2025005953: 서광크리스탈 RayOne Trifocal(RAO603F) 품목허가 · 수허25-162호
+mohw-notice-2025-200: 서광크리스탈 RayOne Trifocal의 비급여 등재
+mfds-device-200402542: 미래과학 안구밸브임플란트 품목허가 · 수허04-181호
+mfds-withdrawal-200402542: 미래과학 안구밸브임플란트 품목허가 취하 · 수허04-181호
+mfds-device-200001583: 신한아이텍 Ahmed AGV-S₂ 품목허가 · 수허00-1248호
+mfds-withdrawal-200001583: 신한아이텍 Ahmed AGV-S₂ 품목허가 취하 · 수허00-1248호
+mfds-device-200302735: 신한아이텍 Ahmed Glaucoma Valve Implant 품목허가 · 수허03-1199호
+mfds-device-2020006046: 기산과학 PAUL Glaucoma Implant 품목허가 · 수허20-205호
+mohw-notice-2015-148: 아메드 녹내장 밸브 2품목의 상한금액 조정
+mohw-notice-2019-256: 아메드 FLEXIBLE PLATE의 가치평가와 상한금액 인상

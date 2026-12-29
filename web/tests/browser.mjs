@@ -112,6 +112,7 @@ try {
         assert.equal(await visibleRows.count(), 1);
         for (const [term, note] of [
           ["DrNoon", /비급여 등재/],
+          ["I0601001", /품목허가 취하/],
           ["Atropine 0.05%", /적응증 외/],
           ["아달리무맙", /적응증 삭제/],
         ]) {

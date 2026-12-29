@@ -371,7 +371,9 @@ function matrixCell(list, track) {
       return [["warn", scope + uncertainty[a.status]]];
     }
     return findingsFor(a).map((key) => {
-      if (key === "permit_withdrawn" && items.length > 1) return ["danger", "일부 품목 취하"];
+      // The withdrawal and a later model roster may describe the same permit.
+      if (key === "permit_withdrawn" && items.some((item) => !findingsFor(item).includes(key)))
+        return ["danger", "일부 품목 취하"];
       if (a.qualifiers.scope === "lens-only" && key === "noncovered_with_exceptions")
         return ["warn", "렌즈 비급여 원칙"];
       return findings[key];
