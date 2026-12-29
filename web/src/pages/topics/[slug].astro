@@ -30,8 +30,11 @@ const files = Object.values(artifacts)
   .filter((f) => cited.has(f.event_id))
   .sort((a, b) => b.published_at.localeCompare(a.published_at));
 const body = marked.parse(
-  topic.body.replace(/\{\{([^{}]+)\}\}/g, (_, id) => {
-    return inlineSourcesFor(assertions[id])
+  topic.body.replace(/\{\{[^{}]+\}\}(?:[ \t]+\{\{[^{}]+\}\})*/g, (group) => {
+    const citedFiles = [...group.matchAll(/\{\{([^{}]+)\}\}/g)].flatMap(
+      ([, id]) => inlineSourcesFor(assertions[id]),
+    );
+    return [...new Set(citedFiles)]
       .map((f) => {
         const n = files.indexOf(f) + 1;
         return (
