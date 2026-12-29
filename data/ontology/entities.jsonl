@@ -245,3 +245,5 @@
 {"entity_id":"proc:retinal_cryopexy","entity_type":"procedure","names":{"ko":"망막열공냉동응고술","en":"Retinal cryopexy","aliases_ko":["망막냉동응고술","냉동망막유착술"],"aliases_en":["Retinal cryotherapy","Cryoretinopexy"]},"subspecialties":["retina"]}
 {"entity_id":"proc:epiretinal_membrane_peeling","entity_type":"procedure","names":{"ko":"망막주위막제거술","en":"Epiretinal membrane peeling","aliases_ko":["망막전막박리술","망막전막제거술"],"aliases_en":["ERM peeling","Epiretinal membranectomy"]},"subspecialties":["retina"]}
 {"entity_id":"device:retinal_fixation_materials","entity_type":"device","names":{"ko":"망막고정술용 치료재료","en":"Scleral buckling materials","aliases_ko":["공막돌륭술 재료","실리콘밴드"],"aliases_en":["Scleral buckle","Tantalum clip"]},"subspecialties":["retina"]}
+{"entity_id":"proc:anterior_segment_photography","entity_type":"procedure","names":{"ko":"전안부촬영","en":"Anterior segment photography"},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:conjunctivoplasty","entity_type":"procedure","names":{"ko":"결막성형술","en":"Conjunctivoplasty"},"subspecialties":["cornea_external"]}

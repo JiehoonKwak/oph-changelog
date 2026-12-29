@@ -4,7 +4,7 @@ import json
 import shutil
 import subprocess
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -599,6 +599,95 @@ def test_ophthalmology_casebook_appears_at_publication_before_repository_deposit
             assert precedents == (
                 set() if day.day == 1 else {"strabismus-head-tilt-denial"}
             )
+
+
+@pytest.mark.parametrize(
+    "code,generic,procedure,criterion,issued,effective",
+    [
+        (
+            "E6672", "proc:anterior_segment_photography", "proc:meibography",
+            "meibography-code", date(2020, 11, 30), date(2020, 12, 1),
+        ),
+        (
+            "S5346", "proc:conjunctivoplasty", "proc:rf_conjunctivochalasis",
+            "cch-rf-criteria", date(2023, 6, 30), date(2023, 7, 1),
+        ),
+    ],
+)
+def test_generic_fee_predates_its_specific_use(
+    snapshot, code, generic, procedure, criterion, issued, effective
+):
+    with closing(readonly(snapshot)) as db:
+
+        def fees(entity, day, known):
+            return [
+                row for row in as_of(db, day, entity_id=entity, known_at=known)["assertions"]
+                if row["qualifiers"].get("edi_act_code") == code
+            ]
+
+        before = issued - timedelta(days=1)
+        assert not fees(procedure, issued, effective)
+        assert not fees(procedure, effective, before)
+        assert len(fees(generic, issued, before)) == 1
+        mapped, = fees(procedure, effective, issued)
+        assert criterion in {e["evidence_id"] for e in mapped["evidence"]}
+        assert mapped["valid_from"] == effective.isoformat()
+
+
+def test_corneal_fees_do_not_project_past_the_table_year(snapshot):
+    with closing(readonly(snapshot)) as db:
+        for procedure in ("proc:corneal_transplantation", "proc:limbal_cell_transplantation"):
+            rows = as_of(
+                db, date(2026, 1, 1), entity_id=procedure, known_at=date(2025, 12, 30)
+            )["assertions"]
+            assert not any(r["qualifiers"].get("edi_act_code") for r in rows)
+
+
+def test_corneal_laser_copay_precedes_detailed_indication(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def laser(day, known):
+            return {
+                row["assertion_id"]: row
+                for row in as_of(
+                    db, day, entity_id="proc:corneal_photocoagulation", known_at=known
+                )["assertions"]
+            }
+
+        start = date(2024, 3, 1)
+        assert "act-s5375-2024" not in laser(date(2024, 2, 29), start)
+        assert "act-s5375-2024" not in laser(start, date(2024, 2, 6))
+        early = laser(start, date(2024, 2, 7))
+        assert "cornea-laser-benefit" not in early
+        assert any(
+            e["structured_payload"].get("copay_rate_pct") == 80
+            for e in early["act-s5375-2024"]["evidence"]
+        )
+        assert "cornea-laser-benefit" in laser(start, date(2024, 2, 29))
+
+
+def test_historical_fee_points_to_the_cases_visible_at_the_cutoff(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def cases(entity, year, known):
+            return {
+                rule["qualifiers"]["edi_act_code"]: {
+                    e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"
+                }
+                for rule in as_of(
+                    db, date(year, 8, 17), entity_id=entity, known_at=known
+                )["assertions"]
+                if "edi_act_code" in rule["qualifiers"]
+            }
+
+        assert cases("proc:ophthalmic_biometry", 2023, date(2024, 3, 28)) == {
+            "E7800": set(),
+            "E7801": set(),
+        }
+        assert cases("proc:ophthalmic_biometry", 2023, date(2024, 3, 29)) == {
+            "E7800": set(),
+            "E7801": {"visual-07-biometry"},
+        }
 
 
 def test_fst_listing_precedes_the_annual_and_bilateral_limits(snapshot):
