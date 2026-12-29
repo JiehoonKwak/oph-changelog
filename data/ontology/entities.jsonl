@@ -168,7 +168,7 @@
 {"entity_id":"endpoint:vep_p100_latency","entity_type":"endpoint","names":{"ko":"시유발전위 P100 잠복기","en":"Visual evoked potential P100 latency","aliases_en":["VEP P100"]},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:jia_uveitis","entity_type":"disease","names":{"ko":"소아특발관절염 연관 포도막염","en":"Juvenile idiopathic arthritis-associated uveitis","aliases_en":["JIA-associated uveitis","JIA-U"],"aliases_ko":["소아특발성관절염 관련 포도막염"]},"subspecialties":["uveitis"]}
 {"entity_id":"drug:methotrexate","entity_type":"drug_ingredient","names":{"ko":"메토트렉세이트","en":"Methotrexate","aliases_en":["MTX"]},"subspecialties":["uveitis"]}
-{"entity_id":"drug:mycophenolate","entity_type":"drug_ingredient","names":{"ko":"미코페놀레이트","en":"Mycophenolate"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"drug:mycophenolate","entity_type":"drug_ingredient","names":{"ko":"미코페놀레이트","en":"Mycophenolate"},"subspecialties":["oculoplastics_orbit","neuro_oph","uveitis","cornea_external"]}
 {"entity_id":"endpoint:ted_cas","entity_type":"endpoint","names":{"ko":"갑상선안병증 임상활동도 점수","en":"Clinical activity score in thyroid eye disease","aliases_en":["CAS"]},"subspecialties":["oculoplastics_orbit"]}
 {"entity_id":"disease:posttraumatic_endophthalmitis","entity_type":"disease","names":{"ko":"외상 후 안내염","en":"Post-traumatic endophthalmitis","aliases_ko":["외상성 안내염"]},"subspecialties":["oncology_trauma"]}
 {"entity_id":"proc:open_globe_antibiotic_prophylaxis","entity_type":"procedure","names":{"ko":"개방성 안구손상 후 예방적 항생제 투여","en":"Systemic antibiotic prophylaxis after open globe injury"},"subspecialties":["oncology_trauma"]}
@@ -188,3 +188,8 @@
 {"entity_id":"endpoint:mlmt","entity_type":"endpoint","subspecialties":["retina"],"names":{"ko":"다중 조도 보행검사","en":"Multi-luminance mobility test","aliases_ko":["다중조도 보행검사"],"aliases_en":["MLMT"]}}
 {"entity_id":"device:eyeart","entity_type":"device","names":{"ko":"EyeArt 2.1.0","en":"EyeArt 2.1.0","aliases_en":["EyeArt"]},"subspecialties":["retina"],"parent_entity_id":"device:ai_fundus_screen"}
 {"entity_id":"device:drnoon_fundus","entity_type":"device","names":{"ko":"DrNoon for Fundus screening","en":"DrNoon for Fundus screening","aliases_en":["DrNoon Fundus AI","DrNoon"]},"subspecialties":["retina","glaucoma"],"parent_entity_id":"device:ai_fundus_screen"}
+{"entity_id":"drug:ivig","entity_type":"drug_ingredient","names":{"ko":"사람 면역글로불린 G 주사제","en":"Human immunoglobulin G injection","aliases_ko":["정맥 면역글로불린"],"aliases_en":["IVIG"]},"subspecialties":["neuro_oph"]}
+{"entity_id":"proc:limbal_cell_transplantation","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막윤부세포이식술","en":"Limbal cell transplantation"},"external_ids":{"edi_act":"S5373"}}
+{"entity_id":"proc:corneal_crosslinking","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막교차결합술","en":"Corneal collagen cross-linking","aliases_en":["CXL","Corneal cross-linking"],"aliases_ko":["각막 콜라겐 교차결합술"]},"external_ids":{"edi_act":"SZ669"}}
+{"entity_id":"proc:intracorneal_ring_segments","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막내 링 삽입술","en":"Intrastromal corneal ring segment implantation","aliases_en":["ICRS"],"aliases_ko":["원추각막 교정 링삽입수술"]},"external_ids":{"edi_act":"SZ668"}}
+{"entity_id":"proc:corneal_photocoagulation","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막 레이저 광응고술","en":"Corneal laser photocoagulation"},"external_ids":{"edi_act":"S5375"}}

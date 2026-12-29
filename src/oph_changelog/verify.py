@@ -9,6 +9,7 @@ from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 from typing import get_args
+from zoneinfo import ZoneInfo
 
 from .catalog import Catalog
 from .models import Specialty
@@ -239,6 +240,7 @@ def _assertions(c):
             and set(a.checked_artifact_ids) <= c.artifacts.keys(),
             "missing assertion FK",
         )
+        support_dates = []
         for id_ in a.supporting_evidence_ids + a.linked_precedent_ids:
             _require(
                 id_ in c.evidence and pair <= set(c.evidence[id_].entity_ids),
@@ -273,23 +275,31 @@ def _assertions(c):
                     ),
                     "incorrect support layer",
                 )
-                event = c.events[c.artifacts[e.artifact_id].event_id]
+                artifact = c.artifacts[e.artifact_id]
+                event = c.events[artifact.event_id]
+                available = artifact.published_at
+                if e.structured_payload.scope == "device_use_snapshot":
+                    # A permit date does not date the unversioned intended-use wording.
+                    available = artifact.retrieved_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+                    _require(
+                        artifact.source_id == "mfds_devices"
+                        and a.track == "mfds_label"
+                        and a.observed_at == a.valid_from == available,
+                        "undated device use must start at its registry snapshot",
+                    )
+                support_dates.append(available)
                 _require(
                     a.observed_at >= event.lifecycle_dates.issued_at
                     and a.valid_from >= event.lifecycle_dates.effective_from,
                     "assertion predates notice",
                 )
-        if a.supporting_evidence_ids:
-            pub_dates = [
-                c.artifacts[c.evidence[key].artifact_id].published_at
-                for key in a.supporting_evidence_ids
-            ]
+        if support_dates:
             _require(
-                any(d <= a.observed_at for d in pub_dates),
+                any(d <= a.observed_at for d in support_dates),
                 "missing published support at observation",
             )
             _require(
-                a.observed_at <= max(pub_dates),
+                a.observed_at <= max(support_dates),
                 f"assertion observed_at postdates all supporting publications: {a.assertion_id}",
             )
     for e in c.evidence.values():
