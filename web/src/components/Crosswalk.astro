@@ -127,10 +127,9 @@ const trackShort = {
                       {cellRules.map((a) => {
                         const listing = drugListing(a);
                         const comparison = a.qualifiers.scope === "source_comparison";
-                        const actFee = a.qualifiers.edi_act_code &&
-                          evidence[a.supporting_evidence_ids[0]]?.layer === "fee_schedule";
+                        const feeSchedule = evidence[a.supporting_evidence_ids[0]]?.layer === "fee_schedule";
                         const coverage = a.track === "hira_coverage" &&
-                          ((!listing && !actFee) || a.linked_precedent_ids.length > 0);
+                          ((!listing && !feeSchedule) || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
                         const files = sourcesFor(a);

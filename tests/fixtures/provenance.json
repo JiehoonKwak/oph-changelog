@@ -456,5 +456,18 @@
   "migs/early-iol-321652-1.xlsx": "mohw-2013-91-iol",
   "migs/early-iol-345518-3.xlsx": "mohw-2018-150-iol",
   "migs/earlier-permit-2007003924.json": "mfds-device-2007003924",
-  "extra-hwp/dme-130-kha-364575.zip": "mohw-2024-130-issued"
+  "extra-hwp/dme-130-kha-364575.zip": "mohw-2024-130-issued",
+  "migs/earlier-permit-2015003933.json": "mfds-device-2015003933",
+  "acts/early-iol-339837-1.hwp": "mohw-2017-90-tests",
+  "acts/early-iol-339887-1.hwp": "mohw-2017-95-tests",
+  "acts/early-iol-343072-1.xlsx": "mohw-2017-222-tests",
+  "acts/early-iol-343072-2.hwp": "mohw-2017-222-effective",
+  "acts/early-iol-349768-1.hwp": "mohw-2019-109-tests",
+  "acts/early-iol-365208-1.hwp": "mohw-2021-111-tests",
+  "acts/lab-master-6406-34684.zip": "hira-acts-6406",
+  "acts/lab-master-6635-1.xlsx": "hira-acts-6635",
+  "acts/lab-master-6644-1.xlsx": "hira-acts-6644",
+  "acts/lab-master-7154-1.xlsx": "hira-acts-7154",
+  "acts/lab-master-7403-1.xlsx": "hira-acts-7403",
+  "acts/lab-master-8806-1.xlsx": "hira-acts-8806"
 }
