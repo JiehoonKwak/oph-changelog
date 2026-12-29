@@ -195,3 +195,4 @@
 {"entity_id":"proc:corneal_photocoagulation","entity_type":"procedure","subspecialties":["cornea_external"],"names":{"ko":"각막 레이저 광응고술","en":"Corneal laser photocoagulation"},"external_ids":{"edi_act":"S5375"}}
 {"entity_id":"proc:rnfl_photography","entity_type":"procedure","names":{"ko":"시신경섬유층사진","en":"Retinal nerve fiber layer photography","aliases_en":["RNFL photography","RNFL photo"]},"subspecialties":["glaucoma","retina"],"external_ids":{"edi_act":"E6673"}}
 {"entity_id":"disease:glaucoma_suspect","entity_type":"disease","names":{"ko":"녹내장 의심","en":"Glaucoma suspect","aliases_en":[]},"subspecialties":["glaucoma"]}
+{"entity_id":"guideline:icon","entity_type":"guideline","subspecialties":["neuro_oph"],"names":{"ko":"시신경염 국제 합의 기준(ICON)","en":"International consensus criteria for optic neuritis","aliases_en":["ICON","ICON 2022"]}}
