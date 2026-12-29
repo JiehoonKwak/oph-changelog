@@ -85,14 +85,39 @@ try {
         );
         const matrixText = await page.locator("#home-matrix").innerText();
         assert.doesNotMatch(matrixText, /급여 확인/, "Verified HIRA facts must not claim positive reimbursement blindly");
-        const drnoonRow = page.locator("#home-matrix tr.matrix-row", { hasText: "인공지능 기반 안저영상 선별 소프트웨어" });
-        if (await drnoonRow.count()) {
-          assert.match(await drnoonRow.first().innerText(), /비급여 등재/);
+        assert(await page.locator("#home-matrix").evaluate(t =>
+          t.getBoundingClientRect().width <= t.parentElement.clientWidth + 1));
+        const visibleRows = page.locator("#home-matrix tr.matrix-row:visible");
+        const firstRow = await visibleRows.first().innerText();
+        await page.locator("#matrix-next").click();
+        assert.notEqual(await visibleRows.first().innerText(), firstRow);
+        assert(!(await visible(".detail-row:visible")));
+        await page.locator('[data-mcat="other"]').click();
+        await page.fill("#search", "FARGO");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.first().innerText(), /일부 품목 취하.*일시 교정 목적/);
+        assert.match(await visibleRows.first().innerText(), /렌즈 비급여 원칙.*검사료 미확인/);
+        await page.locator('[data-mcat="retina"]').click();
+        assert.equal(await visibleRows.count(), 0);
+        await page.locator('[data-mcat="all"]').click();
+        assert.equal(await visibleRows.count(), 1);
+        for (const [term, note] of [
+          ["인공지능 기반 안저영상 선별 소프트웨어", /비급여 등재/],
+          ["저농도 아트로핀", /적응증 외/],
+          ["아달리무맙", /적응증 삭제/],
+        ]) {
+          await page.fill("#search", term);
+          assert.match((await visibleRows.allInnerTexts()).join(" "), note);
         }
-        const atropineRow = page.locator("#home-matrix tr.matrix-row", { hasText: "저농도 아트로핀" });
-        if (await atropineRow.count()) {
-          assert.match(await atropineRow.first().innerText(), /적응증 외/);
-        }
+        await page.fill("#search", "아일리아프리필드시린지 8 mg");
+        const pfs = visibleRows.filter({ hasText: "망막정맥폐쇄" }).first();
+        assert.match(await pfs.innerText(), /급여 미확인/);
+        await pfs.click();
+        const detail = page.locator(".detail-row:visible");
+        assert.match(await detail.innerText(), /8 mg|8mg/);
+        await detail.locator(".detail-links a").first().click();
+        assert(await visible("#hira-8"));
+        await page.goto("/");
         await page.fill("#search", "2026-222");
         assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));

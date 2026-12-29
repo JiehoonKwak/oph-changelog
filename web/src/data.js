@@ -241,142 +241,139 @@ export function datePresetsFor(rules, baseline) {
   return [...set].sort().slice(-4);
 }
 
+// A verified source may document a restriction, a withdrawal or a fee schedule.
+const findings = {
+  outside_indication: ["danger", "적응증 외"],
+  indication_removed: ["danger", "적응증 삭제"],
+  permit_withdrawn: ["danger", "품목허가 취하"],
+  temporary_correction_only: ["warn", "일시 교정 목적"],
+  noncovered_listing: ["warn", "비급여 등재"],
+  noncovered_with_exceptions: ["warn", "원칙상 비급여"],
+  delisted: ["danger", "해당 코드 삭제"],
+  selective_benefit: ["warn", "선별급여"],
+  selective_for_excess: ["warn", "초과분 선별급여"],
+  focused_review: ["warn", "집중심사 대상"],
+};
+const uncertainty = {
+  unverified_gap: "미확인",
+  institution_specific: "기관별 판단",
+  disputed: "이견 있음",
+};
+const trackTitles = {
+  clinical_evidence: "임상 근거",
+  mfds_label: "허가 자료",
+  hira_coverage: "급여·수가 자료",
+  real_world_practice: "현장과 분쟁",
+};
+const marker = (kind, note) => ({
+  glyph: { none: "—", ok: "●", warn: "△", danger: "×" }[kind],
+  cls: "g-" + kind,
+  note,
+});
+
+export const findingsFor = (rule) => [
+  ...new Set(rule.supporting_evidence_ids.map((id) =>
+    evidence[id].structured_payload.regulatory_finding,
+  ).filter(Boolean)),
+];
+export function findingLabel(rule) {
+  return findingsFor(rule).map((key) => findings[key][1]).join(" · ");
+}
+
+function matrixCell(list, track) {
+  const items = list.filter((a) => a.track === track);
+  if (!items.length) return marker("none", "별도 수록 없음");
+  const notes = items.flatMap((a) => {
+    if (uncertainty[a.status]) {
+      const scope = a.qualifiers.scope === "prescription-exam" ? "검사료 " : "";
+      return [["warn", scope + uncertainty[a.status]]];
+    }
+    return findingsFor(a).map((key) => {
+      if (key === "permit_withdrawn" && items.length > 1) return ["danger", "일부 품목 취하"];
+      if (a.qualifiers.scope === "lens-only" && key === "noncovered_with_exceptions")
+        return ["warn", "렌즈 비급여 원칙"];
+      return findings[key];
+    });
+  });
+  if (!notes.length) return marker("ok", trackTitles[track] + " 수록");
+  return marker(
+    notes.some(([kind]) => kind === "danger") ? "danger" : "warn",
+    [...new Set(notes.map(([, note]) => note))].join(" · "),
+  );
+}
+
+function matrixItem(rule) {
+  const files = inlineSourcesFor(rule);
+  const court = files.find((f) => events[f.event_id]?.event_type === "court_ruling");
+  const denial = rule.linked_precedent_ids.find(
+    (id) => evidence[id].structured_payload.outcome === "denied",
+  );
+  const gap = rule.gap_flags.includes("label_without_reimbursement");
+  const finding = findingLabel(rule);
+  const source = denial ? fileFor(denial) : court || primaryFile(files);
+  const priority = denial || court ? 6
+    : gap ? 5
+    : finding || uncertainty[rule.status] ? 4
+    : rule.pitfall_warnings.length ? 3
+    : rule.track === "hira_coverage" ? 2 : 1;
+  return { rule, files, court, denial, gap, finding, source, priority,
+    label: [trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
+}
+
 export function homeMatrixRows() {
-  const baseline = topics[0].as_of;
   const rows = [];
   for (const t of topics) {
-    const active = t.assertion_ids
-      .map((id) => assertions[id])
-      .filter((a) => a.valid_from <= baseline && (!a.valid_to || a.valid_to >= baseline));
     const byPair = new Map();
-    for (const a of active) {
-      const key = `${a.subject_entity_id}|${a.indication_entity_id}`;
+    for (const id of t.assertion_ids) {
+      const a = assertions[id];
+      if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
+      const key = a.subject_entity_id + "|" + a.indication_entity_id;
       if (!byPair.has(key)) byPair.set(key, []);
       byPair.get(key).push(a);
     }
-    for (const [key, list] of byPair.entries()) {
-      const [subjId, indId] = key.split("|");
-      const ev = list.find((a) => a.track === "clinical_evidence");
-      const mfds = list.find((a) => a.track === "mfds_label");
-      const hira = list.find((a) => a.track === "hira_coverage");
-      const rwp = list.find((a) => a.track === "real_world_practice");
-      const hasDenial = list.some((a) =>
-        a.linked_precedent_ids.some(
-          (id) => evidence[id]?.structured_payload?.outcome !== "approved",
-        ),
-      );
-      const hasGap = list.some(
-        (a) =>
-          a.status !== "verified" ||
-          a.gap_flags.length > 0 ||
-          a.linked_precedent_ids.some(
-            (id) => evidence[id]?.structured_payload?.outcome !== "approved",
-          ),
-      );
-      const priority =
-        (list.some((a) => a.gap_flags.includes("label_without_reimbursement")) ? 5 : 0) +
-        (hasDenial ? 4 : 0) +
-        (rwp ? 3 : 0) +
-        (list.some((a) => a.status === "unverified_gap") ? 2 : 0) +
-        (list.length >= 2 ? 2 : 0) +
+    for (const list of byPair.values()) {
+      const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
+      const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
+      const lead = items[0];
+      const practice = list.some((a) => a.track === "real_world_practice");
+      const notes = list.flatMap((a) => a.pitfall_warnings);
+      const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
+        : items.some((item) => item.court) ? marker("danger", "실손 판례 주의")
+        : items.some((item) => item.gap) ? marker("warn", "급여 미확인")
+        : practice ? marker("warn", "현장 적용 확인")
+        : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
+        : notes.length ? marker("warn", "주의사항 수록")
+        : marker("none", "별도 수록 없음");
+      const files = [...new Set([lead.source, ...items.flatMap((item) => item.files)])];
+      const priority = lead.priority + Number(list.length > 1) + Number(practice) +
         (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
-      if (priority < 2) continue;
-
-      const allFiles = [
-        ...new Set(list.flatMap((a) => inlineSourcesFor(a))),
-      ];
-      const mainFile = primaryFile(allFiles);
-
-      const cellFor = (a, kind) => {
-        if (!a) return { glyph: "—", cls: "g-none", note: "별도 수록 없음" };
-        if (a.status === "unverified_gap") {
-          return { glyph: "△", cls: "g-warn", note: "미확인 공백" };
-        }
-        if (a.status === "institution_specific") {
-          return { glyph: "△", cls: "g-warn", note: "기관별 판단" };
-        }
-        if (a.status === "disputed") {
-          return { glyph: "△", cls: "g-warn", note: "이견 있음" };
-        }
-        const text = a.summary_ko || "";
-        if (kind === "ev") {
-          return { glyph: "●", cls: "g-ok", note: "근거 수록" };
-        }
-        if (kind === "mfds") {
-          if (/포함되지\s*않|허가\s*외|미허가/.test(text)) {
-            return { glyph: "×", cls: "g-danger", note: "적응증 외" };
-          }
-          return { glyph: "●", cls: "g-ok", note: "허가 수록" };
-        }
-        if (kind === "hira") {
-          if (/비급여\s*목록|비급여로|비급여\s*대상/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "비급여 등재" };
-          }
-          if (/선별급여/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "선별급여" };
-          }
-          if (/선별집중심사/.test(text)) {
-            return { glyph: "△", cls: "g-warn", note: "집중심사 대상" };
-          }
-          return { glyph: "●", cls: "g-ok", note: "기준 수록" };
-        }
-        return { glyph: "△", cls: "g-warn", note: "현장 기록" };
-      };
-
-      const hasCourt = list.some((a) =>
-        sourcesFor(a).some((f) => events[f.event_id]?.event_type === "court_ruling"),
-      );
-      let trapCell = { glyph: "—", cls: "g-none", note: "특이 함정 없음" };
-      if (hasDenial) {
-        trapCell = { glyph: "×", cls: "g-danger", note: "불인정 사례" };
-      } else if (list.some((a) => a.gap_flags.includes("label_without_reimbursement"))) {
-        trapCell = { glyph: "×", cls: "g-danger", note: "허가 후 급여 공백" };
-      } else if (rwp) {
-        trapCell = {
-          glyph: hasCourt || rwp.status === "institution_specific" ? "×" : "△",
-          cls: hasCourt || rwp.status === "institution_specific" ? "g-danger" : "g-warn",
-          note: hasCourt
-            ? "실손 판례 주의"
-            : rwp.status === "institution_specific"
-              ? "허가 초과 경로"
-              : "현장 적용 확인",
-        };
-      } else if (list.some((a) => a.status === "unverified_gap")) {
-        trapCell = { glyph: "△", cls: "g-warn", note: "고시 확인 필요" };
-      }
-
-      const evCell = cellFor(ev, "ev");
-      const mfdsCell = cellFor(mfds, "mfds");
-      const hiraCell = cellFor(hira, "hira");
-      const isGapRow =
-        hasGap ||
-        trapCell.cls !== "g-none" ||
-        mfdsCell.cls === "g-danger" ||
-        mfdsCell.cls === "g-warn" ||
-        hiraCell.cls === "g-warn" ||
-        hiraCell.cls === "g-danger";
-
       rows.push({
-        id: `${t.topic_id}-${subjId}-${indId}`.replace(/[^a-z0-9-]/gi, "-"),
+        id: [t.topic_id, subjId, indId].join("-").replace(/[^a-z0-9-]/gi, "-"),
         topicId: t.topic_id,
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
         subjectName: entities[subjId].names.ko,
         indicationName: entities[indId].names.ko,
-        isGap: isGapRow,
+        isGap: trap.cls !== "g-none" || items.some(({rule, finding}) =>
+          finding || rule.gap_flags.length || rule.status !== "verified"),
         priority,
-        ev: evCell,
-        mfds: mfdsCell,
-        hira: hiraCell,
-        trap: trapCell,
-        summaries: list.map((a) => a.summary_ko),
-        files: allFiles.slice(0, 3),
-        mainUrl: humanUrl(mainFile),
-        mainLabel: mainFile ? citationLabel(mainFile) : "원문",
+        ev: matrixCell(list, "clinical_evidence"),
+        mfds: matrixCell(list, "mfds_label"),
+        hira: matrixCell(list, "hira_coverage"),
+        trap,
+        items,
+        warnings: [...new Set(notes)],
+        files,
+        mainUrl: humanUrl(lead.source),
+        terms: [
+          keyword([subjId, indId]),
+          ...files.map((f) => events[f.event_id].title_ko),
+          ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
+        ].join(" "),
       });
     }
   }
-  return rows.sort((a, b) => b.priority - a.priority).slice(0, 12);
+  return rows.sort((a, b) => b.priority - a.priority);
 }
 
 export function milestoneEvents() {
