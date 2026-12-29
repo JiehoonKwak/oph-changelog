@@ -2,10 +2,12 @@
 
 ## 1. Provenance, Public Hygiene & Bi-Temporal Engine
 
-- Covers: `src/oph_changelog/*.py`, `data/**`, `content/**`, `tests/**` @ 324ea5e
+- Covers: `src/oph_changelog/*.py`, `data/**`, `content/**`, `tests/**` @ 1c48a4d
 - Tier: script
-- Positive control: `uv run oph verify && uv run pytest -q && uv run oph compile` exits 0 across all 9 subspecialties, 80+ tests, and emits SQLite + Parquet + web JSON + D1 SQL within the 50,000-row budget.
+- Positive control: `uv run oph verify && uv run pytest -q && uv run oph compile` exits 0 across all 9 subspecialties, and emits SQLite + Parquet + web JSON + D1 SQL within the 50,000-row budget.
 - Negative control: Injecting a missing `claim_spans` locator, unconditional coverage claim over a linked denial precedent, local personal-workflow path leak, or failed-source clinical record deletion causes `uv run pytest -q` / `oph verify` to exit non-zero.
+
+For direct PDF, HWP, HWPX, XLS, XLSX and ZIP attachments, run `uv run oph verify --recheck mohw-222-annex mohw-222-comparison` with the affected artifact IDs. Expect matching SHA-256 values for the downloaded bytes. The test `test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest` substitutes a different download without changing the pinned digest and expects a mismatch. A transport failure leaves the link unconfirmed. Recheck the source and locator before accepting a replacement digest.
 
 ## 2. Additive D1 Sync, Worker REST & MCP Interface
 
@@ -23,7 +25,7 @@
 
 ## 4. Deterministic Signal Collection & Clause Diff CLI
 
-- Covers: `src/oph_changelog/signals.py`, `src/oph_changelog/freshness.py`, `src/oph_changelog/cli.py` @ 324ea5e
+- Covers: `src/oph_changelog/signals.py`, `src/oph_changelog/freshness.py`, `src/oph_changelog/cli.py` @ 1c48a4d
 - Tier: script
 - Positive control: `uv run oph sources` outputs the complete source registry with upstream license classes; `uv run oph diff-clauses` distinguishes `carry_forward`, `editorial_wording`, and `substantive_change`; `uv run oph fetch-signals --sources pubmed_tier1 openfda_drugs` returns valid JSON without crashing on individual upstream faults.
 - Negative control: Requesting an unknown `source_id` fails with a clear non-zero exit; flipping a restricted dispute or committee source's `private_fulltext_only` flag to `False` fails `test_source_registry_marks_restricted_sources_private_fulltext_only`.
