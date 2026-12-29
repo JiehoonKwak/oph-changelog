@@ -183,6 +183,8 @@ try {
         );
         assert(await visible("#hira-8"));
         await page.locator("#r-diff-fold summary").click();
+        assert.match(await page.locator("#topic-diff-table").innerText(), /Eylea 2 mg/);
+        assert.match(await page.locator("#r-diff-fold .warning").innerText(), /바이알·PFS 모두 미확인/);
         await page.check("#topic-hide-carry");
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");
