@@ -63,6 +63,13 @@ entity_ids:
   - proc:retinal_cryopexy
   - proc:epiretinal_membrane_peeling
   - device:retinal_fixation_materials
+  - drug:lucentis
+  - disease:retinal_hemangioblastoma
+  - disease:refractory_retinopathy
+  - disease:central_serous_chorioretinopathy
+  - disease:central_retinitis
+  - disease:neovascular_glaucoma
+  - disease:coloboma_cnv
 as_of: 2027-01-01
 title_ko: 항 VEGF 주사와 망막 검사·수술, 산정특례
 summary_ko: 아일리아·루센티스·바비스모·비오뷰의 급여 횟수를 셀 때는 질환별로 합산하는 약제와 단위가 다르다. 아일리아 8 mg의 국내 허가·급여 범위와 럭스터나주의 사전승인·성과평가 기준도 살펴본다.
@@ -99,6 +106,20 @@ summary_ko: 아일리아·루센티스·바비스모·비오뷰의 급여 횟수
 바비스모 프리필드시린지는 고시 제2026-58호에 따라 2026년 4월 1일 약제 급여 목록에 등재됐다. 급여 기준에 이 제형을 추가한 고시는 제2026-69호다. 프리필드시린지에도 기존 파리시맙의 nAMD 교체 기준과 DME 급여 기준을 그대로 적용한다. {{vabysmo-pfs-namd}} {{vabysmo-pfs-dme}}
 
 황반변성에 아바스틴을 허가 범위 밖에서 사용한 비급여 사례는 해당 의료기관에 한정된다. 기관별 심의·승인 여부를 확인해야 한다. {{avastin}}
+
+## 허가초과 비급여 사용 신청의 승인 범위
+
+허가초과 비급여 사용 승인은 신청한 의료기관에 한정된다. 다른 기관의 사용 승인이나 건강보험 급여 인정을 뜻하지 않는다. 사례집에는 신청을 접수한 해가 적혀 있다. 교차표에는 심평원이 사례를 공개한 날부터 표시한다. {{avastin}} {{offlabel-brolucizumab-refractory}}
+
+**불승인** · 레이저·냉동치료 등으로 호전되지 않은 망막혈관모세포종에 루센티스를 쓰겠다는 신청은 근거 부족으로 불승인됐다. 2020년 접수 후 2021년 9월 공개됐다. 난치성 망막병증에서 비오뷰를 사용하겠다는 신청은 2022년 접수 후 2024년 2월에 불승인 사례로 공개됐다. {{offlabel-lucentis-hemangioblastoma}} {{offlabel-brolucizumab-refractory}}
+
+**부분승인** · 신생혈관녹내장에 루센비에스를 쓰겠다는 신청에서 결막하 투여 경로의 근거는 확인되지 않았다. {{offlabel-lucenbs-nvg}}
+
+2026년 5월 공개된 루센티스 부분승인 사례는 세 질환을 묶어 신청한 한 건이다. 코츠병과 눈 콜로보마 관련 맥락막신생혈관은 생후 1개월 이상 소아 또는 성인, 폰 히펠-린다우병 관련 망막모세혈관종은 성인에 한정했다. 투여 간격은 4주 이상이었다. {{offlabel-lucentis-multiple-coats-retinopathy}} {{offlabel-lucentis-multiple-coloboma-cnv}} {{offlabel-lucentis-multiple-retinal-hemangioblastoma}}
+
+**승인** · 2025년 10월 공개 자료에는 망막하액이 지속되거나 중심황반두께가 증가해 시력 상실 위험이 있는 중심장액맥락망막병증에 아일리아 2 mg, 루센티스, 루센비에스를 쓸 수 있도록 승인한 사례가 각각 한 건 있다. {{offlabel-eylea-csc}} {{offlabel-lucentis-csc}} {{offlabel-lucenbs-csc}}
+
+같은 자료에서 제1형 미숙아망막병증에 루센티스를 신청한 네 건과 성인 중심성 망막염 환자의 혈관 누출에 따른 황반부종에 루센비에스를 신청한 한 건도 승인됐다. {{offlabel-lucentis-rop-2020}} {{offlabel-lucentis-rop-2023}} {{offlabel-lucenbs-retinitis}}
 
 ## 병적근시의 맥락막신생혈관
 
