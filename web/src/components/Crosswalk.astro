@@ -156,6 +156,7 @@ const trackShort = {
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-material-subject={a.qualifiers.material_code ? subjId : undefined}
                             data-iol-deduction={a.supporting_evidence_ids.some(
                               (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
                             ) || undefined}
@@ -290,17 +291,23 @@ const trackShort = {
             : uncertain
               ? 2
               : Number(article.dataset.track === "hira_coverage");
-      return { article, denials, uncertain, priority };
-    }).sort((a, b) => b.priority - a.priority);
+      // Within each priority, prefer general rules, then the newest material change.
+      const order = article.dataset.materialSubject ? article.dataset.from! : "9999-12-31";
+      return { article, denials, uncertain, priority, order };
+    }).sort((a, b) => b.priority - a.priority || b.order.localeCompare(a.order));
     brief.replaceChildren();
     brief.hidden = !choices.length;
-    // Several tests can share the exact same published denial cases.
+    // Keep shared eligibility visible beside a representative price and warning.
+    // Several tests can also share the exact same published denial cases.
     const seen = new Set<string>();
     for (const { article, denials, uncertain } of choices) {
       if (brief.childElementCount === 3) break;
-      if (denials && !article.hasAttribute("data-gap")) {
-        if (seen.has(denials)) continue;
-        seen.add(denials);
+      const material = article.dataset.materialSubject;
+      const group = denials && !article.hasAttribute("data-gap")
+        ? denials : material && `${material}|${uncertain}`;
+      if (group) {
+        if (seen.has(group)) continue;
+        seen.add(group);
       }
       const item = document.createElement("li");
       const subject = document.createElement("span");
