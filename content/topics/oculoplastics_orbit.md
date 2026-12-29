@@ -67,7 +67,9 @@ summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테�
 
 2026년 4월 27일 환율 조정 후 누관스텐트 재료 15품목 중 12품목의 상한금액은 1개당 105,650원이었다. 같은 이름의 제품도 코드에 따라 금액이 다를 수 있다. {{lacrimal-i0201001-2026}} {{lacrimal-i0201002-2026}} {{lacrimal-i0201004-2026}} {{lacrimal-i0201011-2026}} {{lacrimal-i0201014-2026}} {{lacrimal-i0201024-2026}} {{lacrimal-i0201073-2026}} {{lacrimal-i0201101-2026}} {{lacrimal-i0201124-2026}} {{lacrimal-i0201146-2026}} {{lacrimal-i0201201-2026}} {{lacrimal-i0201246-2026}} {{lacrimal-i0201301-2026}} {{lacrimal-i0201318-2026}} {{lacrimal-i0201419-2026}}
 
-INNOSELF-L(I0201073)은 2027년 1월 1일에 상한금액이 110,920원에서 105,650원으로 내렸다. EAGLE LABORATORIES의 LACRIMAL INTUBATION SET(I0201318)은 2027년 6월 1일부터 급여가 중지된다. 같은 품명의 다른 코드까지 중지되는 것은 아니다. {{lacrimal-i0201073-2026}} {{lacrimal-i0201073-2027}} {{lacrimal-i0201318-2026}} {{lacrimal-i0201318-suspension}}
+INNOSELF-L(I0201073)의 한시 가산은 2026년 12월 31일에 끝난다. 심평원은 같은 해 4월에 상한금액 110,920원의 적용 종료일을 이미 표시했다. 12월 28일 고시에서 2027년 1월 1일부터 적용할 금액을 105,650원으로 정했다. {{lacrimal-inno-add-on}} {{lacrimal-i0201073-2026}} {{lacrimal-i0201073-2027}}
+
+EAGLE LABORATORIES의 LACRIMAL INTUBATION SET(I0201318)은 2027년 6월 1일부터 급여가 중지된다. 같은 품명의 다른 코드까지 중지되는 것은 아니다. {{lacrimal-i0201318-2026}} {{lacrimal-i0201318-suspension}}
 
 ## 신경근접합부 질환 감별을 위한 얼음검사
 

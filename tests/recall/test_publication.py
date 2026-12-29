@@ -361,3 +361,32 @@ def test_fluorescein_exclusion_was_clarified_when_noninvasive_tbut_was_added(cat
     assert exclusion.prior_evidence_id == "tbut-combined-2018"
     assert catalog.evidence["noninvasive-tbut"].change_kind == "new"
     assert catalog.evidence["meibography-code"].change_kind == "new"
+
+
+def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def quotes(day, known):
+            rows = as_of(
+                db,
+                date.fromisoformat(day),
+                entity_id="device:lacrimal_intubation_set",
+                known_at=date.fromisoformat(known),
+            )["assertions"]
+            return {
+                a["qualifiers"]["material_code"]: a
+                for a in rows
+                if "material_code" in a["qualifiers"]
+            }
+
+        april = quotes("2026-04-27", "2026-04-23")
+        assert april["I0201073"]["valid_to"] == "2026-12-31"
+        assert april["I0201073"]["end_observed_at"] == "2026-04-23"
+        assert not april["I0201318"]["valid_to"]
+        assert "I0201073" not in quotes("2027-01-01", "2026-12-27")
+        replacement = quotes("2027-01-01", "2026-12-28")["I0201073"]
+        assert {
+            e["structured_payload"].get("listed_ceiling_krw")
+            for e in replacement["evidence"]
+            if "listed_ceiling_krw" in e["structured_payload"]
+        } == {105_650}
