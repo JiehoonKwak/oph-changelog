@@ -318,6 +318,9 @@ class Facts(Record):
     ] | None = None
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
+    primary_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
+    additional_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
+    additional_surgery_general_hospital_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     weekly_max: PositiveInt | None = None
     annual_max: PositiveInt | None = None
     bilateral_claim_limit: PositiveInt | None = None
