@@ -16,8 +16,8 @@ const names = {
   ><div class="read">
     <div class="intro">
       <h1>출처와 수집 현황</h1><p>
-        각 출처에서 수록 자료를 마지막으로 확인한 시각입니다. 시각은 한국
-        표준시로 표시합니다.
+        각 출처에 마지막으로 접속한 시각을 한국 표준시로 표시합니다.
+        접속에 성공해도 최신 자료를 모두 수록했다는 뜻은 아닙니다.
       </p>
     </div>
     <table class="source-table">
@@ -33,7 +33,7 @@ const names = {
               <tr>
                 <>
                   <th>
-                    <a href={a.source_url}>{names[s.source_id]}</a>
+                    <a href={a.source_url}>{names[s.source_id] ?? a.attribution}</a>
                   </th>
                   <td>
                     {time(s.last_success_at)}

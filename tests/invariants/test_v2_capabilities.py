@@ -161,8 +161,22 @@ def test_parse_notice_cli_serializes_dates_cleanly(tmp_path, monkeypatch, capsys
     assert parsed["notice"]["effective_from"] == "2026-11-01"
 
 
+def test_dispute_links_do_not_treat_professional_exams_as_strabismus(monkeypatch):
+    from oph_changelog import signals
+
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda *args, **kwargs: (
+            '<a href="/exam">공인회계사시험</a><a href="/case">소아 사시수술 분쟁</a>'
+        ),
+    )
+    results = signals.fetch_signals(only={"fss_dispute"})
+    assert [item["title"] for item in results["signals"]] == ["소아 사시수술 분쟁"]
+
+
 def test_source_registry_marks_restricted_sources_private_fulltext_only():
-    for sid in ("mohw_health_policy_committee", "fss_dispute", "kmedi_dispute", "neca_nhta"):
+    for sid in ("mohw_health_policy_committee", "fss_dispute", "kmedi_dispute", "kca_dispute", "neca_nhta"):
         assert SOURCE_REGISTRY[sid].private_fulltext_only is True
     assert SOURCE_REGISTRY["mohw_health_policy_committee"].license_class == "kogl_4_link_only"
 
