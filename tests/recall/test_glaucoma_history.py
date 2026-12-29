@@ -109,3 +109,27 @@ def test_new_stent_route_does_not_backdate_the_code_or_reprice_schlemm(snapshot)
             "S5038": ("자504차(2)", 2869.97),
             "S5039": ("자504차(1)", 2869.97),
         }
+
+
+def test_april_master_repeats_the_valve_notice_without_a_second_increase(snapshot):
+    with closing(readonly(snapshot)) as db:
+        rows = as_of(
+            db,
+            date(2026, 4, 27),
+            entity_id="device:ahmed_glaucoma_valve",
+            known_at=date(2026, 4, 23),
+        )["assertions"]
+    ceilings = {}
+    for row in rows:
+        if code := row["qualifiers"].get("material_code"):
+            ceilings[code] = {
+                e["artifact_id"]: (e["change_kind"], e["structured_payload"]["listed_ceiling_krw"])
+                for e in row["evidence"]
+            }
+    assert ceilings == {
+        code: {
+            "mohw-2026-04-fx": ("substantive_change", amount),
+            "hira-stent-master-53124": ("carry_forward", amount),
+        }
+        for code, amount in [("I0601005", 504930), ("I0601006", 605910)]
+    }

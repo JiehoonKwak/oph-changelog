@@ -360,6 +360,7 @@ try {
         assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        assert.equal(await page.locator("#permit-withdrawal-2019006828 .citations a").count(), 1);
         const corrections = await page.locator(
           '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',
         ).allTextContents();
