@@ -8,3 +8,4 @@
 {"source_id": "fss_dispute", "last_success_at": "2026-12-29T01:27:02.887951Z", "last_attempt_at": "2026-12-29T01:27:02.887951Z", "status": "ok"}
 {"source_id": "kmedi_dispute", "last_success_at": "2026-12-29T01:27:02.887951Z", "last_attempt_at": "2026-12-29T01:27:02.887951Z", "status": "ok"}
 {"source_id": "kca_dispute", "last_success_at": "2026-12-29T01:27:02.887951Z", "last_attempt_at": "2026-12-29T01:27:02.887951Z", "status": "ok"}
+{"source_id": "nhis_copay", "last_success_at": "2026-12-29T01:24:22.912908Z", "last_attempt_at": "2026-12-29T01:24:22.912908Z", "status": "ok"}

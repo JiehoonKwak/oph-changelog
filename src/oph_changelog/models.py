@@ -262,6 +262,7 @@ class Facts(Record):
     endpoint: Annotated[Text, Field(max_length=64)] | None = None
     population_n: PositiveInt | None = None
     iol_exclusion_krw: PositiveInt | None = None
+    copay_rate_pct: Annotated[int, Field(ge=0, le=100)] | None = None
     per_eye_max: PositiveInt | None = None
     includes_ranibizumab: bool | None = None
     fellow_bcva_max: float | None = None
