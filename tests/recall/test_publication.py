@@ -402,3 +402,26 @@ def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
             for e in replacement["evidence"]
             if "listed_ceiling_krw" in e["structured_payload"]
         } == {105_650}
+
+
+def test_same_day_cryo_decisions_were_published_in_two_batches(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def denials(known):
+            rows = as_of(
+                db,
+                date(2015, 2, 11),
+                entity_id="proc:retinal_cryopexy",
+                known_at=known,
+            )["assertions"]
+            return {
+                e["evidence_id"]
+                for row in rows
+                for e in row["evidence"]
+                if e["role"] == "precedent"
+            }
+
+        first = {"endolaser-cryo-denial", "endolaser-cryo-denial-b"}
+        assert not denials(date(2015, 8, 30))
+        assert denials(date(2015, 8, 31)) == denials(date(2015, 11, 29)) == first
+        assert denials(date(2015, 11, 30)) == first | {"endolaser-cryo-denial-nov"}
