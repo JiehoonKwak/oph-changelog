@@ -64,6 +64,10 @@ export function humanUrl(file) {
     const m = file.filename_raw.match(/^(\d+)\.xml$/);
     if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
   }
+  if (file.source_id === "pmc") {
+    const id = new URL(file.source_url).searchParams.get("id");
+    if (id) return `https://pmc.ncbi.nlm.nih.gov/articles/PMC${id}/`;
+  }
   return file.source_url;
 }
 
@@ -165,25 +169,41 @@ export function citationLabel(file) {
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
+  if (file.source_id === "pmc") return file.filename_raw.replace(/\.xml$/, "");
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;
+  const url = new URL(file.source_url);
+  const name = file.filename_raw;
+  if (file.source_id === "mfds") {
+    const type = url.searchParams.get("docType");
+    const kind = type === "EE"
+      ? "효능·효과 이력"
+      : type === "UD"
+        ? "용법·용량 이력"
+        : name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서";
+    return "식약처 " + kind + " " + (url.searchParams.get("itemSeq") || file.published_at);
+  }
+  if (file.source_id === "mfds_devices")
+    return "의료기기 " + (url.searchParams.get("itemNoFullname") || file.published_at);
+  const annex = name.match(/^\[([^\]]+)\]/)?.[1];
+  const kind = annex || ({
+    qa_doc: "질의응답",
+    operational_fee_table: "일자별 수가표",
+    amendment_table: "신구대비표",
+    guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
+    material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
+    price_master: "약제 목록",
+  })[file.artifact_role];
+  if (kind) return eventLabel(e) + " (" + kind + ")";
   if (!e.notice_number) return eventLabel(e);
-  const name =
-    file.artifact_role === "qa_doc"
-      ? "질의응답"
-      : file.source_id === "hira"
-        ? "심평원"
-        : file.filename_raw.toLowerCase().endsWith(".hwpx")
-          ? "별지"
-          : file.filename_raw.toLowerCase().endsWith(".xlsx")
-            ? "목록표"
-            : "고시문";
-  return eventLabel(e) + " (" + name + ")";
+  const suffix = file.source_id === "hira" ? "심평원"
+    : /\.hwpx?$/i.test(name) && /별지|별표/.test(name) ? "별지"
+    : /\.xlsx?$/i.test(name) ? "목록표" : "고시문";
+  return eventLabel(e) + " (" + suffix + ")";
 }
 
-export const related = (e, t) =>
-  e.ids.some((id) => !id.startsWith("endpoint:") && t.entity_ids.includes(id));
+export const related = (e, t) => e.subspecialties.includes(t.subspecialty);
 
 function shiftDay(iso, delta) {
   const d = new Date(iso + "T00:00:00Z");

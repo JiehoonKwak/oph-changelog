@@ -75,6 +75,20 @@ def read_topics(folder: Path, catalog):
     return [topics[k] for k in get_args(Specialty)]
 
 
+def event_specialties(c):
+    """Only citations in a topic's crosswalk link an event to that specialty."""
+    result = {event_id: set() for event_id in c.events}
+    for t in c.topics:
+        for key in c.assertions.keys() & set(t["assertion_ids"]):
+            rule = c.assertions[key]
+            files = set(rule.checked_artifact_ids)
+            for item in rule.supporting_evidence_ids + rule.linked_precedent_ids:
+                files.add(c.evidence[item].artifact_id)
+            for file in files:
+                result[c.artifacts[file].event_id].add(t["subspecialty"])
+    return {key: sorted(values) for key, values in result.items()}
+
+
 def export_web(folder, db, c):
     folder.mkdir()
 
@@ -89,6 +103,7 @@ def export_web(folder, db, c):
             for key, record in collection.items()
         }
 
+    specialties = dict(db.execute("SELECT event_id,subspecialties FROM events"))
     flags = dict(db.execute("SELECT assertion_id,gap_flags FROM assertions"))
     rules = records(c.assertions)
     for key, row in rules.items():
@@ -99,7 +114,8 @@ def export_web(folder, db, c):
             "topics": c.topics,
             "entities": records(c.entities),
             "events": {
-                key: event | {"title_ko": c.titles[key]}
+                key: event
+                | {"title_ko": c.titles[key], "subspecialties": json.loads(specialties[key])}
                 for key, event in records(c.events).items()
             },
             "artifacts": records(c.artifacts),

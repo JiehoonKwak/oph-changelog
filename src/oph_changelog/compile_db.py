@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from .catalog import Catalog
 from .parsers.hira_drg_xlsx import DrgPoints
-from .publication import export_web
+from .publication import event_specialties, export_web
 from .verify import budget, validate
 
 DB = Path("build/oph-changelog.db")
@@ -22,7 +22,7 @@ CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_atte
 CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT);
 CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
 CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
-CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events);
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT);
 CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER);
 CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
 CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id));
@@ -87,11 +87,13 @@ def _rows(c):
         ]:
             for name in names:
                 yield "aliases", {"entity_id": key, "lang": lang, "name": name}
+    specialties = event_specialties(c)
     for event in _dependency_order(c.events, "supersedes_event_id"):
         yield (
             "events",
             event.model_dump(exclude={"lifecycle_dates"})
-            | event.lifecycle_dates.model_dump(mode="json"),
+            | event.lifecycle_dates.model_dump(mode="json")
+            | {"subspecialties": specialties[event.event_id]},
         )
     for artifact in c.artifacts.values():
         yield "artifacts", artifact.model_dump(mode="json")
