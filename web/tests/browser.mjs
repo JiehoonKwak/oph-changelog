@@ -128,6 +128,17 @@ try {
         await page.fill("#search", "파리시맙");
         const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
         assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        for (const [code, status] of [
+          ["I0201001", /105,650원/],
+          ["I0201003", /해당 코드 삭제/],
+          ["I0201013", /급여 중지/],
+        ]) {
+          await page.fill("#search", code);
+          const row = visibleRows.filter({ hasText: "재료코드 " + code });
+          assert.equal(await row.count(), 1);
+          assert.match(await row.innerText(), status);
+          if (code === "I0201001") assert.doesNotMatch(await row.innerText(), /삭제|급여 중지/);
+        }
         for (const code of ["653600321", "649508121"]) {
           await page.fill("#search", code);
           assert.equal(await visibleRows.count(), 1);
@@ -310,6 +321,17 @@ try {
         await dmeCaseLink.click();
         assert(await visible("#references li#file-hira-dme:target"));
         await fit();
+      } else if (slug === "oculoplastics-orbit") {
+        await page.selectOption("#indication", "disease:lacrimal_drainage_disorder");
+        const lacrimal = await page.locator("#topic-brief").innerText();
+        assert.match(lacrimal, /누관스텐트 삽입술/);
+        assert.match(lacrimal, /INNOSELF-L.*105,650원/);
+        await page.check("#known");
+        await page.fill("#as-of", "2013-04-01");
+        assert.match(await page.locator("#lacrimal-i0201046-2013-04").innerText(), /96,610원/);
+        await page.fill("#as-of", "2013-06-01");
+        assert(!(await visible("#lacrimal-i0201046-2013-04")));
+        assert(await visible("#lacrimal-i0201046-2013-06"));
       } else if (slug === "pediatric-strabismus") {
         const strabCaseLink = page.locator('article p:has-text("고개를 기울인다는 기록") a.note[href="#file-hira-strabismus-20151028"]').first();
         assert(await strabCaseLink.isVisible(), "Strabismus denial paragraph must cite case artifact");
