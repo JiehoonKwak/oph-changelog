@@ -89,7 +89,7 @@ def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, m
     data = BytesIO()
     book.save(data)
     raw = data.getvalue()
-    monkeypatch.setattr("oph_changelog.verify.fetch_bytes", lambda url: raw)
+    monkeypatch.setattr("oph_changelog.verify.fetch_bytes", lambda url, *, timeout: raw)
 
     item = catalog.evidence["ex-press-transition"]
     notice = catalog.artifacts[item.artifact_id]
