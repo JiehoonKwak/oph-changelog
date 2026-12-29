@@ -2,6 +2,8 @@
 subspecialty: neuro_oph
 topic_id: neuro-oph
 entity_ids:
+  - proc:orbital_mri
+  - disease:optic_neuropathy
   - disease:optic_neuritis
   - disease:nmosd
   - disease:mogad
@@ -34,6 +36,12 @@ summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 
 2022년 시신경염 국제 합의 기준(ICON)에 따르면 임상 양상으로 시신경염을 의심하고(possible), 뇌·안와·망막 영상과 항체 등 생체표지자 검사 결과를 종합해 확정(definite)할 수 있다. {{icon-2022}}
 
 탈수초질환이 의심되는 급성 시신경염 초발 환자 160명에게 이 기준을 적용하자 80명은 확정, 12명은 의심으로 분류됐다. 어느 쪽에도 들지 않은 68명 중 52명은 상대구심동공장애(RAPD), 49명은 색각이상 소견이 확인되지 않았다. 연구진은 RAPD를 꼼꼼히 진찰하고 정식 색각검사를 시행하는 것이 중요하다고 지적했다. {{icon-acon-2024}}
+
+## 시신경염 의심 단계에서 안와 MRI를 촬영할 때
+
+2019년 5월부터 두경부 MRI 기준에 시신경염이 명시됐다. 시력저하나 색각이상 등으로 시신경염을 의심하고 진료의가 촬영이 필요하다고 판단했다면 검사 결과가 음성이어도 급여 대상이 될 수 있다. 11월 개정에서도 이 기준을 유지했다. {{orbit-mri-optic-neuritis-77}} {{orbit-mri-optic-neuritis-229}}
+
+시신경병증은 급성·만성 시력저하나 시야이상 등으로 허혈성·자가면역성·영양결핍성·중독성·유전성 시신경병증이 의심될 때 촬영 필요성을 인정한다. 진단 시 1회가 원칙이며, 정확한 진단에 다른 촬영기법이 필요하면 날짜를 달리해 1회 추가할 수 있다. {{orbit-mri-optic-neuropathy-77}} {{orbit-mri-optic-neuropathy-229}}
 
 ## 시유발전위를 추가한 두 연구의 차이
 

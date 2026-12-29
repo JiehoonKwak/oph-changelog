@@ -233,16 +233,29 @@ def test_strabismus_2010_cutoff_does_not_leak_2015_denial(snapshot):
             entity_id="disease:strabismus",
             known_at=date(2010, 1, 1),
         )
-        assert len(early["assertions"]) == 1
+        assert [r["assertion_id"] for r in early["assertions"]] == [
+            "strabismus-surgery-criteria"
+        ]
         assert "인정하지 않았다" not in early["assertions"][0]["summary_ko"]
-        assert not any(e["role"] == "precedent" for e in early["assertions"][0]["evidence"])
+        assert not any(
+            e["role"] == "precedent" for e in early["assertions"][0]["evidence"]
+        )
         later = as_of(
             db,
             date(2020, 2, 5),
             entity_id="disease:strabismus",
             known_at=date(2020, 2, 5),
         )
-        assert any(e["role"] == "precedent" for e in later["assertions"][0]["evidence"])
+        precedents = {
+            rule["assertion_id"]: [
+                e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"
+            ]
+            for rule in later["assertions"]
+        }
+        assert precedents["strabismus-surgery-criteria"] == [
+            "strabismus-head-tilt-denial"
+        ]
+        assert precedents["orbit-mri-strabismus-229"] == []
 
 
 def test_verified_assertion_cannot_postdate_all_supporting_publications(catalog):
