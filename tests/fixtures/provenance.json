@@ -184,5 +184,15 @@
   "guidelines/PMC10770020.xml": "pmc-10770020",
   "guidelines/UICC-TNM-9-2025-07-03.html": "uicc-tnm-9",
   "guidelines/ajcc-current-staging-system.pdf": "ajcc-ophthalmic-2027",
-  "guidelines/ACS-Cancer-Programs-News-2026-12-17.html": "ajcc-release-2027"
+  "guidelines/ACS-Cancer-Programs-News-2026-12-17.html": "ajcc-release-2027",
+  "trials/26271839.xml": "pubmed-26271839",
+  "trials/30189281.xml": "pubmed-30189281",
+  "trials/29507942.xml": "pubmed-29507942",
+  "trials/31774956.xml": "pubmed-31774956",
+  "trials/27542302.xml": "pubmed-27542302",
+  "trials/28445659.xml": "pubmed-28445659",
+  "trials/28467880.xml": "pubmed-28467880",
+  "trials/29396246.xml": "pubmed-29396246",
+  "trials/31539297.xml": "pubmed-31539297",
+  "trials/27793818.xml": "pubmed-27793818"
 }

@@ -158,3 +158,15 @@
 {"entity_id":"disease:eyelid_carcinoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"눈꺼풀암종","en":"Eyelid carcinoma"}}
 {"entity_id":"disease:orbital_sarcoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안와육종","en":"Orbital sarcoma"}}
 {"entity_id":"disease:ocular_adnexal_lymphoma","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안부속기림프종","en":"Ocular adnexal lymphoma"}}
+{"entity_id":"disease:basic_intermittent_exotropia","entity_type":"disease","names":{"ko":"기본형 간헐외사시","en":"Basic-type intermittent exotropia","aliases_en":["Basic-type IXT"],"aliases_ko":["간헐외사시","기본형 간헐성 외사시"]},"subspecialties":["pediatric_strabismus"]}
+{"entity_id":"drug:methylprednisolone","entity_type":"drug_ingredient","names":{"ko":"메틸프레드니솔론","en":"Methylprednisolone","aliases_en":["IVMP"]},"subspecialties":["neuro_oph","oculoplastics_orbit"]}
+{"entity_id":"drug:prednisone","entity_type":"drug_ingredient","names":{"ko":"프레드니손","en":"Prednisone"},"subspecialties":["neuro_oph","uveitis"]}
+{"entity_id":"drug:satralizumab","entity_type":"drug_ingredient","names":{"ko":"사트랄리주맙","en":"Satralizumab"},"subspecialties":["neuro_oph"]}
+{"entity_id":"endpoint:vep_p100_latency","entity_type":"endpoint","names":{"ko":"시유발전위 P100 잠복기","en":"Visual evoked potential P100 latency","aliases_en":["VEP P100"]},"subspecialties":["neuro_oph"]}
+{"entity_id":"disease:jia_uveitis","entity_type":"disease","names":{"ko":"소아특발관절염 연관 포도막염","en":"Juvenile idiopathic arthritis-associated uveitis","aliases_en":["JIA-associated uveitis","JIA-U"],"aliases_ko":["소아특발성관절염 관련 포도막염"]},"subspecialties":["uveitis"]}
+{"entity_id":"drug:methotrexate","entity_type":"drug_ingredient","names":{"ko":"메토트렉세이트","en":"Methotrexate","aliases_en":["MTX"]},"subspecialties":["uveitis"]}
+{"entity_id":"drug:mycophenolate","entity_type":"drug_ingredient","names":{"ko":"미코페놀레이트","en":"Mycophenolate"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"endpoint:ted_cas","entity_type":"endpoint","names":{"ko":"갑상선안병증 임상활동도 점수","en":"Clinical activity score in thyroid eye disease","aliases_en":["CAS"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"disease:posttraumatic_endophthalmitis","entity_type":"disease","names":{"ko":"외상 후 안내염","en":"Post-traumatic endophthalmitis","aliases_ko":["외상성 안내염"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:open_globe_antibiotic_prophylaxis","entity_type":"procedure","names":{"ko":"개방성 안구손상 후 예방적 항생제 투여","en":"Systemic antibiotic prophylaxis after open globe injury"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"endpoint:event_free_survival","entity_type":"endpoint","names":{"ko":"무사건생존율","en":"Event-free survival","aliases_en":["EFS"]},"subspecialties":["oncology_trauma"]}
