@@ -437,5 +437,17 @@
   "acts/full-acts-11251-2.xlsx": "hira-act-jan-2025",
   "acts/full-acts-11876-4.xlsx": "hira-act-jan-2026",
   "acts/full-acts-11900-2.xlsx": "hira-act-jan-2026-jan02",
-  "corneal-policy/2023-187-2.xlsx": "mohw-2023-187-annex"
+  "corneal-policy/2023-187-2.xlsx": "mohw-2023-187-annex",
+  "migs/earlier-permit-2017002351.json": "mfds-device-2017002351",
+  "migs/earlier-permit-2018004155.json": "mfds-device-2018004155",
+  "migs/early-iol-340275-2.xlsx": "mohw-2017-104-iol",
+  "migs/early-iol-346779-2.xlsx": "mohw-2018-248-iol",
+  "migs/early-iol-346823-1.hwp": "mohw-2018-256-iol-correction",
+  "migs/early-iol-346823-2.xlsx": "mohw-2018-256-iol-table",
+  "migs/earlier-permit-2011001637.json": "mfds-device-2011001637",
+  "migs/earlier-permit-2013000988.json": "mfds-device-2013000988",
+  "migs/early-iol-321213-2.xls": "mohw-2011-167-iol",
+  "migs/early-iol-321652-1.xlsx": "mohw-2013-91-iol",
+  "migs/early-iol-345518-3.xlsx": "mohw-2018-150-iol",
+  "migs/earlier-permit-2007003924.json": "mfds-device-2007003924"
 }

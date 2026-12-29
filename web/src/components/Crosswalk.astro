@@ -145,6 +145,9 @@ const trackShort = {
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-iol-deduction={a.supporting_evidence_ids.some(
+                              (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
+                            ) || undefined}
                             data-gap={a.gap_flags.includes("label_without_reimbursement") || undefined}
                             data-from={a.valid_from}
                             data-to={a.valid_to}
@@ -270,13 +273,16 @@ const trackShort = {
         (link) => link.dataset.caseId!,
       ).sort().join("|");
       const uncertain = !!article.querySelector(".state.warning");
+      // A lens deduction affects the bill directly. Base points have a separate chart.
       const priority = article.hasAttribute("data-gap")
-        ? 4
+        ? 5
         : denials
-          ? 3
-          : uncertain
-            ? 2
-            : Number(article.dataset.track === "hira_coverage");
+          ? 4
+          : article.hasAttribute("data-iol-deduction")
+            ? 3
+            : uncertain
+              ? 2
+              : Number(article.dataset.track === "hira_coverage");
       return { article, denials, uncertain, priority };
     }).sort((a, b) => b.priority - a.priority);
     brief.replaceChildren();
