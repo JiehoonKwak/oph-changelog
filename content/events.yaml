@@ -83,13 +83,13 @@ mfds-201908209-label-2024: 에이베리스 0.002%의 일회용 제형과 투여 
 mfds-201004551-label-2024: 코솝-에스 일회용 점안액의 허가 범위와 개봉 후 사용
 mohw-notice-2024-234: 에이베리스 일회용 0.3 mL의 급여 목록 등재
 mohw-notice-2026-175: 에이베리스 다회용·일회용 상한금액 인하
-mohw-notice-2018-61: iStent 상한금액 인하와 인공안와연 PRIMARY-O의 비급여 등재
-mohw-notice-2019-53: iStent 상한금액 인상
-mohw-notice-2020-212: 슈렘관용 iStent inject 등재와 기존 스텐트 상한금액 변경
-mohw-notice-2021-92: 녹내장 스텐트·방수유출관 상한금액 인하
-mohw-notice-2022-223: 녹내장 스텐트·방수유출관 상한금액 인상
-mohw-notice-2023-54: 녹내장 스텐트·방수유출관 상한금액 인상
-mohw-notice-2025-53: 녹내장 수술 재료와 결막이완증 수술용 전극의 상한금액 인상
+mohw-notice-2018-61: iStent·누관 삽관 재료 상한금액 인하와 인공안와연 PRIMARY-O의 비급여 등재
+mohw-notice-2019-53: iStent와 누관 삽관 재료 상한금액 인상
+mohw-notice-2020-212: iStent inject 등재와 기존 스텐트·누관 삽관 재료 상한금액 변경
+mohw-notice-2021-92: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인하
+mohw-notice-2022-223: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인상
+mohw-notice-2023-54: 녹내장 스텐트·방수유출관과 누관 삽관 재료 상한금액 인상
+mohw-notice-2025-53: 녹내장 수술 재료·결막이완증 수술용 전극·누관 삽관 재료 상한금액 인상
 mohw-material-fx-2026-04: 녹내장 수술 재료·결막이완증 수술용 전극·누관스텐트 재료의 상한금액 인상
 mohw-notice-2026-240: FCI 녹내장 밸브·각막이식용 트레핀 2품목·누관 삽관 세트 1품목의 급여중지 적용일
 mohw-notice-2024-10: 녹내장 방수유출관 ASTREAM 등재
@@ -336,7 +336,7 @@ mfds-device-2011001637: TECNIS Multifocal IOL(모델 ZMB00 포함) 품목허가 
 mfds-device-2013000988: TECNIS Multifocal Toric 1-Piece IOL(모델 ZMT150 포함) 품목허가 · 수허13-294호
 mohw-notice-2011-167: 테크니스 다초점 1피스 렌즈의 비급여 등재
 mohw-notice-2013-91: 테크니스 다초점 토릭 1피스 렌즈의 비급여 등재
-mohw-notice-2018-150: 테크니스 다초점 렌즈 두 품목의 제조사 변경
+mohw-notice-2018-150: 테크니스 다초점 렌즈 제조사 변경과 누관 삽관 세트 I0201418 삭제
 mfds-device-2007003924: 테크니스 다초점 3피스 품목허가 취하 · 수허07-682호
 mfds-device-2015003933: 항아쿠아포린4 간접면역형광 시약 인증 · 체외수인15-1073호
 mohw-notice-2017-90: 항아쿠아포린4 항체검사와 얼음검사 신설
@@ -348,3 +348,22 @@ mfds-device-2018000085: PRIMARY-O 품목허가 · 제허18-9호
 mfds-device-2019002459: BIO Intubation Set 품목인증 · 제인19-4334호
 mfds-device-2022001642: Nunchaku 품목인증 · 수인22-4178호
 mfds-device-2022005362: INNOSELF-L 품목허가 · 제허22-711호
+mohw-notice-2011-154: 누관 삽관 재료 13품목의 재평가 금액
+mohw-notice-2012-20: OASIS 누관 삽관 세트 I0201418 등재
+mohw-notice-2012-33: 누관 삽관 재료 14품목의 환율 연동 인상
+mohw-notice-2012-64: 누관 삽관 세트 I0201246 등재와 SONG 스텐트 급여중지일 확정
+mohw-notice-2013-10: 실거래가 조사로 눈물소관 삽관 세트 I0201011 상한금액 인하
+mohw-notice-2013-24: 누관 삽관 세트 I0201046의 6월 삭제
+mohw-notice-2013-183: 누도 실리콘 튜브 I0201024 등재와 기존 재료 상한금액 조정
+mohw-notice-2013-142: 누관 삽관 재료의 환율 연동 인상과 SONG 급여중지 유지
+mohw-notice-2014-43: 누관 삽관 재료의 환율 연동 인하와 SONG 급여중지 유지
+mohw-notice-2014-187: 실거래가 조사로 누관 삽관 세트 I0201318 상한금액 인하
+mohw-notice-2015-165: 누관 삽관 재료 14품목 상한금액 인상
+mohw-notice-2015-225: 급여중지 상태인 SONG 누관스텐트의 목록 삭제
+mohw-notice-2016-17: 누관 삽관 세트 I0201003의 5월 삭제
+mohw-notice-2016-43: 바이오옵틱스 누관 삽관 재료 I0201014 등재
+mohw-notice-2016-74: 원가조사에 따른 누관 삽관 재료 14품목 상한금액 인하
+mohw-notice-2017-232: 누액누도실리콘튜브 I0201124 등재
+mohw-notice-2019-120: 누관 삽관 재료 2품목의 2020년 급여중지
+mohw-notice-2022-200: 누관 삽관 재료 NUNCHAKU 등재
+mohw-notice-2023-195: 회수 장치가 있는 OASIS 누관 삽관 세트 등재

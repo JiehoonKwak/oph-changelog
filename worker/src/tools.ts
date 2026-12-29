@@ -59,6 +59,8 @@ function results(key: string, items: { gap_flags: string[] }[]) {
 
 type Assertion = {
   valid_to: string | null;
+  scheduled_to: string | null;
+  scheduled_at: string | null;
   end_observed_at: string | null;
   qualifiers: string;
   pitfall_warnings?: string | null;
@@ -75,6 +77,17 @@ async function getCrosswalk(
   const rules = await rows<Assertion>(
     db,
     `
+    WITH announced AS (
+      SELECT *, date(lead(valid_from) OVER timeline, '-1 day') AS scheduled_to,
+             lead(observed_at) OVER timeline AS scheduled_at
+      FROM assertions
+      WHERE (subject_entity_id=? OR indication_entity_id=?
+        OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=?))
+        AND observed_at<=?
+      WINDOW timeline AS (
+        PARTITION BY subject_entity_id,indication_entity_id,track,qualifiers ORDER BY valid_from
+      )
+    )
     SELECT r.*,
       (SELECT json_group_array(json_object(${evidenceCitation},
         'role',ae.role,'change_kind',e.change_kind,'structured_payload',json(e.structured_payload)
@@ -84,27 +97,28 @@ async function getCrosswalk(
       (SELECT json_group_array(json_object(${citation}))
       FROM checked_artifacts c JOIN artifacts a USING(artifact_id)
       WHERE c.assertion_id=r.assertion_id AND a.published_at<=?) AS checked_artifacts
-    FROM assertions r
-    WHERE (subject_entity_id=? OR indication_entity_id=?
-      OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=?))
-      AND valid_from<=?
-      AND (valid_to IS NULL OR valid_to>=? OR end_observed_at>?) AND observed_at<=?
+    FROM announced r
+    WHERE valid_from<=? AND (valid_to IS NULL OR valid_to>=? OR end_observed_at>?)
+      AND (scheduled_to IS NULL OR scheduled_to>=?)
     ORDER BY r.assertion_id`,
+    entity_id,
+    entity_id,
+    entity_id,
     known_at,
     known_at,
-    entity_id,
-    entity_id,
-    entity_id,
+    known_at,
     as_of,
     as_of,
     known_at,
-    known_at,
+    as_of,
   );
   return results(
     "assertions",
-    rules.map((rule) => {
+    rules.map(({ scheduled_to, scheduled_at, ...rule }) => {
+      // A later effective change (e.g. delisting) may already have been announced.
       if (rule.end_observed_at && rule.end_observed_at > known_at) {
-        rule.valid_to = rule.end_observed_at = null;
+        rule.valid_to = scheduled_to;
+        rule.end_observed_at = scheduled_at;
       }
       const evidence: {
         role: string;

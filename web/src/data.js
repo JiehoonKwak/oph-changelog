@@ -377,7 +377,12 @@ function matrixCell(list, track) {
       return findings[key];
     });
   });
-  const ceiling = items.map(drugListing).find(Boolean)?.listed_ceiling_krw;
+  const ceiling = items.map((rule) => {
+    if (!rule.qualifiers.material_code) return drugListing(rule)?.listed_ceiling_krw;
+    return rule.supporting_evidence_ids
+      .map((id) => evidence[id].structured_payload.listed_ceiling_krw)
+      .find((amount) => amount != null);
+  }).find((amount) => amount != null);
   if (ceiling != null && !notes.length)
     return marker("ok", "상한 " + ceiling.toLocaleString("ko-KR") + "원");
   if (!notes.length) return marker("ok", track === "hira_coverage" ? "기준 수록" : "자료 수록");
@@ -405,10 +410,14 @@ function matrixItem(rule) {
     label: [drugListing(rule)?.listed_ceiling_krw != null ? "약제 상한금액" : trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
 }
 
-// One MFDS permit can cover a bottle and unit-dose tubes. Only the exact package
-// can connect a label to a billing code when its label predates the listing.
-function packageCode(rule) {
-  return rule.qualifiers.claim_code ?? entities[rule.subject_entity_id].external_ids.hira_product_code;
+// Shared devices can have both active and delisted material codes. Link a
+// permit to a code only if the subject itself identifies that exact product.
+function materialCode(rule) {
+  return rule.qualifiers.material_code ?? entities[rule.subject_entity_id].external_ids.hira_material_code;
+}
+
+function billingCode(rule) {
+  return materialCode(rule) ?? rule.qualifiers.claim_code ?? entities[rule.subject_entity_id].external_ids.hira_product_code;
 }
 
 export function homeMatrixRows() {
@@ -419,7 +428,7 @@ export function homeMatrixRows() {
       const a = assertions[id];
       if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
       // A delisted package keeps its own billing code even after the ceiling expires.
-      const key = [a.subject_entity_id, a.indication_entity_id, packageCode(a)].join("|");
+      const key = [a.subject_entity_id, a.indication_entity_id, billingCode(a)].join("|");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(a);
     }
@@ -427,7 +436,7 @@ export function homeMatrixRows() {
       const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
       const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
       const lead = items[0];
-      const code = packageCode(lead.rule);
+      const code = billingCode(lead.rule);
       const practice = list.some((a) => a.track === "real_world_practice");
       const notes = list.flatMap((a) => a.pitfall_warnings);
       const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
@@ -446,7 +455,9 @@ export function homeMatrixRows() {
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
         subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
-        indicationName: code ? "제품코드 " + code : clinicalIndicationNames[indId] || entities[indId].names.ko,
+        indicationName: code
+          ? (materialCode(lead.rule) ? "재료코드 " : "제품코드 ") + code
+          : clinicalIndicationNames[indId] || entities[indId].names.ko,
         isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
           finding || rule.gap_flags.length || rule.status !== "verified"),
         priority,
