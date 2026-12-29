@@ -27,7 +27,7 @@ from bs4 import BeautifulSoup
 from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
 from .parsers.hira_html import parse_case_index, parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
-from .parsers.hira_hwp import parse_hwp
+from .parsers.hira_hwp import parse_drug_zip, parse_hwp
 
 COLLECTOR_AGENT = "oph-changelog-collector/0.2"
 
@@ -1038,15 +1038,17 @@ def diff_clauses(old_text: str, new_text: str) -> list[dict[str, str]]:
 
 
 def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
-    """Unified deterministic parser for cached HIRA HWP, DRG ZIP/XLSX, and HTML notices/cases."""
+    """Read a drug notice, DRG schedule, or HTML notice or case from the cache."""
     resolved = path.resolve(strict=True)
     suffix = resolved.suffix.lower()
     mode = kind
+    annex = None
     if mode == "auto":
-        if suffix == ".hwp":
+        if suffix in {".hwp", ".hwpx"}:
             mode = "hwp"
         elif suffix == ".zip":
-            mode = "drg-zip"
+            annex = parse_drug_zip(resolved)
+            mode = "hwp" if annex is not None else "drg-zip"
         elif suffix == ".xlsx":
             mode = "drg-xlsx"
         elif suffix in {".html", ".htm"}:
@@ -1055,7 +1057,7 @@ def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
             raise ValueError(f"cannot infer notice kind from extension: {suffix}")
 
     if mode == "hwp":
-        rows = parse_hwp(resolved)
+        rows = annex if annex is not None else parse_hwp(resolved)
         return {
             "kind": "hwp",
             "path": str(resolved),
