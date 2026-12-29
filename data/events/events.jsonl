@@ -32,7 +32,7 @@
 {"event_id":"study-32629363","event_type":"observational_study","lifecycle_dates":{"issued_at":"2020-06-02","effective_from":"2020-06-02"}}
 {"event_id":"study-36822570","event_type":"observational_study","lifecycle_dates":{"issued_at":"2023-02-21","effective_from":"2023-02-21"}}
 {"event_id":"mohw-notice-2026-176","event_type":"mohw_notice","lifecycle_dates":{"issued_at":"2026-08-27","effective_from":"2026-09-01"},"notice_number":"2026-176"}
-{"event_id":"mohw-notice-2026-242","event_type":"mohw_notice","lifecycle_dates":{"issued_at":"2026-11-26","effective_from":"2026-12-01"},"notice_number":"2026-242"}
+{"event_id":"mohw-notice-2026-242","event_type":"mohw_notice","lifecycle_dates":{"issued_at":"2026-11-26","effective_from":"2026-12-01"},"notice_number":"2026-242","decision_impact":"notable_update","before_vs_after_ko":"시신경척수염범주질환에서 리툭시맙의 허가 초과 인정과 에쿨리주맙·사트랄리주맙·라불리주맙의 급여 요건을 구분한다. 약제별로 항체 검사와 선행 치료, 교체 기준을 확인한다."}
 {"event_id":"mohw-notice-2026-182","event_type":"mohw_notice","lifecycle_dates":{"issued_at":"2026-08-31","effective_from":"2026-09-01"},"notice_number":"2026-182"}
 {"event_id":"hira-guideline-2026-269","event_type":"hira_guideline","lifecycle_dates":{"issued_at":"2026-11-27","effective_from":"2026-12-01"}}
 {"event_id":"pubmed-30514630","event_type":"pivotal_trial","lifecycle_dates":{"issued_at":"2018-07-06","effective_from":"2018-07-06"}}
