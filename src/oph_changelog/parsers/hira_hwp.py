@@ -3,9 +3,11 @@
 import json
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unicodedata import normalize
+from zipfile import ZipFile
 
 
 @dataclass(frozen=True)
@@ -77,8 +79,39 @@ def parse_tables(payload: dict, *, drug: str | None = None) -> list[DrugCriteria
     return result
 
 
+def parse_drug_zip(path: Path, *, drug: str | None = None) -> list[DrugCriteria] | None:
+    """Identify the MOHW criteria annex in a bundle of notices and Q&As."""
+    with ZipFile(path, metadata_encoding="cp949") as archive:
+        members = [
+            info
+            for info in archive.infolist()
+            if re.search(
+                r"별지.*급여기준.*\.hwpx?$",
+                "".join(Path(info.filename).name.split()),
+                re.IGNORECASE,
+            )
+        ]
+        if not members:
+            return None
+        if len(members) > 1:
+            raise ValueError("multiple drug criteria annexes in notice archive")
+        (member,) = members
+        with TemporaryDirectory() as tmp:
+            document = Path(tmp) / ("criteria" + Path(member.filename).suffix)
+            document.write_bytes(archive.read(member))
+            rows = parse_hwp(document, drug=drug)
+        return [
+            replace(row, locator=f"{member.filename} · {row.locator}") for row in rows
+        ]
+
+
 def parse_hwp(path: Path, *, drug: str | None = None) -> list[DrugCriteria]:
     """Use a single document grid so page-spanning cells are only parsed once."""
+    if path.suffix.lower() == ".zip":
+        rows = parse_drug_zip(path, drug=drug)
+        if rows is None:
+            raise ValueError("no drug criteria annex in notice archive")
+        return rows
     output = subprocess.check_output(["rhwp", "export-tables", "--json", path])
     return parse_tables(json.loads(output), drug=drug)
 

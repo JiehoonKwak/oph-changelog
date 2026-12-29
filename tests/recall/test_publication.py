@@ -206,10 +206,11 @@ def test_nine_specialty_publication(snapshot):
         assert values <= {s["quote_or_value"] for s in evidence[key]["claim_spans"]}
 
 
-def test_unrelated_citation_rejected(catalog, tmp_path):
+@pytest.mark.parametrize("ref", ["ipl-coverage-gap", "rpe65-coverage#denial-atrophy"])
+def test_unrelated_citation_rejected(catalog, tmp_path, ref):
     shutil.copytree(ROOT / "content/topics", tmp_path / "topics")
     retina = tmp_path / "topics/retina.md"
-    retina.write_text(retina.read_text() + "\n{{ipl-coverage-gap}}\n")
+    retina.write_text(retina.read_text() + "\n{{" + ref + "}}\n")
     with pytest.raises(ValueError, match="invalid topic citations"):
         read_topics(retina.parent, catalog)
 
@@ -328,8 +329,10 @@ def test_icga_listing_precedes_coverage_conditions(snapshot):
             return {r["assertion_id"] for r in result["assertions"]}
 
         assert not known_on(date(2020, 7, 29))
-        assert known_on(date(2020, 7, 30)) == {"icga-classification"}
-        assert known_on(date(2020, 8, 14)) == {"icga-classification", "icga-repeat"}
+        listed = {"icga-classification", "act-ez795-2020"}
+        assert known_on(date(2020, 7, 30)) == listed
+        assert known_on(date(2020, 8, 13)) == listed
+        assert known_on(date(2020, 8, 14)) == listed | {"icga-repeat"}
 
 
 def test_visual_test_denials_follow_publication_and_outlive_a_fee_book(snapshot):
@@ -373,6 +376,40 @@ def test_fluorescein_exclusion_was_clarified_when_noninvasive_tbut_was_added(cat
     assert exclusion.prior_evidence_id == "tbut-combined-2018"
     assert catalog.evidence["noninvasive-tbut"].change_kind == "new"
     assert catalog.evidence["meibography-code"].change_kind == "new"
+
+
+def test_announced_delisting_bounds_the_price_before_an_intervening_repricing(snapshot):
+    # February announced a June deletion. Only in March was an April price announced.
+    with closing(readonly(snapshot)) as db:
+        def item(day, known):
+            result = as_of(
+                db, date.fromisoformat(day), entity_id="device:lacrimal_intubation_set",
+                known_at=date.fromisoformat(known),
+            )
+            row, = (
+                r for r in result["assertions"]
+                if r["qualifiers"].get("material_code") == "I0201046"
+            )
+            return row
+
+        assert item("2013-06-01", "2013-02-18")["valid_to"] is None
+        announced = item("2013-06-01", "2013-02-19")
+        assert announced["evidence"][0]["structured_payload"]["regulatory_finding"] == "delisted"
+        march = item("2013-04-01", "2013-03-17")
+        assert (march["valid_to"], march["end_observed_at"]) == ("2013-05-31", "2013-02-19")
+        assert march["evidence"][0]["structured_payload"]["listed_ceiling_krw"] == 100470
+        assert item("2013-03-31", "2013-03-18")["valid_to"] == "2013-03-31"
+        april = item("2013-04-01", "2013-03-18")
+        assert [
+            e["structured_payload"]["listed_ceiling_krw"] for e in april["evidence"]
+            if "listed_ceiling_krw" in e["structured_payload"]
+        ] == [96610]
+        assert april["valid_to"] == "2013-05-31"
+        # Only the comparison workbook contains both prices on this row.
+        comparison, = (
+            e for e in april["evidence"] if "listed_ceiling_krw" in e["structured_payload"]
+        )
+        assert comparison["source_url"].endswith("list_no=321591&seq=3")
 
 
 def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
@@ -455,3 +492,181 @@ def test_additional_cryo_denials_do_not_apply_to_retinal_repair_or_base_fees(sna
                 for item in row["evidence"]
                 if item["evidence_id"].startswith("endolaser-cryo-denial")
             } == {"cryo-endolaser"}
+
+
+def test_rpe65_review_volumes_are_separate_from_repeat_response_assessments(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def read(known):
+            return {
+                a["assertion_id"]: a["evidence"]
+                for a in as_of(
+                    db, date(2026, 12, 29), entity_id="drug:luxturna", known_at=known
+                )["assertions"]
+            }
+
+        def decisions(known):
+            cases = {}
+            for item in read(known)["rpe65-coverage"]:
+                if item["role"] != "precedent":
+                    continue
+                facts = item["structured_payload"]
+                key = (facts["review_stage"], facts["outcome"])
+                cases[key] = cases.get(key, 0) + facts["case_count"]
+                assert facts["review_date"] < item["published_at"] <= known.isoformat()
+            return cases
+
+        yes = ("prior_authorization", "approved")
+        no = ("prior_authorization", "denied")
+        appeal = ("appeal", "denied")
+        assert decisions(date(2024, 3, 28)) == {}
+        assert decisions(date(2024, 3, 29)) == {yes: 2, no: 1}
+        assert decisions(date(2025, 2, 26)) == {yes: 5, no: 2}
+        assert decisions(date(2025, 2, 27)) == {yes: 6, no: 2, appeal: 1}
+        assert decisions(date(2026, 3, 2)) == {yes: 7, no: 2, appeal: 1}
+        assert decisions(date(2026, 3, 3)) == {yes: 8, no: 3, appeal: 1}
+        assert "rpe65-response-202609" not in read(date(2026, 9, 16))
+        assessments = {}
+        for key, items in read(date(2026, 9, 17)).items():
+            if key.startswith("rpe65-response-"):
+                (support,) = items
+                facts = support["structured_payload"]
+                assert support["role"] == "support" and "outcome" not in facts
+                assessments[support["published_at"]] = (
+                    facts["case_count"], facts["met_criterion_count"]
+                )
+        assert assessments == {
+            "2024-10-31": (4, 2), "2025-08-29": (6, 3),
+            "2026-03-31": (2, 1), "2026-09-17": (4, 2),
+        }
+
+
+@pytest.mark.parametrize("procedure", ["proc:aqp4_antibody", "proc:mog_antibody"])
+def test_antibody_reading_is_a_condition_even_before_the_2026_book(snapshot, procedure):
+    with closing(readonly(snapshot)) as db:
+        for known in (date(2026, 3, 4), date(2026, 3, 5)):
+            results = as_of(db, date(2026, 1, 1), known_at=known, entity_id=procedure)
+            condition, = (
+                row for row in results["assertions"]
+                if row["qualifiers"].get("scope") == "specialist_reading"
+            )
+            assert "경우에만 산정" in condition["summary_ko"]
+            facts = [ev["structured_payload"] for ev in condition["evidence"]]
+            assert any(
+                fact.get("requires_specialist_report") and fact["specialist_reading_pct"] == 10
+                for fact in facts
+            )
+            assert all(ev["published_at"] <= known.isoformat() for ev in condition["evidence"])
+            assert (condition["observed_at"] == "2026-03-05") == (known == date(2026, 3, 5))
+
+
+def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepancy(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def lookup(day, known):
+            return {
+                r["assertion_id"]: r
+                for r in as_of(
+                    db, day, known_at=known, entity_id="proc:vitrectomy"
+                )["assertions"]
+            }
+
+        for year in range(2020, 2027):
+            first = date(year, 1, 1)
+            rule = lookup(first, first)[f"act-s5121-{year}"]
+            assert {
+                e["structured_payload"]["relative_points"] for e in rule["evidence"]
+            } == {10669.04 if year < 2024 else 12269.40}
+
+        first = date(2024, 1, 1)
+        assert "act-s5121-2024" not in lookup(first, date(2023, 10, 9))
+        (annex,) = lookup(first, date(2023, 10, 10))["act-s5121-2024"]["evidence"]
+        assert annex["change_kind"] == "substantive_change"
+        assert "제1편 제2부!F8903" in annex["locators"]
+        first = date(2026, 1, 1)
+        get_fee = "act-s5121-2026"
+        assert get_fee not in lookup(first, date(2025, 12, 30))
+        before = lookup(first, first)[get_fee]
+        assert "12,269.40점" in before["summary_ko"]
+        assert {e["published_at"] for e in before["evidence"]} == {"2023-10-10", "2025-12-31"}
+        revised = lookup(first, date(2026, 1, 2))[get_fee]
+        assert any("의치과_급여_전체!O394352" in e["locators"] for e in revised["evidence"])
+        assert "vitrectomy-book-note" not in lookup(first, date(2026, 3, 4))
+        after = lookup(first, date(2026, 3, 5))
+        assert after[get_fee] == revised
+        note = after["vitrectomy-book-note"]
+        assert "12,269.49점" in note["summary_ko"]
+        book = next(e for e in note["evidence"] if e["artifact_id"] == "hira-fee-book-2026-01")
+        assert "relative_points" not in book["structured_payload"]
+
+
+@pytest.mark.parametrize(
+    ("entity", "code", "limit", "value", "old", "new"),
+    [
+        ("proc:fundus_examination", "E6660", "weekly_max", 2, 51.45, 59.17),
+        (
+            "proc:fluorescein_angiography",
+            "E6682",
+            "minimum_field_degrees",
+            135,
+            887.41,
+            1020.52,
+        ),
+    ],
+)
+def test_repricing_preserves_the_preexisting_exam_limits(
+    snapshot, entity, code, limit, value, old, new
+):
+    with closing(readonly(snapshot)) as db:
+        for day, points in [(date(2023, 12, 31), old), (date(2024, 1, 1), new)]:
+            evidence = [
+                e
+                for row in as_of(db, day, entity_id=entity, known_at=day)["assertions"]
+                for e in row["evidence"]
+                if e["structured_payload"].get("edi_act_code") == code
+            ]
+            assert {
+                p["relative_points"]
+                for e in evidence
+                if "relative_points" in (p := e["structured_payload"])
+            } == {points}
+            notes = [e for e in evidence if limit in e["structured_payload"]]
+            assert {e["structured_payload"][limit] for e in notes} == {value}
+            if day.year == 2024:
+                assert {e["change_kind"] for e in notes} == {"carry_forward"}
+
+
+def test_ophthalmology_casebook_appears_at_publication_before_repository_deposit(
+    snapshot,
+):
+    with closing(readonly(snapshot)) as db:
+        for day in (date(2019, 7, 1), date(2019, 7, 2)):
+            rows = as_of(db, day, entity_id="disease:strabismus", known_at=day)[
+                "assertions"
+            ]
+            precedents = {
+                e["evidence_id"]
+                for row in rows
+                for e in row["evidence"]
+                if e["role"] == "precedent"
+            }
+            assert precedents == (
+                set() if day.day == 1 else {"strabismus-head-tilt-denial"}
+            )
+
+
+def test_fst_listing_precedes_the_annual_and_bilateral_limits(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def fst(known):
+            return {
+                r["assertion_id"]: r
+                for r in as_of(
+                    db, date(2024, 6, 1), known_at=known, entity_id="proc:full_field_light_threshold"
+                )["assertions"]
+            }
+
+        assert not fst(date(2024, 5, 9))
+        assert set(fst(date(2024, 5, 10))) == {"act-e6761-2024"}
+        assert set(fst(date(2024, 5, 30))) == {"act-e6761-2024"}
+        current = fst(date(2024, 5, 31))
+        assert current["act-e6761-2024"]["evidence"][0]["structured_payload"]["relative_points"] == 318.96
+        limits = current["fst-criteria"]["evidence"][0]["structured_payload"]
+        assert (limits["annual_max"], limits["bilateral_claim_limit"]) == (4, 1)

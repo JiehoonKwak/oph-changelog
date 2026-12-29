@@ -1,4 +1,4 @@
-"""Captured HIRA master-list shapes, restricted to fields used by the signal collector."""
+"""Captured HIRA index and master-list shapes, restricted to fields used by the signal collector."""
 
 from datetime import date
 from subprocess import CompletedProcess
@@ -29,6 +29,13 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
                 "<adtStaDd>20260101</adtStaDd><payTpCd>급여</payTpCd>"
                 "<cvalPnt>1379.02</cvalPnt><unprc1>131830</unprc1></item>"
                 "<item><mdfeeCd>S5070001</mdfeeCd><korNm>유리체내주입술/제2의수술</korNm></item>"
+            )
+        if query.get("mdfeeCd") == "D8101":
+            rows = (
+                "<item><mdfeeCd>D8101006</mdfeeCd><payTpCd>급여</payTpCd>"
+                "<cvalPnt>396.99</cvalPnt></item>"
+                "<item><mdfeeCd>D8101006Z</mdfeeCd><payTpCd>급여</payTpCd>"
+                "<cvalPnt>345.38</cvalPnt></item>"
             )
         if query.get("mdfeeCd") == "S5121":
             raise RuntimeError("HTTP fetch failed (rc=28)")
@@ -64,11 +71,15 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
         "getDiagnossMdfeeList",
         "getPaymentNonPaymentList1.2",
     }
-    assert {
-        item.structured_payload.edi_act_code
+    # HIRA accepts five-character prefixes, then the collector filters exact fee codes.
+    fee_codes = {
+        code
         for item in catalog.evidence.values()
-        if item.structured_payload.edi_act_code
-    } <= requested_acts
+        for code in (item.structured_payload.edi_act_code, item.structured_payload.edi_fee_code)
+        if code
+    }
+    assert {code[:5] for code in fee_codes} <= requested_acts
+    assert fee_codes <= signals._HIRA_FEE_CODES
     # Some fees (e.g. FST) identify the act on the procedure, not in the payload.
     assert {
         code
@@ -81,7 +92,10 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     assert {"S5038", "S5039"} <= requested_acts
     assert "S5121" in result["errors"]["hira_fee_api"]
     rows = {row["code"]: row for row in result["signals"]}
-    assert rows.keys() == {"S5070", "EZ796", "641105770", "I0601073", "I0201073", "I0201013"}
+    assert rows.keys() == {
+        "S5070", "EZ796", "D8101006", "641105770", "I0601073", "I0201073", "I0201013",
+    }
+    assert rows["D8101006"]["api_relative_points"] == 396.99
     assert rows["I0201073"]["listed_ceiling_krw"] == 110920
     assert rows["I0201073"]["unit"] == "1EA"
     assert "effective_from" not in rows["I0201073"]
@@ -204,3 +218,54 @@ def test_openfda_empty_window_is_distinct_from_missing_endpoint(monkeypatch):
     assert signals._fetch_openfda_drugs(date.today(), 5) == []
     with pytest.raises(RuntimeError, match="status=404"):
         signals._fetch_openfda_drugs(date.today(), 5)
+
+
+def _case_index(total, records):
+    rows = "".join(
+        f"""<tr><td class="col-tit">
+            <a href="#" onclick="viewInsuAdtCrtr({n}, '20241031', '1', '{reg}', '{n}'); return false;">{title}</a>
+            </td><td class="col-date">2024-10-31</td></tr>"""
+        for n, (reg, title) in enumerate(records, 1)
+    )
+    return f"""<ul id="searchLy"><li class="on">심의사례공개({total}건)</li></ul>
+        <p class="total-txt">전체 : <span>{total}</span>건</p>
+        <table><tbody>{rows}</tbody></table>"""
+
+
+def test_hira_case_titles_retain_separate_same_day_releases(monkeypatch):
+    def get(url, *, timeout):
+        params = dict(parse_qsl(urlsplit(url).query))
+        assert params["tabGbn"] == params["decIteTpCd"] == "10"
+        assert params["startDt"] == params["startDate"] == "2024-10-31"
+        assert params["searchCondition"] == "TXT12"  # TXT_KWD can omit untagged releases.
+        return _case_index(3, [
+            ("0004", "럭스터나주 성과평가"),
+            ("0005", "럭스터나주 사전승인"),
+            ("0006", "Octreotide 주사제"),
+        ])
+
+    monkeypatch.setattr(signals, "_http_get", get)
+    report = signals.fetch_signals(only={"hira_case_reviews"}, since=date(2024, 10, 31))
+    assert not report["errors"]
+    assert [row["url"].split("?")[1] for row in report["signals"]] == [
+        "mtgHmeDd=20241031&mtgMtrRegSno=0004&sno=1",
+        "mtgHmeDd=20241031&mtgMtrRegSno=0005&sno=1",
+    ]
+    for row in report["signals"]:
+        assert row["published_at"] == "2024-10-31"
+        assert row["private_fulltext_only"] and row["license_class"] == "kogl_4_link_only"
+
+
+@pytest.mark.parametrize(
+    "total,records,failed",
+    [
+        (0, [], False),
+        (2, [("0001", "황반부종")], True),
+        (2, [("0001", "황반부종")] * 2, True),
+    ],
+)
+def test_hira_case_index_distinguishes_empty_from_incomplete(monkeypatch, total, records, failed):
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: _case_index(total, records))
+    report = signals.fetch_signals(only={"hira_case_reviews"}, since=date(2020, 1, 1))
+    assert ("hira_case_reviews" in report["errors"]) == failed
+    assert not report["signals"]

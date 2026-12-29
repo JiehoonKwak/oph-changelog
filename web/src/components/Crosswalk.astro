@@ -19,6 +19,22 @@ const states = {
   institution_specific: "기관별 판단",
   disputed: "이견 있음",
 };
+function ruleHeading(rule, finding, listing) {
+  if (rule.qualifiers.scope === "source_comparison")
+    return `판본 대조 (${rule.observed_at} 공개)`;
+  const facts = rule.supporting_evidence_ids.map((id) => evidence[id]);
+  if (facts.some((fact) => fact.structured_payload.scope === "device_use_snapshot"))
+    return `${finding || "등록 사용목적"} (${rule.observed_at} 확인)`;
+  // A HIRA list or fee book dates the reference, not the item's first listing.
+  if (facts.some((fact) =>
+    fact.structured_payload.regulatory_finding === "noncovered_listing" &&
+    fileFor(fact.evidence_id).source_id === "hira",
+  ))
+    return `비급여 목록 (${rule.valid_from} 기준)`;
+  const label = finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[rule.status]);
+  const date = rule.status === "verified" ? rule.valid_from + "부터" : rule.observed_at + " 확인";
+  return `${label} (${date})`;
+}
 const indications = [...new Set(rules.map((a) => a.indication_entity_id))];
 const initial = subjects[topic.subspecialty] || indications[0];
 const presetDates = Object.fromEntries(
@@ -126,21 +142,21 @@ const trackShort = {
                       <strong class="mobile-label">{g.label}</strong>
                       {cellRules.map((a) => {
                         const listing = drugListing(a);
-                        const coverage = a.track === "hira_coverage" && (!listing || a.linked_precedent_ids.length > 0);
+                        const feeSchedule = evidence[a.supporting_evidence_ids[0]]?.layer === "fee_schedule";
+                        const coverage = a.track === "hira_coverage" &&
+                          ((!listing && !feeSchedule) || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
                         const files = sourcesFor(a);
                         const groupCases = a.linked_precedent_ids.length > 2;
                         const CaseList = groupCases ? "details" : "div";
-                        const snapshot = a.supporting_evidence_ids.some(
-                          (id) => evidence[id].structured_payload.scope === "device_use_snapshot",
-                        );
                         return (
                           <article
                             id={a.assertion_id}
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-material-subject={a.qualifiers.material_code ? subjId : undefined}
                             data-iol-deduction={a.supporting_evidence_ids.some(
                               (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
                             ) || undefined}
@@ -157,11 +173,7 @@ const trackShort = {
                           >
                             <div class:list={["state", { warning: !verified || !!finding }]}>
                               {g.tracks.length > 1 && `${trackShort[a.track]}, `}
-                              {finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[a.status])} (
-                              {verified && !snapshot
-                                ? a.valid_from + "부터"
-                                : a.observed_at + " 확인"}
-                              )
+                              {ruleHeading(a, finding, listing)}
                             </div>
                             <p>{a.summary_ko}</p>
                             {a.pitfall_warnings.length > 0 && (
@@ -187,16 +199,21 @@ const trackShort = {
                                             .crt_min_um ?? Infinity),
                                       );
                                     const denied = facts.outcome !== "approved";
-                                    const label =
-                                      facts.outcome === "approved"
-                                        ? "인정 사례"
-                                        : meetsThickness
-                                          ? "망막두께 기준 충족에도 불인정"
-                                          : "불인정 사례";
+                                    const decision = (
+                                      {
+                                        prior_authorization: ["승인", "불승인"],
+                                        appeal: ["이의신청 인용", "이의신청 기각"],
+                                      }[facts.review_stage] ?? ["인정", "불인정"]
+                                    )[Number(denied)];
+                                    const label = denied && meetsThickness
+                                      ? "망막두께 기준 충족에도 불인정"
+                                      : decision + (facts.case_count ? ` ${facts.case_count}건` : " 사례");
                                     return (
                                       <a
                                         data-published={file.published_at}
                                         data-case-id={id}
+                                        data-decision={decision}
+                                        data-count={facts.case_count}
                                         class:list={{ warning: denied }}
                                         href={humanUrl(file)}
                                         target="_blank"
@@ -274,17 +291,23 @@ const trackShort = {
             : uncertain
               ? 2
               : Number(article.dataset.track === "hira_coverage");
-      return { article, denials, uncertain, priority };
-    }).sort((a, b) => b.priority - a.priority);
+      // Within each priority, prefer general rules, then the newest material change.
+      const order = article.dataset.materialSubject ? article.dataset.from! : "9999-12-31";
+      return { article, denials, uncertain, priority, order };
+    }).sort((a, b) => b.priority - a.priority || b.order.localeCompare(a.order));
     brief.replaceChildren();
     brief.hidden = !choices.length;
-    // Several tests can share the exact same published denial cases.
+    // Keep shared eligibility visible beside a representative price and warning.
+    // Several tests can also share the exact same published denial cases.
     const seen = new Set<string>();
     for (const { article, denials, uncertain } of choices) {
       if (brief.childElementCount === 3) break;
-      if (denials && !article.hasAttribute("data-gap")) {
-        if (seen.has(denials)) continue;
-        seen.add(denials);
+      const material = article.dataset.materialSubject;
+      const group = denials && !article.hasAttribute("data-gap")
+        ? denials : material && `${material}|${uncertain}`;
+      if (group) {
+        if (seen.has(group)) continue;
+        seen.add(group);
       }
       const item = document.createElement("li");
       const subject = document.createElement("span");
@@ -311,17 +334,19 @@ const trackShort = {
     for (const el of all("[data-published]"))
       el.hidden = el.dataset.published! > cutoff;
     for (const group of all(".cases")) {
-      const links = group.querySelectorAll("a:not([hidden])");
+      const links = Array.from(group.querySelectorAll<HTMLAnchorElement>("a:not([hidden])"));
       group.querySelector("span")!.hidden = links.length > 0;
       const fold = group.querySelector("details");
       if (fold) {
         fold.hidden = links.length === 0;
-        const denied = group.querySelectorAll("a.warning:not([hidden])").length;
-        const counts = [
-          links.length > denied && "인정 " + (links.length - denied) + "건",
-          denied && "불인정 " + denied + "건",
-        ];
-        fold.querySelector("summary")!.textContent = "심의 결과 · " + counts.filter(Boolean).join(" · ");
+        const counts = new Map<string, number>();
+        // One HIRA review may group several decisions under the same finding.
+        for (const link of links.sort((a, b) => Number(a.matches(".warning")) - Number(b.matches(".warning")))) {
+          const label = link.dataset.decision!;
+          counts.set(label, (counts.get(label) ?? 0) + Number(link.dataset.count ?? 1));
+        }
+        fold.querySelector("summary")!.textContent = "심의 결과 · " +
+          Array.from(counts, ([label, n]) => `${label} ${n}건`).join(" · ");
       }
     }
     for (const el of all("[data-from]")) {

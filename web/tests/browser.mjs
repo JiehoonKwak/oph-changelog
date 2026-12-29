@@ -134,6 +134,17 @@ try {
         await page.fill("#search", "파리시맙");
         const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
         assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        for (const [code, status] of [
+          ["I0201001", /105,650원/],
+          ["I0201003", /해당 코드 삭제/],
+          ["I0201013", /급여 중지/],
+        ]) {
+          await page.fill("#search", code);
+          const row = visibleRows.filter({ hasText: "재료코드 " + code });
+          assert.equal(await row.count(), 1);
+          assert.match(await row.innerText(), status);
+          if (code === "I0201001") assert.doesNotMatch(await row.innerText(), /삭제|급여 중지/);
+        }
         for (const code of ["653600321", "649508121"]) {
           await page.fill("#search", code);
           assert.equal(await visibleRows.count(), 1);
@@ -193,6 +204,12 @@ try {
           artifacts["mohw-2022-293-drg"].source_url,
         );
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
+        await page.fill("#search", "2018-256");
+        const toric = page.locator("#mohw-notice-2018-248");
+        assert(await toric.isVisible());
+        assert.equal(await page.locator("#mohw-notice-2018-256").count(), 0);
+        assert.equal(await toric.locator(".files a").count(), 3);
+        assert.match(await toric.locator("h2 a").getAttribute("href"), /list_no=346823&seq=1/);
         await page.fill("#search", "2026-261");
         assert(await visible("#mohw-notice-2026-261"));
         await page.locator('[data-cfilter="case"]').click();
@@ -256,6 +273,48 @@ try {
         assert.match(await outcomes.innerText(), /연결된 심의사례 없음/);
         await page.fill("#as-of", "2024-03-29");
         assert(await visible("#oct-indications .cases summary"));
+        await page.selectOption("#indication", "disease:rpe65_ird");
+        const eligibility = page.locator(".guide article p").filter({ hasText: "장기 추적조사 이행 동의서" });
+        assert.match(await eligibility.innerText(), /6개월.*감염.*황반 수술.*평생 한 번/);
+        assert.equal(await eligibility.locator("a.note").getAttribute("href"), "#file-mohw-2024-20-drugs");
+        const appeal = page.locator("p").filter({ hasText: "2025년 2월에 공개된 두 건" });
+        assert.equal(await appeal.locator("a.note").getAttribute("href"), "#file-hira-rpe65-20250227");
+        const luxturna = page.locator("#rpe65-coverage .cases");
+        const decisions = luxturna.locator("summary");
+        await page.fill("#as-of", "2024-03-28");
+        assert.match(await luxturna.innerText(), /연결된 심의사례 없음/);
+        await page.fill("#as-of", "2024-03-29");
+        assert.equal(await decisions.innerText(), "심의 결과 · 승인 2건 · 불승인 1건");
+        await decisions.click();
+        assert.match(await luxturna.locator("a.warning:visible").innerText(), /시야를 측정하기 어려운 사유/);
+        await page.fill("#as-of", "2025-02-26");
+        assert.equal(await decisions.innerText(), "심의 결과 · 승인 5건 · 불승인 2건");
+        await page.fill("#as-of", "2025-02-27");
+        assert.equal(await decisions.innerText(), "심의 결과 · 승인 6건 · 불승인 2건 · 이의신청 기각 1건");
+        await page.fill("#as-of", "2026-09-16");
+        assert(!(await visible("#rpe65-response-202609")));
+        await page.fill("#as-of", "2026-09-17");
+        assert(await visible("#rpe65-response-202609"));
+        const series = page.locator(".crosswalk article[id^=rpe65-response-]:visible");
+        assert.deepEqual(await series.evaluateAll((items) => items.map((node) => node.dataset.from)),
+          ["2024-10-31", "2025-08-29", "2026-03-31", "2026-09-17"]);
+        assert.match(await series.first().locator(".citations").innerText(), /2024-10-31.*성과평가/);
+        assert.equal(await decisions.innerText(), "심의 결과 · 승인 8건 · 불승인 3건 · 이의신청 기각 1건");
+        await fit();
+        await page.selectOption("#indication", "proc:vitrectomy");
+        await page.fill("#as-of", "2026-01-01");
+        const tariff = page.locator("#act-s5121-2026");
+        assert.match(await tariff.innerText(), /12,269\.40점/);
+        assert.equal(await tariff.locator('.citations a:visible[href*="apndBrdBltNo=11900"]').count(), 0);
+        await page.fill("#as-of", "2026-01-02");
+        assert.match(await tariff.innerText(), /심평원 수가파일 2026-01-02/);
+        await page.fill("#as-of", "2026-03-04");
+        assert(!(await visible("#vitrectomy-book-note")));
+        await page.fill("#as-of", "2026-03-05");
+        assert(await visible("#vitrectomy-book-note"));
+        assert.match(await page.locator("#vitrectomy-book-note").innerText(), /12,269\.49점/);
+        assert.doesNotMatch(await tariff.innerText(), /12,269\.49/);
+        await fit();
         await page.uncheck("#known");
         await page.selectOption("#indication", "disease:dme");
         await page.locator('[data-preset="2022-08-19"]').click();
@@ -273,17 +332,52 @@ try {
         await dmeCaseLink.click();
         assert(await visible("#references li#file-hira-dme:target"));
         await fit();
+      } else if (slug === "oculoplastics-orbit") {
+        await page.selectOption("#indication", "disease:lacrimal_drainage_disorder");
+        const lacrimal = await page.locator("#topic-brief").innerText();
+        assert.match(lacrimal, /누관스텐트 삽입술/);
+        assert.match(lacrimal, /INNOSELF-L.*105,650원/);
+        await page.check("#known");
+        await page.fill("#as-of", "2013-04-01");
+        assert.match(await page.locator("#lacrimal-i0201046-2013-04").innerText(), /96,610원/);
+        await page.fill("#as-of", "2013-06-01");
+        assert(!(await visible("#lacrimal-i0201046-2013-04")));
+        assert(await visible("#lacrimal-i0201046-2013-06"));
       } else if (slug === "pediatric-strabismus") {
         const strabCaseLink = page.locator('article p:has-text("고개를 기울인다는 기록") a.note[href="#file-hira-strabismus-20151028"]').first();
         assert(await strabCaseLink.isVisible(), "Strabismus denial paragraph must cite case artifact");
         await strabCaseLink.click();
         assert(await visible("#references li#file-hira-strabismus-20151028:target"));
         await fit();
+      } else if (slug === "neuro-oph") {
+        await page.selectOption("#indication", "disease:nmosd");
+        await page.fill("#as-of", "2017-06-01");
+        await page.check("#known");
+        const fee = page.locator("#fee-c5071006-2017");
+        assert.match(await fee.innerText(), /345.21점/);
+        assert.match(
+          await fee.locator('a[href*="apndBrdBltNo=6406"]').innerText(),
+          /심평원 수가파일/,
+        );
+        assert.doesNotMatch(await fee.innerText(), /연결된 심의사례 없음/);
+        assert.match(await page.locator("#fee-c5071-base-2017").innerText(), /313.83점/);
+        await page.fill("#as-of", "2026-03-05");
+        const reading = await page.locator("#reading-d8101-2026").innerText();
+        assert.match(reading, /판독소견서.*경우에만 산정/);
+        assert.doesNotMatch(reading, /연결된 심의사례 없음/);
       } else if (slug === "glaucoma") {
         await page.selectOption("#indication", "disease:ocular_hypertension");
         assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        const corrections = await page.locator(
+          '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',
+        ).allTextContents();
+        assert.equal(corrections.length, 2);
+        for (const label of corrections) assert.match(label, /제2018-256호/);
+        assert.match(await page.locator("#iol-bi0200eb .state").innerText(), /비급여 목록 \(2026-12-01 기준\)/);
+        await page.fill("#as-of", "2018-12-01");
+        assert.match(await page.locator("#iol-bi0200eb-start .state").innerText(), /비급여 등재 \(2018-12-01부터\)/);
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");

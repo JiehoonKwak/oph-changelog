@@ -54,6 +54,34 @@ _HIRA = "https://www.hira.or.kr"
 _BBS_PARAMS = ("apndNo", "apndBrdBltNo", "apndBrdTyNo", "apndBltNo")
 
 
+@dataclass(frozen=True)
+class CaseRelease:
+    posted_at: date
+    title: str
+    url: str
+
+
+def parse_case_index(html: str) -> tuple[int, list[CaseRelease]]:
+    """Read the public decisions tab, before filtering by specialty."""
+    soup = BeautifulSoup(html, "html.parser")
+    tab = soup.select_one("#searchLy li.on")
+    total = soup.select_one("p.total-txt")
+    if not tab or "심의사례공개" not in tab.get_text(strip=True) or not total:
+        raise ValueError("Missing HIRA case index")
+    count = int(_required(r"([0-9,]+)건", total.get_text(strip=True)).replace(",", ""))
+    releases = []
+    for link in soup.select("td.col-tit a[onclick^=viewInsuAdtCrtr]"):
+        day, sno, registration, _ = re.findall(r"'(\d+)'", link["onclick"])
+        posted = link.find_parent("tr").select_one("td.col-date")
+        title = " ".join(link.get_text(" ", strip=True).split())
+        if not title or not posted or posted.get_text(strip=True).replace("-", "") != day:
+            raise ValueError("Invalid HIRA case title or publication date")
+        query = urlencode({"mtgHmeDd": day, "mtgMtrRegSno": registration, "sno": sno})
+        url = f"{_HIRA}/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do?{query}"
+        releases.append(CaseRelease(date.fromisoformat(day), title, url))
+    return count, releases
+
+
 def _attachment(link: Tag) -> Attachment:
     action = link["onclick"]
     if action.startswith("downLoadBbs("):

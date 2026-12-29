@@ -16,16 +16,18 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from itertools import count
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
 from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
-from .parsers.hira_html import parse_dme_case, parse_mfds_review
+from .parsers.hira_html import parse_case_index, parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
-from .parsers.hira_hwp import parse_hwp
+from .parsers.hira_hwp import parse_drug_zip, parse_hwp
 
 COLLECTOR_AGENT = "oph-changelog-collector/0.2"
 
@@ -149,7 +151,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "망막 수술·레이저·눈물길 수술·OCT/FA·전기생리검사 등 기본 코드의 적용 시작일과 급여 구분. API의 상대가치점수는 고시 및 수가파일과 대조할 후보값",
+        "망막 수술·레이저·눈물길 수술·OCT/FA·전기생리검사 등 기본코드와 항체검사 전문의 판독 수가코드의 적용 시작일과 급여 구분. API의 상대가치점수는 고시 및 수가파일과 대조할 후보값",
     ),
     "hira_material_api": SourceSpec(
         "hira_material_api",
@@ -170,6 +172,15 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         True,
         None,
         "고시 전 급여적정성·조건부 약가 수용 여부 선행 신호",
+    ),
+    "hira_case_reviews": SourceSpec(
+        "hira_case_reviews",
+        "심평원 심의사례공개",
+        "kr_coverage",
+        "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410",
+        "kogl_4_link_only",
+        True,
+        notes="공개일 기준 제목 검색. 인정 여부와 심의 사유는 원문에서 확인",
     ),
     "hira_notices": SourceSpec(
         "hira_notices",
@@ -671,6 +682,20 @@ _DORZOLAMIDE_TIMOLOL = {
     "538300COS", "538400COS", "541500COS", "541600COS", "541700COS", "541900COS",
 }
 
+# HIRA searches by five-character prefix. Keep only the exact priced codes we track,
+# including the specialist reading suffix but excluding other modifiers and referrals.
+_HIRA_FEE_CODES = {
+    "C5071", "C5071006", "C5072", "C5072006",
+    "D8101", "D8101006", "D8102", "D8102006", "D8103", "D8103006", "D8150", "D8150006",
+    "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
+    "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
+    "EX798", "EY792", "EZ795", "EZ796", "S5038", "S5039", "S5070", "S5121",
+    "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
+    "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
+    "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
+    "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
+}
+
 # HIRA master lists are snapshots, not publication feeds. Query ophthalmic
 # subcategories directly: imported products often lack a Korean name.
 _HIRA_QUERIES = {
@@ -683,18 +708,7 @@ _HIRA_QUERIES = {
             "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),
-    "hira_fee_api": tuple(
-        ("mdfeeCd", code)
-        for code in (
-            "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
-            "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
-            "EX798", "EY792", "EZ795", "EZ796", "S5038", "S5039", "S5070", "S5121",
-            "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
-            "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
-            "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
-            "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
-        )
-    ),
+    "hira_fee_api": tuple(("mdfeeCd", code) for code in sorted({c[:5] for c in _HIRA_FEE_CODES})),
     "hira_material_api": (
         ("mdivCd", "250098"),  # 슈렘관 스텐트
         ("mdivCd", "250177"),  # 결막하 스텐트
@@ -741,9 +755,11 @@ def _fetch_hira_master(
     for field, term in _HIRA_QUERIES[spec.source_id]:
         try:
             for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
-                # mdfeeCd is a prefix filter: S5070 also returns S5070001 and other modifiers.
                 match = (item.findtext(field) or "").strip()
-                matches = term in match if field == "itmNm" else term == match
+                if field == "mdfeeCd":
+                    matches = match.startswith(term) and match in _HIRA_FEE_CODES
+                else:
+                    matches = term in match if field == "itmNm" else term == match
                 if not matches:
                     continue
                 # The aflibercept search also returns oncology products (421).
@@ -806,6 +822,43 @@ def _fetch_law_admrul(timeout: float) -> list[dict[str, Any]]:
                 }
             )
     return out
+
+
+def _fetch_hira_reviews(spec: SourceSpec, since: date, timeout: float) -> list[dict[str, Any]]:
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    # Blank TXT_KWD drops releases without keywords, even though HIRA counts them.
+    page_size = 1000
+    params = {
+        "seqListYn": "N", "decIteTpCd": 10, "tabGbn": 10,
+        "searchYn": "Y", "searchCondition": "TXT12", "recordCountPerPage": page_size,
+        "startDt": since, "startDate": since, "endDt": today, "endDate": today,
+    }
+    seen = set()
+    signals = []
+    keywords = OPHTHO_KO_KEYWORDS + OPHTHO_EN_KEYWORDS + (
+        "시기능", "시야검사", "안저", "안와", "럭스터나", "RPE65", "voretigene",
+        "아멜리부", "비오뷰", "VEGF", "아필리부", "아이덴젤트", "루센비에스",
+    )
+    for page in count(1):
+        query = urllib.parse.urlencode(params | {"pageIndex": page})
+        total, releases = parse_case_index(_http_get(f"{spec.url}&{query}", timeout=timeout))
+        if len(releases) != min(page_size, total - len(seen)):
+            raise ValueError(f"Incomplete HIRA case index: {len(seen) + len(releases)}/{total}")
+        for release in releases:
+            if release.url in seen or not since <= release.posted_at <= today:
+                raise ValueError("Duplicate or out-of-range HIRA case release")
+            seen.add(release.url)
+            if hits := _matches(release.title, keywords):
+                signals.append({
+                    "source_id": spec.source_id,
+                    "title": release.title,
+                    "published_at": release.posted_at.isoformat(),
+                    "url": release.url,
+                    "matched_keywords": hits,
+                })
+        if len(seen) == total:
+            break
+    return signals
 
 
 def _fetch_html_links(
@@ -889,6 +942,8 @@ def fetch_signals(
                     timeout,
                     fallback_rss="plc0139",
                 )
+            elif sid == "hira_case_reviews":
+                items = _fetch_hira_reviews(spec, cutoff, timeout)
             elif sid in _HIRA_QUERIES:
                 items = _fetch_hira_master(spec, timeout, errors)
             elif sid == "law_admrul_api":
@@ -988,15 +1043,17 @@ def parse_notice(
     kind: str = "auto",
     undated_period: tuple[date, date] | None = None,
 ) -> dict[str, Any]:
-    """Unified deterministic parser for cached HIRA HWP, DRG ZIP/XLSX, and HTML notices/cases."""
+    """Read a drug notice, DRG schedule, or HTML notice or case from the cache."""
     resolved = path.resolve(strict=True)
     suffix = resolved.suffix.lower()
     mode = kind
+    annex = None
     if mode == "auto":
-        if suffix == ".hwp":
+        if suffix in {".hwp", ".hwpx"}:
             mode = "hwp"
         elif suffix == ".zip":
-            mode = "drg-zip"
+            annex = parse_drug_zip(resolved)
+            mode = "hwp" if annex is not None else "drg-zip"
         elif suffix == ".xlsx":
             mode = "drg-xlsx"
         elif suffix in {".html", ".htm"}:
@@ -1005,7 +1062,7 @@ def parse_notice(
             raise ValueError(f"cannot infer notice kind from extension: {suffix}")
 
     if mode == "hwp":
-        rows = parse_hwp(resolved)
+        rows = annex if annex is not None else parse_hwp(resolved)
         return {
             "kind": "hwp",
             "path": str(resolved),

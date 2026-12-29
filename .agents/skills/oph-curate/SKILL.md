@@ -44,6 +44,7 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
    - Always set `decision_impact`, `lifecycle_stage`, concise `before_vs_after_ko`, and explicit `pitfall_warnings` when a denial precedent, `실손보험` exclusion, `약가유연계약 표시가` caveat, or consent trap exists.
    - Set `observed_at` to the artifact's actual publication date, never today's crawl date.
    - Keep `status: "unverified_gap"` with `checked_artifact_ids` whenever approval exists without verified coverage.
+   - In topic prose, use `{{assertion_id#evidence_id}}` to cite one supporting item or linked precedent when the full set behind `{{assertion_id}}` covers several different decisions.
 5. **Verify locally before opening a PR**: Run `.agents/skills/verify-oph-changelog/SKILL.md` end-to-end. Open a GitHub PR with affected entities, clause diff, freshness summary, and official links for official OpenAI Codex GitHub App review.
 
 ## 3. Upstream Rights Boundary (Public vs Private Overlay)
