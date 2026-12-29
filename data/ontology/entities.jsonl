@@ -106,7 +106,7 @@
 {"entity_id":"proc:strabismus_surgery","entity_type":"procedure","names":{"ko":"사시수술","en":"Strabismus surgery","aliases_ko":["사시교정술"]},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"proc:trabeculectomy","entity_type":"procedure","names":{"ko":"섬유주절제술","en":"Trabeculectomy"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:vitrectomy","entity_type":"procedure","names":{"ko":"유리체절제술","en":"Vitrectomy"},"subspecialties":["retina","oncology_trauma","uveitis"],"external_ids":{"edi_total":"S5121","edi_partial":"S5122"}}
-{"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl"},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl","aliases_ko":["에이베리스","에이베리스점안액"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:fundus_photography","entity_type":"procedure","names":{"ko":"기본 안저촬영","en":"Fundus photography"},"subspecialties":["retina","glaucoma"]}
 {"entity_id":"disease:ocular_hypertension","entity_type":"disease","names":{"ko":"고안압증","en":"Ocular hypertension"},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:brolucizumab","entity_type":"drug_ingredient","names":{"ko":"브롤루시주맙","en":"Brolucizumab","aliases_ko":["비오뷰","비오뷰프리필드시린지"],"aliases_en":["Beovu"]},"subspecialties":["retina"]}
@@ -270,3 +270,5 @@
 {"entity_id":"proc:glaucoma_implant_surgery","entity_type":"procedure","names":{"ko":"녹내장임플란트삽입술","en":"Glaucoma implant surgery"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:bleb_needling","entity_type":"procedure","names":{"ko":"주사침 여과포복원술","en":"Bleb needling","aliases_ko":["여과포 니들링"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:laser_trabeculoplasty","entity_type":"procedure","names":{"ko":"레이저를 이용한 섬유주성형술","en":"Laser trabeculoplasty","aliases_ko":["레이저 섬유주성형술"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:tafluprost","entity_type":"drug_ingredient","names":{"ko":"타플루프로스트","en":"Tafluprost","aliases_ko":["타플로탄","타플로탄-에스","타플로탄에스"],"aliases_en":["Taflotan","Taflotan-S"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:tafluprost_timolol","entity_type":"drug_ingredient","names":{"ko":"타플루프로스트·티몰롤","en":"Tafluprost/timolol","aliases_ko":["타프콤","타프콤점안액","타프콤점안액(1회용)"],"aliases_en":["Tapcom"]},"subspecialties":["glaucoma"]}

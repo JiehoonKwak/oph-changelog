@@ -282,6 +282,7 @@ class Facts(Record):
     nct_id: Annotated[str, Field(pattern=r"^NCT[0-9]{8}$")] | None = None
     endpoint: Annotated[Text, Field(max_length=64)] | None = None
     population_n: PositiveInt | None = None
+    dur_combination_number: PositiveInt | None = None
     iol_exclusion_krw: PositiveInt | None = None
     copay_rate_pct: Annotated[int, Field(ge=0, le=100)] | None = None
     per_eye_max: PositiveInt | None = None

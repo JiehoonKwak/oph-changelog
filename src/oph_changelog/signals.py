@@ -59,6 +59,10 @@ OPHTHO_KO_KEYWORDS = (
     "아일리아",
     "루센티스",
     "바비스모",
+    "에이베리스",
+    "타플루프로스트",
+    "타프콤",
+    "타플로탄",
     "오미데네팍",
     "테프로투무맙",
     "시력교정",
@@ -83,6 +87,9 @@ OPHTHO_EN_KEYWORDS = (
     "cornea",
     "uveitis",
     "optic neuritis",
+    "tafluprost",
+    "omidenepag",
+    "netarsudil",
     "aflibercept",
     "ranibizumab",
     "faricimab",
@@ -707,6 +714,7 @@ _HIRA_QUERIES = {
         for name in (
             "아일리아", "바비스모", "루센티스", "오미데네팍",
             "애플리버셉트", "라니비주맙", "브롤루시주맙",
+            "타플루프로스트", "타프콤", "타플로탄",
             "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),

@@ -358,6 +358,15 @@ try {
       } else if (slug === "glaucoma") {
         await page.selectOption("#indication", "disease:ocular_hypertension");
         assert(await visible("#omidenepag-oht"));
+        await page.check("#known");
+        await page.fill("#as-of", "2022-06-29");
+        assert(!(await visible("#dur-1154-oht")));
+        await page.fill("#as-of", "2022-06-30");
+        assert(await visible("#dur-1154-oht"));
+        assert.match(
+          await page.locator("#dur-1154-oht .citations a").innerText(),
+          /식품의약품안전처 고시 제2022-49호/,
+        );
         await fit();
       } else if (slug === "cataract-refractive") {
         assert.equal(await page.locator("#permit-withdrawal-2019006828 .citations a").count(), 1);
