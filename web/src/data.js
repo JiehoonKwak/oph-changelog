@@ -329,6 +329,14 @@ export function findingLabel(rule) {
   return findingsFor(rule).map((key) => findings[key][1]).join(" · ");
 }
 
+export function listedDrugPrice(rule) {
+  const code = rule.qualifiers.claim_code;
+  if (!code) return;
+  return rule.supporting_evidence_ids
+    .map((id) => evidence[id].structured_payload)
+    .find((p) => p.claim_code === code && p.listed_ceiling_krw != null);
+}
+
 function matrixCell(list, track) {
   const items = list.filter((a) => a.track === track);
   if (!items.length) return marker("none", "—");
@@ -344,6 +352,9 @@ function matrixCell(list, track) {
       return findings[key];
     });
   });
+  const price = listedDrugPrice(items[0]);
+  if (price && !notes.length)
+    return marker("ok", "상한 " + price.listed_ceiling_krw.toLocaleString("ko-KR") + "원");
   if (!notes.length) return marker("ok", track === "hira_coverage" ? "기준 수록" : "자료 수록");
   return marker(
     notes.some(([kind]) => kind === "danger") ? "danger" : "warn",
@@ -366,24 +377,26 @@ function matrixItem(rule) {
     : rule.pitfall_warnings.length ? 3
     : rule.track === "hira_coverage" ? 2 : 1;
   return { rule, files, court, denial, gap, finding, source, priority,
-    label: [trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
+    label: [listedDrugPrice(rule) ? "약제 상한금액" : trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
 }
 
 export function homeMatrixRows() {
   const rows = [];
   for (const t of topics) {
-    const byPair = new Map();
+    const groups = new Map();
     for (const id of t.assertion_ids) {
       const a = assertions[id];
       if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
-      const key = a.subject_entity_id + "|" + a.indication_entity_id;
-      if (!byPair.has(key)) byPair.set(key, []);
-      byPair.get(key).push(a);
+      // Each package has its own ceiling and source, even when the ingredient is shared.
+      const key = [a.subject_entity_id, a.indication_entity_id, listedDrugPrice(a)?.claim_code].join("|");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a);
     }
-    for (const list of byPair.values()) {
+    for (const list of groups.values()) {
       const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
       const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
       const lead = items[0];
+      const price = listedDrugPrice(lead.rule);
       const practice = list.some((a) => a.track === "real_world_practice");
       const notes = list.flatMap((a) => a.pitfall_warnings);
       const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
@@ -397,12 +410,12 @@ export function homeMatrixRows() {
       const priority = lead.priority + Number(list.length > 1) + Number(practice) +
         (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
       rows.push({
-        id: [t.topic_id, subjId, indId].join("-").replace(/[^a-z0-9-]/gi, "-"),
+        id: [t.topic_id, subjId, indId, price?.claim_code].filter(Boolean).join("-").replace(/[^a-z0-9-]/gi, "-"),
         topicId: t.topic_id,
         subspecialty: t.subspecialty,
         deptLabel: labels[t.subspecialty],
         subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
-        indicationName: clinicalIndicationNames[indId] || entities[indId].names.ko,
+        indicationName: price ? "제품코드 " + price.claim_code : clinicalIndicationNames[indId] || entities[indId].names.ko,
         isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
           finding || rule.gap_flags.length || rule.status !== "verified"),
         priority,
