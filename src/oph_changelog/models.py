@@ -336,6 +336,7 @@ class Facts(Record):
     minimum_duration_minutes: PositiveInt | None = None
     minimum_field_degrees: Annotated[int, Field(gt=0, le=360)] | None = None
     initial_diagnostic_max: PositiveInt | None = None
+    standard_fee_max: PositiveInt | None = None
     repeat_copay_pct: Annotated[int, Field(ge=0, le=100)] | None = None
 
 
