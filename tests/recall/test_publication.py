@@ -543,3 +543,58 @@ def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepa
         assert "12,269.49점" in note["summary_ko"]
         book = next(e for e in note["evidence"] if e["artifact_id"] == "hira-fee-book-2026-01")
         assert "relative_points" not in book["structured_payload"]
+
+
+@pytest.mark.parametrize(
+    ("entity", "code", "limit", "value", "old", "new"),
+    [
+        ("proc:fundus_examination", "E6660", "weekly_max", 2, 51.45, 59.17),
+        (
+            "proc:fluorescein_angiography",
+            "E6682",
+            "minimum_field_degrees",
+            135,
+            887.41,
+            1020.52,
+        ),
+    ],
+)
+def test_repricing_preserves_the_preexisting_exam_limits(
+    snapshot, entity, code, limit, value, old, new
+):
+    with closing(readonly(snapshot)) as db:
+        for day, points in [(date(2023, 12, 31), old), (date(2024, 1, 1), new)]:
+            evidence = [
+                e
+                for row in as_of(db, day, entity_id=entity, known_at=day)["assertions"]
+                for e in row["evidence"]
+                if e["structured_payload"].get("edi_act_code") == code
+            ]
+            assert {
+                p["relative_points"]
+                for e in evidence
+                if "relative_points" in (p := e["structured_payload"])
+            } == {points}
+            notes = [e for e in evidence if limit in e["structured_payload"]]
+            assert {e["structured_payload"][limit] for e in notes} == {value}
+            if day.year == 2024:
+                assert {e["change_kind"] for e in notes} == {"carry_forward"}
+
+
+def test_ophthalmology_casebook_appears_at_publication_before_repository_deposit(
+    snapshot,
+):
+    with closing(readonly(snapshot)) as db:
+        for day in (date(2019, 7, 1), date(2019, 7, 2)):
+            rows = as_of(db, day, entity_id="disease:strabismus", known_at=day)[
+                "assertions"
+            ]
+            precedents = {
+                e["evidence_id"]
+                for row in rows
+                for e in row["evidence"]
+                if e["role"] == "precedent"
+            }
+            assert precedents == (
+                set() if day.day == 1 else {"strabismus-head-tilt-denial"}
+            )

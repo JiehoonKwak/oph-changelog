@@ -247,7 +247,7 @@ export function citationLabel(file) {
   const kind = annex || ({
     qa_doc: "질의응답",
     operational_fee_table: file.source_id === "hira_drg" ? "일자별 수가표"
-      : file.source_id === "nhis_noncovered" ? "비급여 보고 안내" : "건강보험요양급여비용",
+      : file.source_id === "nhis_noncovered" ? "비급여 보고 안내" : undefined,
     amendment_table: "신구대비표",
     guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
     material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
