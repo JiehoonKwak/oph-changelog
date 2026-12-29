@@ -5,7 +5,7 @@ description: "Self-contained verification skill and feature map for oph-changelo
 
 # Verify `oph-changelog`
 
-Run this self-contained verification flow from the repository root before opening or merging a PR. Every check runs locally and in CI with zero external harness dependencies.
+Run this self-contained verification flow from the repository root before opening or merging a PR. Build and test offline after setup. Live source and deployment checks run separately.
 
 ## 1. Setup & Doctor
 
@@ -18,12 +18,14 @@ uv run oph sources >/dev/null && uv run oph check-sources --dry-run
 
 ## 2. Deterministic Script Checks
 
-- Covers: `src/oph_changelog/**`, `data/**`, `content/**`, `tests/**`, `worker/**`, `.github/deploy-cf.sh` @ 324ea5e
+- Covers: `src/oph_changelog/**`, `data/**`, `content/**`, `tests/**`, `worker/**`, `.github/deploy-cf.sh` @ 1c48a4d
 - Tier: script
 - Positive control: `uv run ruff check src tests && uv run oph verify && uv run pytest -q && uv run oph compile && (cd worker && npm run typecheck && npm test)` exits 0 across all 9 subspecialties, additive D1 migrations, MCP/REST endpoints, and Anthropic/Claude HTTP 403 blocking.
 - Negative control: Injecting a missing `claim_spans` locator, unconditional coverage over a linked denial precedent, failed-source clinical record deletion, or `User-Agent: ClaudeBot/1.0` receiving 200 fails `oph verify`, `pytest`, or `worker` tests deterministically.
 
 When verifying a checkout that records `status: "upstream-failure"` in `data/events/sources.jsonl`, pass the trusted last published release DB via `--baseline <path>` and `OPH_BASELINE_DB=<path>`.
+
+For new or changed download links, use the [attachment check](features/README.md#1-provenance-public-hygiene--bi-temporal-engine). A matching local file alone cannot validate a published URL.
 
 ## 3. Browser & Render Verification
 
