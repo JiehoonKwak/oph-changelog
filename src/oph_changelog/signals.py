@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
+from .catalog import read_hira_fee_codes
 from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
 from .parsers.hira_html import parse_case_index, parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
@@ -684,22 +685,6 @@ _DORZOLAMIDE_TIMOLOL = {
     "538300COS", "538400COS", "541500COS", "541600COS", "541700COS", "541900COS",
 }
 
-# HIRA searches by five-character prefix. Keep only the exact priced codes we track,
-# including the specialist reading suffix but excluding other modifiers and referrals.
-_HIRA_FEE_CODES = {
-    "C5071", "C5071006", "C5072", "C5072006",
-    "D8101", "D8101006", "D8102", "D8102006", "D8103", "D8103006", "D8150", "D8150006",
-    "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
-    "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
-    "EX798", "EY792", "EZ795", "EZ796",
-    "S5033", "S5038", "S5039", "S5040", "S5041", "S5042", "S5043", "S5044",
-    "S5045", "S5047", "S5048", "S5049", "S5053", "S5054", "S5070", "S5121",
-    "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
-    "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
-    "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
-    "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
-}
-
 # HIRA master lists are snapshots, not publication feeds. Query ophthalmic
 # subcategories directly: imported products often lack a Korean name.
 _HIRA_QUERIES = {
@@ -712,7 +697,6 @@ _HIRA_QUERIES = {
             "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),
-    "hira_fee_api": tuple(("mdfeeCd", code) for code in sorted({c[:5] for c in _HIRA_FEE_CODES})),
     "hira_material_api": (
         ("mdivCd", "250098"),  # 슈렘관 스텐트
         ("mdivCd", "250177"),  # 결막하 스텐트
@@ -756,12 +740,19 @@ def _fetch_hira_master(
         raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
     out: dict[tuple[str, str], dict[str, Any]] = {}
     failures: list[str] = []
-    for field, term in _HIRA_QUERIES[spec.source_id]:
+    # HIRA searches prefixes. Only accept exact codes from the same catalog snapshot,
+    # including priced readings but excluding other modifiers in the response.
+    if spec.source_id == "hira_fee_api":
+        codes = read_hira_fee_codes()
+        queries = tuple(("mdfeeCd", prefix) for prefix in sorted({c[:5] for c in codes}))
+    else:
+        queries = _HIRA_QUERIES[spec.source_id]
+    for field, term in queries:
         try:
             for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
                 match = (item.findtext(field) or "").strip()
                 if field == "mdfeeCd":
-                    matches = match.startswith(term) and match in _HIRA_FEE_CODES
+                    matches = match.startswith(term) and match in codes
                 else:
                     matches = term in match if field == "itmNm" else term == match
                 if not matches:
@@ -948,7 +939,7 @@ def fetch_signals(
                 )
             elif sid == "hira_case_reviews":
                 items = _fetch_hira_reviews(spec, cutoff, timeout)
-            elif sid in _HIRA_QUERIES:
+            elif sid == "hira_fee_api" or sid in _HIRA_QUERIES:
                 items = _fetch_hira_master(spec, timeout, errors)
             elif sid == "law_admrul_api":
                 items = _fetch_law_admrul(timeout)

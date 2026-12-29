@@ -79,7 +79,7 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
         if code
     }
     assert {code[:5] for code in fee_codes} <= requested_acts
-    assert fee_codes <= signals._HIRA_FEE_CODES
+    assert fee_codes <= signals.read_hira_fee_codes()
     # Some fees (e.g. FST) identify the act on the procedure, not in the payload.
     assert {
         code
