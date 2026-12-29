@@ -14,6 +14,7 @@ import re
 import subprocess
 import urllib.parse
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -137,27 +138,27 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "약가유연계약 약제는 공개 표시가와 비공개 실제가가 다르므로 마진 추정 금지",
+        "목록의 적용 시작일과 급여·삭제 구분을 수집. 약가유연계약의 공개 표시가로 마진 추정 금지",
     ),
     "hira_fee_api": SourceSpec(
         "hira_fee_api",
         "심평원 비포괄 행위수가(수가기준정보 OpenAPI)",
         "kr_fee",
-        "https://apis.data.go.kr/B551182/mdfeeCrtrInfoService/getMdfeeList",
+        "https://apis.data.go.kr/B551182/mdfeeCrtrInfoService/getDiagnossMdfeeList",
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "안구내주사(S5070)·유리체절제·레이저·OCT/FA 상대가치·급여구분",
+        "유리체내주입술(S5070)·유리체절제·레이저·OCT/FA 기본 코드의 적용 시작일과 급여 구분",
     ),
     "hira_material_api": SourceSpec(
         "hira_material_api",
         "심평원 치료재료 상한금액표(치료재료정보 OpenAPI)",
         "kr_material",
-        "https://apis.data.go.kr/B551182/mcatInfoService1.2/getMcatInfoList",
+        "https://apis.data.go.kr/B551182/mcatInfoService1.2/getPaymentNonPaymentList1.2",
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "IOL·MIGS 선별급여(별지4 50%/80%)·유리체절제 재료 상한가",
+        "인공수정체·녹내장 스텐트·안구내 흡인용 소프트팁의 품목 코드와 급여 구분. 적용일 미제공",
     ),
     "hira_drug_committee": SourceSpec(
         "hira_drug_committee",
@@ -365,6 +366,7 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
     proc = subprocess.run(
         [
             "curl",
+            "-q",
             "-g",
             "-sS",
             "-L",
@@ -375,16 +377,18 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             COLLECTOR_AGENT,
             "-H",
             "Accept-Language: ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-            url,
+            "--config",
+            "-",
         ],
+        # Pass URLs on stdin so credentials stay out of process listings.
+        input=f"url = {json.dumps(url, ensure_ascii=False)}\n",
         capture_output=True,
         text=True,
         check=False,
     )
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"HTTP fetch failed (rc={proc.returncode}): {proc.stderr.strip()[:200]}"
-        )
+        # curl diagnostics can echo the request URL, including serviceKey or OC.
+        raise RuntimeError(f"HTTP fetch failed (rc={proc.returncode})")
     return proc.stdout
 
 
@@ -538,7 +542,31 @@ def _fetch_mfds_rss(source_id: str, brd_id: str, timeout: float) -> list[dict[st
     return out
 
 
-def _fetch_data_go_kr_xml(
+def _data_go_kr_items(
+    endpoint: str,
+    key: str,
+    timeout: float,
+    query: dict[str, str],
+    max_pages: int = 3,
+) -> Iterator[ET.Element]:
+    rows = 100
+    for page in range(1, max_pages + 1):
+        params = urllib.parse.urlencode(
+            {"serviceKey": urllib.parse.unquote(key), "numOfRows": rows, "pageNo": page, **query}
+        )
+        root = ET.fromstring(_http_get(f"{endpoint}?{params}", timeout=timeout))
+        code = root.findtext(".//resultCode") or root.findtext(".//returnReasonCode")
+        if code and code != "00":
+            # Do not relay upstream messages which may echo request credentials.
+            raise RuntimeError(f"data.go.kr error {code if code.isdecimal() else 'unknown'}")
+        items = root.findall(".//item")
+        yield from items
+        total = (root.findtext(".//totalCount") or "").strip()
+        if len(items) < rows or (total.isdigit() and page * rows >= int(total)):
+            break
+
+
+def _fetch_mfds_xml(
     source_id: str,
     endpoint: str,
     title_tags: tuple[str, ...],
@@ -546,65 +574,109 @@ def _fetch_data_go_kr_xml(
     timeout: float,
     *,
     fallback_rss: str | None = None,
-    server_queries: tuple[dict[str, str], ...] = ({},),
-    max_pages: int = 3,
-    rows_per_page: int = 100,
 ) -> list[dict[str, Any]]:
     key = _env("DATA_GO_KR_KEY")
     if not key:
         if fallback_rss:
             return _fetch_mfds_rss(source_id, fallback_rss, timeout)
         raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
-    q = urllib.parse.quote(key, safe="")
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    for extra in server_queries:
-        extra_qs = ("&" + urllib.parse.urlencode(extra)) if extra else ""
-        for page in range(1, max_pages + 1):
-            url = (
-                f"{endpoint}?serviceKey={q}&numOfRows={rows_per_page}&pageNo={page}"
-                f"{extra_qs}"
+    try:
+        for item in _data_go_kr_items(endpoint, key, timeout, {}):
+            blob = " ".join((el.text or "").strip() for el in item)
+            hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+            if not hits:
+                continue
+            title = next(
+                ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
+                blob[:120],
             )
-            xml_text = _http_get(url, timeout=timeout)
-            root = ET.fromstring(xml_text)
-            code = root.findtext(".//resultCode") or ""
-            if code and code != "00":
-                msg = (root.findtext(".//resultMsg") or "").strip()
-                if fallback_rss and not out:
-                    return _fetch_mfds_rss(source_id, fallback_rss, timeout)
-                raise RuntimeError(f"data.go.kr error {code}: {msg[:120]}")
-            items = root.findall(".//item")
-            for item in items:
-                blob = " ".join((el.text or "").strip() for el in item)
-                hits = _matches(blob, OPHTHO_KO_KEYWORDS)
-                if not hits:
-                    continue
-                title = next(
-                    ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
-                    blob[:120],
-                )
-                pub = next(
-                    ((item.findtext(t) or "").strip() for t in date_tags if item.findtext(t)),
-                    "",
-                )
-                dedupe = (title, pub)
-                if dedupe in seen:
-                    continue
-                seen.add(dedupe)
-                out.append(
-                    {
-                        "source_id": source_id,
-                        "title": title,
-                        "published_at": pub,
-                        "url": endpoint,
-                        "matched_keywords": hits[:5],
-                    }
-                )
-            total_text = (root.findtext(".//totalCount") or "").strip()
-            total = int(total_text) if total_text.isdigit() else 0
-            if not items or len(items) < rows_per_page or (total and page * rows_per_page >= total):
-                break
+            pub = next(
+                ((item.findtext(t) or "").strip() for t in date_tags if item.findtext(t)),
+                "",
+            )
+            if (title, pub) in seen:
+                continue
+            seen.add((title, pub))
+            out.append(
+                {
+                    "source_id": source_id,
+                    "title": title,
+                    "published_at": pub,
+                    "url": endpoint,
+                    "matched_keywords": hits[:5],
+                }
+            )
+    except (RuntimeError, ET.ParseError):
+        if fallback_rss and not out:
+            return _fetch_mfds_rss(source_id, fallback_rss, timeout)
+        raise
     return out
+
+
+# HIRA master lists are snapshots, not publication feeds. Query ophthalmic
+# subcategories directly: imported products often lack a Korean name.
+_HIRA_QUERIES = {
+    "hira_drug_price_api": tuple(
+        ("itmNm", name) for name in ("아일리아", "바비스모", "루센티스", "오미데네팍")
+    ),
+    "hira_fee_api": tuple(
+        ("mdfeeCd", code)
+        for code in (
+            "S5070", "S5121", "S5122", "S5160", "S5161", "S5164", "EZ796", "E6681", "E6682"
+        )
+    ),
+    "hira_material_api": (
+        ("mdivCd", "250098"),  # 슈렘관 스텐트
+        ("mdivCd", "250177"),  # 결막하 스텐트
+        ("mdivCd", "090032"),  # 안구내 흡인용 SOFT TIP
+        ("mdivCd", "091001"),  # 경성 인공수정체
+        ("mdivCd", "091002"),  # 연성 인공수정체
+        ("mdivCd", "091003"),  # 비구면 인공수정체
+        ("mdivCd", "900114"),  # 조절성 인공수정체
+        ("itmNm", "인공수정체"),
+        ("itmNm", "녹내장"),
+    ),
+}
+
+
+def _fetch_hira_master(
+    spec: SourceSpec, timeout: float, errors: dict[str, str]
+) -> list[dict[str, Any]]:
+    key = _env("DATA_GO_KR_KEY")
+    if not key:
+        raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    failures: list[str] = []
+    for field, term in _HIRA_QUERIES[spec.source_id]:
+        try:
+            for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
+                # mdfeeCd is a prefix filter: S5070 also returns S5070001 and other modifiers.
+                match = (item.findtext(field) or "").strip()
+                matches = term in match if field == "itmNm" else term == match
+                if not matches:
+                    continue
+                code = item.findtext("mdfeeCd") or item.findtext("mcatCd") or item.findtext("mdsCd")
+                if not code:
+                    raise RuntimeError("HIRA item code missing")
+                start = item.findtext("adtStaDd") or ""
+                row = {
+                    "source_id": spec.source_id,
+                    "code": code,
+                    "title": item.findtext("korNm") or item.findtext("itmNm") or code,
+                    "pay_type": item.findtext("payTpCd") or item.findtext("payTpNm") or "",
+                    "url": spec.url,
+                    "matched_keywords": [term],
+                }
+                if start:
+                    row["effective_from"] = date.fromisoformat(start).isoformat()
+                out.setdefault((code, start), row)
+        except (RuntimeError, ET.ParseError, ValueError) as exc:
+            failures.append(f"{term} ({exc})")
+    if failures:
+        errors[spec.source_id] = ", ".join(failures)
+    return list(out.values())
 
 
 def _fetch_law_admrul(timeout: float) -> list[dict[str, Any]]:
@@ -669,7 +741,7 @@ def fetch_signals(
     only: set[str] | None = None,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    """Deterministically collect candidate ophthalmology signals across configured sources."""
+    """Use since for date-filtered feeds. HIRA masters are undated snapshots."""
     cutoff = since or (date.today() - timedelta(days=14))
     selected = sorted(only) if only else sorted(SOURCE_REGISTRY.keys())
     unknown = set(selected) - set(SOURCE_REGISTRY.keys())
@@ -690,7 +762,7 @@ def fetch_signals(
             elif sid == "ema_medicines":
                 items = _fetch_ema_medicines(cutoff, timeout)
             elif sid == "mfds_safety_api":
-                items = _fetch_data_go_kr_xml(
+                items = _fetch_mfds_xml(
                     sid,
                     spec.url,
                     ("SJ", "TITLE", "ITEM_NAME"),
@@ -699,7 +771,7 @@ def fetch_signals(
                     fallback_rss="seohan001",
                 )
             elif sid == "mfds_drug_recall_api":
-                items = _fetch_data_go_kr_xml(
+                items = _fetch_mfds_xml(
                     sid,
                     spec.url,
                     ("PRDUCT", "RTRVL_RESN"),
@@ -707,7 +779,7 @@ def fetch_signals(
                     timeout,
                 )
             elif sid == "mfds_device_recall_api":
-                items = _fetch_data_go_kr_xml(
+                items = _fetch_mfds_xml(
                     sid,
                     spec.url,
                     ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
@@ -715,46 +787,8 @@ def fetch_signals(
                     timeout,
                     fallback_rss="plc0139",
                 )
-            elif sid == "hira_drug_price_api":
-                items = _fetch_data_go_kr_xml(
-                    sid,
-                    spec.url,
-                    ("itmNm", "gnlNmCd"),
-                    ("adtStaDd",),
-                    timeout,
-                    server_queries=(
-                        {"itmNm": "아일리아"},
-                        {"itmNm": "바비스모"},
-                        {"itmNm": "루센티스"},
-                        {"itmNm": "오미데네팍"},
-                    ),
-                    max_pages=2,
-                )
-            elif sid == "hira_fee_api":
-                items = _fetch_data_go_kr_xml(
-                    sid,
-                    spec.url,
-                    ("korNm", "mdfeeCd"),
-                    ("adtStaDd",),
-                    timeout,
-                    server_queries=(
-                        {"mdfeeCd": "S5070"},
-                        {"mdfeeCd": "S5121"},
-                        {"mdfeeCd": "S5160"},
-                        {"mdfeeCd": "EZ796"},
-                    ),
-                    max_pages=2,
-                )
-            elif sid == "hira_material_api":
-                items = _fetch_data_go_kr_xml(
-                    sid,
-                    spec.url,
-                    ("itmNm", "mcatCd"),
-                    ("adtStaDd",),
-                    timeout,
-                    server_queries=({"itmNm": "인공수정체"}, {"itmNm": "녹내장"}),
-                    max_pages=2,
-                )
+            elif sid in _HIRA_QUERIES:
+                items = _fetch_hira_master(spec, timeout, errors)
             elif sid == "law_admrul_api":
                 items = _fetch_law_admrul(timeout)
             elif sid in {"ajcc", "uicc"}:
