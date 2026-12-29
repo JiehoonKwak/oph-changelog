@@ -12,6 +12,9 @@ entity_ids:
   - device:preserflo
   - device:xen_gel_implant
   - device:ex_press
+  - device:astream
+  - device:a_stream_glaucoma_shunt
+  - device:fci_glaucoma_valve
   - proc:glaucoma_aqueous_tube
   - proc:trabeculectomy
   - drug:omidenepag_isopropyl
@@ -25,10 +28,10 @@ summary_ko: 슈렘관과 결막하 스텐트의 평가 대상과 본인부담률
 
 ## 슈렘관과 결막하 스텐트의 청구 구분
 
-최소침습녹내장수술(MIGS) 중 스텐트 삽입술은 삽입 위치에 따라 행위코드와 치료재료 중분류가 다르다. 2025년 4월 두 술식의 선별급여 평가주기가 3년으로 통일됐고, 본인부담률은 모두 50%로 유지됐다. {{stent-review-2025}}
+최소침습녹내장수술(MIGS) 중 스텐트 삽입술은 삽입 위치에 따라 행위코드와 치료재료 중분류가 다르다. 2025년 4월 선별급여 평가주기는 슈렘관 삽입술이 2년에서 3년으로, 결막하 삽입술이 5년에서 3년으로 바뀌었다. 두 술식 모두 본인부담률은 50%로 유지됐다. {{stent-review-2025}} {{subconj-review-2025}}
 
-- 슈렘관 삽입술은 자504차(1) S5039, 치료재료 중분류는 250098이다. 2017년 9월 선별급여로 신설됐다. {{schlemm-2017}} {{schlemm-rate-2017}} {{stent-routes-2020}} {{schlemm-copay}} 신의료기술 평가 대상은 부작용 등으로 약을 쓸 수 없는 개방각녹내장 환자다. {{schlemm-hta}}
-- 결막하 삽입술은 2020년 2월 자504차(2) S5038로 추가됐다. 치료재료 중분류는 250177이다. {{stent-routes-2020}} {{subconj-copay}} 약물치료로 안압이 조절되지 않는 환자에서 단독 수술과 백내장 병합수술의 효과를 평가했다. 이 평가만으로 동시수술 청구 방법을 판단할 수는 없다. {{subconj-hta}}
+- 슈렘관 삽입술은 자504차(1) S5039, 치료재료 중분류는 250098이다. 2017년 9월 선별급여로 신설됐다. {{schlemm-2017}} {{schlemm-rate-2017}} {{stent-routes-2020}} {{schlemm-rate-2020}} {{schlemm-copay}} 신의료기술 평가 대상은 부작용 등으로 약을 쓸 수 없는 개방각녹내장 환자다. {{schlemm-hta}}
+- 결막하 삽입술은 2020년 2월 자504차(2) S5038로 추가됐다. 치료재료 중분류는 250177이다. {{subconj-code-2020}} {{subconj-rate-2020}} {{subconj-copay}} 약물치료로 안압이 조절되지 않는 환자에서 단독 수술과 백내장 병합수술의 효과를 평가했다. 이 평가만으로 동시수술 청구 방법을 판단할 수는 없다. {{subconj-hta}}
 
 ## 스텐트와 방수유출관의 품목별 상한금액
 
@@ -41,7 +44,21 @@ EX-PRESS는 방수유출관삽입술용 재료다. 2020년 12월 행위코드 SZ
 - iStent는 1,049,400원에서 1,070,380원으로, iStent inject는 1,364,220원에서 1,391,500원으로 올랐다. {{material-i0601073-2026}} {{material-i0601173-2026}}
 - XEN GEL IMPLANT는 1,272,000원에서 1,297,440원으로, EX-PRESS는 583,000원에서 594,660원으로 올랐다. {{material-i0602093-2026}} {{material-i0603009-2026}}
 
-선별급여 중분류표와 환율 조정표만으로 PRESERFLO MicroShunt와 Hydrus의 개별 품목 등재 여부를 확인할 수 없다. 비급여로 단정해서도 안 된다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+심평원 2026년 4월 27일과 12월 1일 기준 목록에서 iStent·iStent inject·XEN은 모두 본인부담률 50% 칸에만 표시돼 있다. 세 품목에 80%를 적용하지 않는다. 실제 청구 시에는 진료일에 적용되는 고시를 확인한다. {{stent-product-copay}} {{schlemm-copay}} {{subconj-copay}}
+
+두 목록에서 PRESERFLO MicroShunt와 Hydrus의 개별 품목코드는 확인하지 못했다. 이 결과만으로 비급여라고 단정할 수 없다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+
+## 이름이 비슷한 방수유출관의 재료코드
+
+ASTREAM(I0603010)은 2024년 2월 본인일부부담 품목으로 등재됐다. 1개당 상한금액은 등재 당시 572,000원에서 2025년 4월 583,000원, 2026년 4월 27일 594,660원으로 올랐다. {{listing-i0603010}} {{material-i0603010-2025}} {{material-i0603010-2026}}
+
+2026년 10월 1일 등재된 A-STREAM GLAUCOMA SHUNT(I0603110)도 1개당 594,660원이다. 이름과 상한금액만으로 두 품목을 구분하기 어려우므로 재료코드를 대조한다. {{listing-i0603110}} {{material-i0603010-2026}}
+
+## 녹내장 밸브 급여중지 예정일
+
+심평원 2026년 12월 목록에서 FCI GLAUCOMA VALVE(I0601001, S4-2000·S4-2050)의 상한금액은 개당 378,190원이고 적용 종료일은 2027년 5월 31일이다. {{valve-i0601001-december}}
+
+이 제품의 급여중지일은 2027년 6월 1일이다. 고시 제2026-240호는 2026년 12월 1일부터 시행됐지만, 별지 6의 급여중지 품목은 각 행의 적용일을 따른다. 다른 밸브나 스텐트는 제품코드별로 확인해야 한다. {{valve-i0601001-suspension}}
 
 ## 백내장 동시수술과 진행성 녹내장의 5년 결과
 

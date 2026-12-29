@@ -54,10 +54,14 @@ const specialty = topic.subspecialty;
 ---
 
 <Layout title={topic.title_ko} description={topic.summary_ko}>
-  <header class="intro read">
-    <p class="date"><a href="/">분야별 기준</a>　/　{labels[specialty]}</p>
-    <h1>{topic.title_ko}</h1><p>{topic.summary_ko}</p>
+  <header class="intro">
+    <p class="date"><a href="/">세부분과 기준서</a> / {labels[specialty]}</p>
+    <h1>{topic.title_ko}</h1>
+    <p>{topic.summary_ko}</p>
   </header>
+
+  <ul class="topic-brief" id="topic-brief" aria-label="선택한 질환과 진료일의 핵심 요약" hidden></ul>
+
   {
     specialty === "cataract_refractive" && (
       <a class="jump" href="#daily-fee">
@@ -68,11 +72,10 @@ const specialty = topic.subspecialty;
   <Crosswalk {rules} {topic} />
   {specialty === "cataract_refractive" && <Fees />}
   <div class="read guide">
-    <p class="date">분야 해설 · {topic.as_of} 기준</p>
+    <p class="date">분야 해설 ({topic.as_of} 기준)</p>
     <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
-      아래 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
+      아래 개정 대조, 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
     </p>
-
     {
       ["retina", "cornea_external"].includes(specialty) && (
         <Changes retina={specialty === "retina"} />
@@ -80,7 +83,8 @@ const specialty = topic.subspecialty;
     }
     <article set:html={body} />
     <details id="references">
-      <summary>출처와 첨부 원본 {files.length}건</summary><Files {files} />
+      <summary>원문 출처와 첨부 원본 ({files.length}건)</summary>
+      <Files {files} />
     </details>
   </div>
   <script>
