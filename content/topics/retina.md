@@ -113,11 +113,11 @@ summary_ko: 아일리아·루센티스·바비스모·비오뷰의 급여 횟수
 
 **불승인** · 레이저·냉동치료 등으로 호전되지 않은 망막혈관모세포종에 루센티스를 쓰겠다는 신청은 근거 부족으로 불승인됐다. 2020년 접수 후 2021년 9월 공개됐다. 난치성 망막병증에서 비오뷰를 사용하겠다는 신청은 2022년 접수 후 2024년 2월에 불승인 사례로 공개됐다. {{offlabel-lucentis-hemangioblastoma}} {{offlabel-brolucizumab-refractory}}
 
-**부분승인** · 신생혈관녹내장에 루센비에스를 쓰겠다는 신청에서 결막하 투여 경로의 근거는 확인되지 않았다. {{offlabel-lucenbs-nvg}}
+**부분승인** · 신생혈관녹내장에 루센비에스를 전방내 또는 유리체내로 주입하는 신청은 승인 범위에 들었다. 일차성 녹내장은 대상에서 제외됐으며, 결막하 투여는 근거가 확인되지 않았다. {{offlabel-lucenbs-nvg}}
 
 2026년 5월 공개된 루센티스 부분승인 사례는 세 질환을 묶어 신청한 한 건이다. 코츠병과 눈 콜로보마 관련 맥락막신생혈관은 생후 1개월 이상 소아 또는 성인, 폰 히펠-린다우병 관련 망막모세혈관종은 성인에 한정했다. 투여 간격은 4주 이상이었다. {{offlabel-lucentis-multiple-coats-retinopathy}} {{offlabel-lucentis-multiple-coloboma-cnv}} {{offlabel-lucentis-multiple-retinal-hemangioblastoma}}
 
-**승인** · 2025년 10월 공개 자료에는 망막하액이 지속되거나 중심황반두께가 증가해 시력 상실 위험이 있는 중심장액맥락망막병증에 아일리아 2 mg, 루센티스, 루센비에스를 쓸 수 있도록 승인한 사례가 각각 한 건 있다. {{offlabel-eylea-csc}} {{offlabel-lucentis-csc}} {{offlabel-lucenbs-csc}}
+**승인** · 2025년 10월 공개 자료에는 망막하액이 지속되거나 중심황반두께가 증가해 시력 상실 위험이 있는 중심장액맥락망막병증에 아일리아주사 2 mg(바이알), 루센티스주, 루센비에스 프리필드시린지를 쓸 수 있도록 승인한 사례가 각각 한 건 있다. {{offlabel-eylea-csc}} {{offlabel-lucentis-csc}} {{offlabel-lucenbs-csc}}
 
 같은 자료에서 제1형 미숙아망막병증에 루센티스를 신청한 네 건과 성인 중심성 망막염 환자의 혈관 누출에 따른 황반부종에 루센비에스를 신청한 한 건도 승인됐다. {{offlabel-lucentis-rop-2020}} {{offlabel-lucentis-rop-2023}} {{offlabel-lucenbs-retinitis}}
 
