@@ -12,6 +12,8 @@ entity_ids:
   - device:preserflo
   - device:xen_gel_implant
   - device:ex_press
+  - device:astream
+  - device:a_stream_glaucoma_shunt
   - device:fci_glaucoma_valve
   - proc:glaucoma_aqueous_tube
   - proc:trabeculectomy
@@ -45,6 +47,12 @@ EX-PRESS는 방수유출관삽입술용 재료다. 2020년 12월 행위코드 SZ
 심평원 2026년 4월 27일과 12월 1일 기준 목록에서 iStent·iStent inject·XEN은 모두 본인부담률 50% 칸에만 표시돼 있다. 세 품목에 80%를 적용하지 않는다. 실제 청구 시에는 진료일에 적용되는 고시를 확인한다. {{stent-product-copay}} {{schlemm-copay}} {{subconj-copay}}
 
 두 목록에서 PRESERFLO MicroShunt와 Hydrus의 개별 품목코드는 확인하지 못했다. 이 결과만으로 비급여라고 단정할 수 없다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+
+## 이름이 비슷한 방수유출관의 재료코드
+
+ASTREAM(I0603010)은 2024년 2월 본인일부부담 품목으로 등재됐다. 1개당 상한금액은 등재 당시 572,000원에서 2025년 4월 583,000원, 2026년 4월 27일 594,660원으로 올랐다. {{listing-i0603010}} {{material-i0603010-2025}} {{material-i0603010-2026}}
+
+2026년 10월 1일 등재된 A-STREAM GLAUCOMA SHUNT(I0603110)도 1개당 594,660원이다. 이름과 상한금액만으로 두 품목을 구분하기 어려우므로 재료코드를 대조한다. {{listing-i0603110}} {{material-i0603010-2026}}
 
 ## 녹내장 밸브 급여중지 예정일
 
