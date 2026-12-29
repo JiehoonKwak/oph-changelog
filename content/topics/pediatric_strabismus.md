@@ -12,10 +12,17 @@ entity_ids:
   - endpoint:diplopia
   - disease:strabismus
   - proc:strabismus_surgery
+  - guideline:imi_myopia
 as_of: 2027-01-01
 title_ko: 소아 근시 진행 억제와 사시수술 급여 기준
 summary_ko: 아트로핀과 광학적 치료의 효과를 연구별 안축장 변화로 살펴본다. 10세 이후 사시수술은 발병 시점과 복시·혼란시, 이상두위의 원인이 중요하다.
 ---
+
+## 근시 치료를 설명할 때 구분할 점
+
+국제근시연구소(IMI)의 2019년 지침은 치료의 이득과 위험을 환아와 보호자에게 설명하고, 허가 범위 밖에서 처방할 때 동의를 받는 문제를 다룬다. {{imi-myopia-management-2019}}
+
+2025년 IMI 보고서는 근시 발생을 늦추는 효과와 이미 생긴 근시의 진행을 억제하는 효과를 구분했다. 기존 치료의 효과는 무작위 대조시험만으로 평가했다. 새로 도입된 치료는 이런 시험이 제한적이었다. {{imi-myopia-interventions-2025}}
 
 ## 저농도 아트로핀의 효과와 국내 허가 범위
 

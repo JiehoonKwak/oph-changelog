@@ -16,10 +16,35 @@ entity_ids:
   - disease:diabetic_retinopathy
   - guideline:nhis_copay
   - disease:ocular_burn
+  - disease:ocular_malignancy
+  - guideline:uicc_tnm
+  - guideline:ajcc_staging
+  - disease:conjunctival_carcinoma
+  - disease:conjunctival_melanoma
+  - disease:lacrimal_gland_carcinoma
+  - disease:retinoblastoma
+  - disease:eyelid_carcinoma
+  - disease:orbital_sarcoma
+  - disease:ocular_adnexal_lymphoma
 as_of: 2027-01-01
-title_ko: 안종양·안외상과 안과 AI의 적용 범위
-summary_ko: 맥락막흑색종 치료 후 생존과 개방성 안구손상 수술 후 망막 재유착을 살펴본다. 안구돌출도 측정과 안저 판독에 AI를 쓸 때는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
+title_ko: 안종양 병기와 안외상 수술, 안과 AI의 적용 범위
+summary_ko: 2027년 안종양 부위별 AJCC 판본과 개방성 안구손상 후 수술 시기를 살펴본다. 안과 AI는 대상 환자와 실시기관, 제품별 비급여 등재 여부를 구분한다.
 ---
+
+## 안종양 병기 분류의 적용 시점
+
+국제암연맹(UICC)은 TNM 제9판을 2026년 1월 1일부터 적용하도록 권고했다. 미국암연합위원회(AJCC)는 종양 부위에 따라 전환 시점이 다르다. 2027년 1월 1일부터 새로 진단하는 결막흑색종에는 Version 9를 적용하지만 포도막흑색종은 제8판을 유지한다. {{uicc-tnm-9}} {{ajcc-conjunctival-melanoma-2027}}
+
+| 안종양         | 2027년 진단 시 AJCC 판본                                |
+| -------------- | ------------------------------------------------------- |
+| 결막암종       | Version 9로 전환 {{ajcc-conjunctival-carcinoma-2027}}   |
+| 결막흑색종     | Version 9로 전환 {{ajcc-conjunctival-melanoma-2027}}    |
+| 눈물샘암종     | Version 9로 전환 {{ajcc-lacrimal-gland-carcinoma-2027}} |
+| 포도막흑색종   | 제8판 유지 {{ajcc-uveal-melanoma-2027}}                 |
+| 망막모세포종   | 제8판 유지 {{ajcc-retinoblastoma-2027}}                 |
+| 눈꺼풀암종     | 제8판 유지 {{ajcc-eyelid-carcinoma-2027}}               |
+| 안와육종       | 제8판 유지 {{ajcc-orbital-sarcoma-2027}}                |
+| 안부속기림프종 | 제8판 유지 {{ajcc-ocular-adnexal-lymphoma-2027}}        |
 
 ## 맥락막흑색종 치료 후 12년 생존
 

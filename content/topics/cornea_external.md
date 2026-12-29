@@ -14,10 +14,24 @@ entity_ids:
   - disease:fuchs_dystrophy
   - disease:keratoconus
   - disease:vernal_keratoconjunctivitis
+  - guideline:tfos_dews
 as_of: 2027-01-01
-title_ko: 건성안 치료와 각막질환 산정특례
-summary_ko: 일회용 히알루론산 점안제의 하루 6관 기준과 예외, 같은 기전의 약제를 함께 쓸 때의 제한을 정리했다. IPL은 마이봄샘기능장애 환자를 대상으로 한 평가와 임상시험을 살펴본다.
+title_ko: 건성안 진단과 점안제 처방, 각막질환 산정특례
+summary_ko: 건성안 증상 설문과 검사 기준, 일회용 히알루론산 점안제의 하루 6관 제한과 예외를 짚는다. 원추각막과 푹스각막이상증은 산정특례 등록에 어떤 검사가 필요한지 살펴본다.
 ---
+
+## 건성안 증상 설문과 객관적 검사
+
+2017년 TFOS DEWS II는 증상 선별에 DEQ-5 또는 OSDI를 제시했다. 2025년 DEWS III는 6문항 설문인 OSDI-6에서 4점 이상이면 증상 선별 양성으로 본다. {{tfos-dews-ii-diagnosis}} {{tfos-dews-iii-diagnosis}}
+
+증상 선별이 양성이면서 아래 검사 중 하나 이상에서 기준에 해당하면 DEWS III의 건성안 진단 기준을 충족한다. {{tfos-dews-iii-diagnosis}}
+
+- 비침습 눈물막파괴시간이 10초 미만이다.
+- 눈물 삼투압이 한쪽 눈이라도 308 mOsm/L 이상이거나 양안 차이가 8 mOsm/L를 넘는다.
+- 각막 형광염색점이 5개를 넘거나 결막 리사민그린 염색점이 9개를 넘는다.
+- 눈꺼풀테의 리사민그린 염색 부위가 길이 2 mm 이상이면서 폭 25% 이상이다. {{tfos-dews-iii-diagnosis}}
+
+DEWS III 치료 보고서는 건성안의 원인에 따라 치료법을 구분한다. 마이봄샘기능장애에 대해서는 온찜질과 조절펄스광선조사(IPL) 등을 검토했다. {{tfos-dews-iii-management}}
 
 ## 히알루론산 점안제의 급여 대상
 

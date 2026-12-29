@@ -14,10 +14,27 @@ entity_ids:
   - drug:satralizumab_pfs
   - drug:ravulizumab_100mg_ml
   - drug:inebilizumab_100mg
+  - guideline:ipnd_nmosd
+  - guideline:mogad_panel
+  - guideline:nemos
 as_of: 2027-01-01
-title_ko: 시신경염의 혈장교환술과 NMOSD·MOGAD 재발 예방
-summary_ko: 급성 시신경염의 시력 예후와 재발 예방 연구를 구분하고, 질환과 선행 치료에 따라 달라지는 급여 요건을 살핀다.
+title_ko: 시신경염의 감별과 NMOSD·MOGAD 치료
+summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 구분한다. 약제 급여 요건은 질환과 선행 치료에 따라 달라진다.
 ---
+
+## 시신경염에서 항체 검사 결과를 해석할 때
+
+2015년 국제 진단 패널(IPND)은 시신경척수염범주질환(NMOSD)의 진단 요건을 아쿠아포린-4 항체(AQP4-IgG) 결과에 따라 구분했다. 음성이거나 검사할 수 없을 때는 양성일 때보다 엄격한 임상 요건과 추가 영상 소견이 필요하다. {{ipnd-nmosd-2015}}
+
+MOG 항체 관련 질환(MOGAD)도 시신경염으로 발현할 수 있다. 2023년 국제 패널의 기준안은 MOG-IgG 검출을 핵심 요건으로 두되 임상 양상이 부합하는지 확인하고 다발경화증 등 다른 진단을 배제하도록 했다. {{mogad-panel-2023}}
+
+시신경척수염 연구그룹(NEMOS)은 두 항체를 검사할 때 세포기반검사를 사용하고 가능하면 치료 전에 혈청을 채취하도록 권고했다. 스테로이드나 혈장교환술 등 치료 뒤에는 드물게 위음성이 나오거나 해석이 어려울 수 있다. {{nemos-diagnosis-2023}}
+
+## NMOSD 급성 발작과 첫 발작 후 재발 예방
+
+NEMOS는 급성 발작을 가능한 한 빨리 치료하고, 고용량 글루코코르티코이드 투여 후 회복이 충분하지 않으면 혈장교환술이나 면역흡착술을 조기에 시작하도록 권고했다. {{nemos-treatment-2023}}
+
+NEMOS는 AQP4-IgG 양성 NMOSD에서 첫 발작 후부터 장기 면역치료를 제안하도록 권고했다. 국내에서 에쿨리주맙의 급여를 판단할 때는 선행 치료 이력과 재발 기록 등을 따로 확인한다. {{nemos-prevention-2023}} {{nmosd-eculizumab-2026}}
 
 ## 급성기 혈장교환술과 시력 예후
 

@@ -21,6 +21,7 @@ PROBE_URLS: dict[str, str] = {
     "mfds": "https://nedrug.mfds.go.kr/pbp/CCBAC02/getItem?jdgmnResultInfoSeq=20260000172",
     "mohw": "https://www.mohw.go.kr/board.es?mid=a10409020000&bid=0026",
     "pubmed": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=40876598&retmode=json",
+    "pmc": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=9727317&retmode=json",
     "law_go_kr": "https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq=609435",
     "clinicaltrials": "https://clinicaltrials.gov/api/v2/studies/NCT04423718",
 }
