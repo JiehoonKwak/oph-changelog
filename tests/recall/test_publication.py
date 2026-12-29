@@ -402,3 +402,56 @@ def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
             for e in replacement["evidence"]
             if "listed_ceiling_krw" in e["structured_payload"]
         } == {105_650}
+
+
+def test_same_day_cryo_decisions_were_published_in_two_batches(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def denials(known):
+            rows = as_of(
+                db,
+                date(2015, 2, 11),
+                entity_id="proc:retinal_cryopexy",
+                known_at=known,
+            )["assertions"]
+            return {
+                e["evidence_id"]
+                for row in rows
+                for e in row["evidence"]
+                if e["role"] == "precedent"
+            }
+
+        first = {"endolaser-cryo-denial", "endolaser-cryo-denial-b"}
+        assert not denials(date(2015, 8, 30))
+        assert denials(date(2015, 8, 31)) == denials(date(2015, 11, 29)) == first
+        assert denials(date(2015, 11, 30)) == first | {"endolaser-cryo-denial-nov"}
+
+
+def test_additional_cryo_denials_do_not_apply_to_retinal_repair_or_base_fees(snapshot):
+    with closing(readonly(snapshot)) as db:
+        for day, version in [
+            (date(2016, 11, 1), "2016"),
+            (date(2019, 1, 1), "2019"),
+            (date(2023, 3, 29), "2023"),
+            (date(2026, 3, 5), "2023"),
+        ]:
+            rows = as_of(
+                db, day, indication="proc:retinal_detachment_repair", known_at=day
+            )["assertions"]
+            assert {f"cryo-rd-{version}", f"vitrectomy-combined-{version}"} <= {
+                row["assertion_id"] for row in rows
+            }
+            assert not any(
+                item["evidence_id"].startswith("endolaser-cryo-denial")
+                for row in rows
+                for item in row["evidence"]
+            )
+
+        for procedure in ("proc:retinal_cryopexy", "proc:endolaser"):
+            rows = as_of(db, date(2026, 3, 5), entity_id=procedure)["assertions"]
+            assert {
+                row["assertion_id"]
+                for row in rows
+                for item in row["evidence"]
+                if item["evidence_id"].startswith("endolaser-cryo-denial")
+            } == {"cryo-endolaser"}
