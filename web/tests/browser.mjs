@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { topics, fees } from "../src/data.js";
+import { topics, fees, artifacts } from "../src/data.js";
 
 const folder = process.env.CI
   ? join(tmpdir(), "oph-changelog-ui-verify")
@@ -216,6 +216,9 @@ try {
         await page.fill("#search", "");
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
+        // The IPL committee page only explains one of the changes in this notice.
+        const notice = page.locator("#mohw-notice-2019-109 a[target='_blank']").first();
+        assert.equal(await notice.getAttribute("href"), artifacts["mohw-2019-109-tests"].source_url);
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
         await page.fill("#search", "2018-256");
         const toric = page.locator("#mohw-notice-2018-248");

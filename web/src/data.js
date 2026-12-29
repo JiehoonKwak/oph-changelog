@@ -127,7 +127,10 @@ export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
     files.find((f) => f.artifact_role === "notice_text" && correctionLabel(f)) ||
-    files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) =>
+      f.artifact_role !== "committee_minutes" &&
+      f.filename_raw.toLowerCase().endsWith(".html")
+    ) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
   );
@@ -252,6 +255,8 @@ export function citationLabel(file) {
       other.lifecycle_dates.issued_at === e.lifecycle_dates.issued_at
     )
   ) return eventLabel(e) + " · " + e.title_ko.split(" · ")[0];
+  if (file.source_id === "hira" && file.artifact_role === "committee_minutes")
+    return file.attribution.replace(/^건강보험심사평가원 · /, "심평원 ") + " · " + file.published_at;
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;
