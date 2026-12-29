@@ -139,7 +139,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "목록의 적용 시작일, 급여·삭제 구분과 급여 품목의 공개 상한금액을 수집. 약가유연계약의 공개 표시가로 마진 추정 금지",
+        "망막 주사제와 녹내장 점안제의 적용 시작일, 급여·삭제 구분과 급여 품목의 공개 상한금액을 수집. 약가유연계약의 공개 표시가로 마진 추정 금지",
     ),
     "hira_fee_api": SourceSpec(
         "hira_fee_api",
@@ -149,7 +149,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "유리체내주입술(S5070)·유리체절제·레이저·OCT/FA 기본 코드의 적용 시작일과 급여 구분",
+        "망막 수술·레이저·눈물길 수술·OCT/FA·전기생리검사 등 기본 코드의 적용 시작일과 급여 구분. API의 상대가치점수는 고시 및 수가파일과 대조할 후보값",
     ),
     "hira_material_api": SourceSpec(
         "hira_material_api",
@@ -159,7 +159,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "인공수정체·녹내장 스텐트·안구내 흡인용 소프트팁의 품목 코드와 급여 구분. 적용일 미제공",
+        "인공수정체·녹내장 스텐트·누관스텐트·안구내 흡인용 소프트팁의 코드, 급여 구분과 급여 품목의 단위당 상한금액. 적용일 미제공",
     ),
     "hira_drug_committee": SourceSpec(
         "hira_drug_committee",
@@ -666,6 +666,11 @@ def _fetch_mfds_xml(
     return out
 
 
+# The HIRA API returns gnlNmCd but accepts product names as the search filter.
+_DORZOLAMIDE_TIMOLOL = {
+    "538300COS", "538400COS", "541500COS", "541600COS", "541700COS", "541900COS",
+}
+
 # HIRA master lists are snapshots, not publication feeds. Query ophthalmic
 # subcategories directly: imported products often lack a Korean name.
 _HIRA_QUERIES = {
@@ -674,18 +679,26 @@ _HIRA_QUERIES = {
         ("itmNm", name)
         for name in (
             "아일리아", "바비스모", "루센티스", "오미데네팍",
-            "애플리버셉트", "라니비주맙", "브롤루시주맙", "코솝",
+            "애플리버셉트", "라니비주맙", "브롤루시주맙",
+            "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),
     "hira_fee_api": tuple(
         ("mdfeeCd", code)
         for code in (
-            "S5070", "S5121", "S5122", "S5160", "S5161", "S5164", "EZ796", "E6681", "E6682"
+            "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
+            "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
+            "EX798", "EY792", "EZ795", "EZ796", "S5038", "S5039", "S5070", "S5121",
+            "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
+            "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
+            "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
+            "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
         )
     ),
     "hira_material_api": (
         ("mdivCd", "250098"),  # 슈렘관 스텐트
         ("mdivCd", "250177"),  # 결막하 스텐트
+        ("mdivCd", "090009"),  # 누관스텐트삽입술용 재료
         ("mdivCd", "090032"),  # 안구내 흡인용 SOFT TIP
         ("mdivCd", "091001"),  # 경성 인공수정체
         ("mdivCd", "091002"),  # 연성 인공수정체
@@ -695,6 +708,26 @@ _HIRA_QUERIES = {
         ("itmNm", "녹내장"),
     ),
 }
+
+
+def _master_amounts(source_id: str, item: ET.Element) -> dict[str, Any]:
+    if source_id == "hira_fee_api":
+        points = float(item.findtext("cvalPnt") or 0)
+        return {"api_relative_points": points} if points > 0 else {}
+
+    drug = source_id == "hira_drug_price_api"
+    ceiling = int(item.findtext("mxCprc" if drug else "mxUnprc") or 0)
+    if ceiling <= 0:
+        return {}
+    amounts: dict[str, Any] = {"listed_ceiling_krw": ceiling}
+    unit = item.findtext("unit")
+    # For a drug, HIRA splits the priced package between nomNm and unit.
+    # Material units are already complete (e.g. 1EA), even for 전규격.
+    if unit and not drug:
+        amounts["unit"] = unit
+    elif unit and (size := item.findtext("nomNm")):
+        amounts["unit"] = size + unit
+    return amounts
 
 
 def _fetch_hira_master(
@@ -716,6 +749,13 @@ def _fetch_hira_master(
                 # The aflibercept search also returns oncology products (421).
                 if term == "애플리버셉트" and item.findtext("meftDivNo") != "439":
                     continue
+                # 솝 also matches Trusopt and verapamil. Keep legacy Cosopt codes.
+                if (
+                    term == "솝"
+                    and not match.startswith("코솝")
+                    and item.findtext("gnlNmCd") not in _DORZOLAMIDE_TIMOLOL
+                ):
+                    continue
                 code = item.findtext("mdfeeCd") or item.findtext("mcatCd") or item.findtext("mdsCd")
                 if not code:
                     raise RuntimeError("HIRA item code missing")
@@ -730,10 +770,9 @@ def _fetch_hira_master(
                 }
                 if start:
                     row["effective_from"] = date.fromisoformat(start).isoformat()
-                if spec.source_id == "hira_drug_price_api" and row["pay_type"] == "급여":
-                    ceiling = int(item.findtext("mxCprc") or 0)
-                    if ceiling > 0:
-                        row["listed_ceiling_krw"] = ceiling
+                # Suspended materials can retain their former price in the API.
+                if row["pay_type"] == "급여":
+                    row.update(_master_amounts(spec.source_id, item))
                 out.setdefault((code, start), row)
         except (RuntimeError, ET.ParseError, ValueError) as exc:
             failures.append(f"{term} ({exc})")
