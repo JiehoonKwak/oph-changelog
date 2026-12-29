@@ -543,3 +543,22 @@ def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepa
         assert "12,269.49점" in note["summary_ko"]
         book = next(e for e in note["evidence"] if e["artifact_id"] == "hira-fee-book-2026-01")
         assert "relative_points" not in book["structured_payload"]
+
+
+def test_fst_listing_precedes_the_annual_and_bilateral_limits(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def fst(known):
+            return {
+                r["assertion_id"]: r
+                for r in as_of(
+                    db, date(2024, 6, 1), known_at=known, entity_id="proc:full_field_light_threshold"
+                )["assertions"]
+            }
+
+        assert not fst(date(2024, 5, 9))
+        assert set(fst(date(2024, 5, 10))) == {"act-e6761-2024"}
+        assert set(fst(date(2024, 5, 30))) == {"act-e6761-2024"}
+        current = fst(date(2024, 5, 31))
+        assert current["act-e6761-2024"]["evidence"][0]["structured_payload"]["relative_points"] == 318.96
+        limits = current["fst-criteria"]["evidence"][0]["structured_payload"]
+        assert (limits["annual_max"], limits["bilateral_claim_limit"]) == (4, 1)
