@@ -598,3 +598,22 @@ def test_ophthalmology_casebook_appears_at_publication_before_repository_deposit
             assert precedents == (
                 set() if day.day == 1 else {"strabismus-head-tilt-denial"}
             )
+
+
+def test_fst_listing_precedes_the_annual_and_bilateral_limits(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def fst(known):
+            return {
+                r["assertion_id"]: r
+                for r in as_of(
+                    db, date(2024, 6, 1), known_at=known, entity_id="proc:full_field_light_threshold"
+                )["assertions"]
+            }
+
+        assert not fst(date(2024, 5, 9))
+        assert set(fst(date(2024, 5, 10))) == {"act-e6761-2024"}
+        assert set(fst(date(2024, 5, 30))) == {"act-e6761-2024"}
+        current = fst(date(2024, 5, 31))
+        assert current["act-e6761-2024"]["evidence"][0]["structured_payload"]["relative_points"] == 318.96
+        limits = current["fst-criteria"]["evidence"][0]["structured_payload"]
+        assert (limits["annual_max"], limits["bilateral_claim_limit"]) == (4, 1)
