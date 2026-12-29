@@ -2,6 +2,7 @@
 subspecialty: pediatric_strabismus
 topic_id: pediatric-strabismus
 entity_ids:
+  - proc:orbital_mri
   - disease:myopia
   - drug:atropine
   - drug:low_dose_atropine
@@ -51,6 +52,10 @@ DIMS 안경렌즈인 마이오스마트(MiYOSMART, 수허21-265호, 모델 MA159
 굴절교정렌즈의 비급여 공개 가격은 한쪽 눈의 렌즈값이다. 처방을 위한 검사료 등은 제외한다. 검사 자체가 급여인지 여부는 이 보고 기준만으로 판단할 수 없다. {{ortho-k-reporting}} {{ortho-k-exam-gap}}
 
 공개 코드 13개에 대응하는 품목허가번호는 11개다. 예를 들어 Ortho-K LK-Lens와 PREMIER는 허가번호가 같아도 공개 코드가 다르다. FARGO 100(4Z0441001)은 보고 목록에 남아 있지만 해당 품목허가(수허23-119호)는 2025년 8월 6일 취하됐다. {{ortho-k-code-map}} {{fargo-withdrawal}}
+
+## 복시나 이상두위로 안와 MRI를 고려할 때
+
+복시·안구운동이상·이상두위 등이 있으면 눈운동계 이상에 따른 마비사시·제한사시·특수사시가 의심되는지 확인한다. 이 경우 안와 MRI 촬영 필요성을 인정한다. 듀안증후군은 특수사시의 한 예다. {{orbit-mri-strabismus-77}} {{orbit-mri-strabismus-229}}
 
 ## 10세 이후 사시수술과 이상두위
 

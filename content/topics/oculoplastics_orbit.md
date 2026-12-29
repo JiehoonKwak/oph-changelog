@@ -2,6 +2,7 @@
 subspecialty: oculoplastics_orbit
 topic_id: oculoplastics-orbit
 entity_ids:
+  - proc:orbital_mri
   - disease:thyroid_eye_disease
   - drug:teprotumumab
   - endpoint:proptosis
@@ -34,6 +35,12 @@ summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테�
 첫 투여량은 실제 체중 기준 10 mg/kg이다. 이후 3주마다 20 mg/kg씩 7회 더 정맥으로 점적 주입한다. {{tepezza-label}}
 
 허가사항에 따르면 첫 투여 전, 세 번째 또는 네 번째 투여 시점, 치료가 끝난 뒤에 청력을 검사한다. 투여를 마친 뒤에도 최소 6개월간 청력 변화를 관찰하도록 권고한다. {{tepezza-label}}
+
+## 갑상선안병증의 진단과 추적 촬영을 구분하는 기준
+
+안와 MRI는 진단 시 1회가 원칙이다. 감별을 위해 다른 기법이 필요해 날짜를 달리해 시행하는 확산강조 MRI는 진단 목적의 추가 1회에 해당할 수 있다. {{orbit-mri-ted-77}} {{orbit-mri-ted-229}}
+
+갑상선안병증은 추적검사와 장기추적검사 횟수가 따로 정해져 있지 않아 추적 촬영에 선별급여 본인부담률 80%를 적용한다. 환자 상태가 달라지거나 새 병변이 생겨 진료상 추가 촬영이 필요한 경우는 별도로 인정한다. {{orbit-mri-ted-followup-77}} {{orbit-mri-ted-followup-229}}
 
 ## 안검하수의 원인과 정면 주시 사진
 

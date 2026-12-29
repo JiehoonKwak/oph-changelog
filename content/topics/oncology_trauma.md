@@ -2,6 +2,9 @@
 subspecialty: oncology_trauma
 topic_id: oncology-trauma
 entity_ids:
+  - proc:orbital_mri
+  - disease:orbital_tumor
+  - disease:orbital_trauma
   - disease:uveal_melanoma
   - proc:enucleation
   - disease:open_globe_injury
@@ -60,6 +63,12 @@ COMS 무작위시험에서 12년 누적 전체 사망률은 안구적출술군 4
 개방성 안구손상 환자 53명을 수상 후 4일 이내에 수술하는 군과 10~14일에 수술하는 군에 무작위로 배정했다. 6개월까지 추적한 46명 중 망막박리가 동반된 환자는 40명이었다. 첫 수술로 망막이 재유착된 환자는 조기 수술군 18명 중 15명, 지연 수술군 22명 중 7명이었다. {{ogi-vitrectomy-timing}}
 
 두 군을 나눈 수술 시점은 연구에서 정한 기준이다. 개방성 안구손상 후 수술 시점에 관한 국내 급여기준과 심의사례는 아직 확인하지 못했다. 망막을 재유착시키기 위해 유리체절제술 중 망막하액을 배출하는 과정은 자512에 포함되어 별도 산정하지 않는다. {{ogi-vitrectomy-coverage}} {{vitrectomy-drainage}}
+
+## 안와종양과 외상에서 MRI를 산정할 때
+
+두경부 MRI 기준에서 안와는 안와격막 뒤 공간을 가리킨다. 각막·결막을 제외한 안구와 눈물샘·외안근·시신경이 여기에 속한다. 안와에 생긴 림프증식성 질환은 안와종양으로 분류한다. {{orbit-mri-tumor-77}} {{orbit-mri-tumor-229}}
+
+안와외상은 CT에서 시신경 손상이나 외안근 파열이 의심될 때 촬영 필요성을 인정한다. 이물 관련 기준은 안구나 안와에 비금속 이물이 의심되지만 단순방사선촬영이나 CT로 확인하기 어려운 경우에 한한다. {{orbit-mri-trauma-77}} {{orbit-mri-trauma-229}}
 
 ## 안와골절 환자의 AI 안구돌출도 측정
 
