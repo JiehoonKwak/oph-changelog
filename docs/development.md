@@ -60,7 +60,7 @@ Astro 미리보기는 정적 페이지만 제공합니다. 배포 환경에서�
 
 ## 검증과 빌드 산출물
 
-`oph verify`는 출처와 권리, 유효 기간 중복, 고시 중복과 조항 변경 분류, 수집 상태, D1 쓰기 한도, 실제 안과 사례 회귀를 검사합니다. 로컬에 원본 첨부파일이 없는 환경에서는 테스트용 입력과 검증된 수치로 파서를 시험하고, 원본이 있으면 해시와 추출 결과까지 대조합니다. HWP 실물 파일을 시험하려면 `rhwp export-tables --json`을 지원하는 `rhwp`가 필요합니다.
+`oph verify`는 출처와 저작권 범위, 유효 기간 중복, 고시 중복과 조항 변경 분류, 수집 상태, D1 쓰기 한도, 실제 안과 사례 검증을 수행합니다. 로컬에 원본 첨부파일이 없는 환경에서는 테스트용 입력과 검증된 수치로 파서를 시험하고, 원본이 있으면 해시와 추출 결과까지 대조합니다. HWP 실물 파일을 시험하려면 `rhwp export-tables --json`을 지원하는 `rhwp`가 필요합니다.
 
 `oph compile`은 다음 산출물을 로컬에 생성하며 원격 D1에는 접속하지 않습니다.
 
@@ -95,7 +95,7 @@ oph-changelog/
 ├── VISION.md              # 프로젝트 목표, 원칙, 완료 기준
 ├── AGENTS.md              # 에이전트 작업 규칙 및 리뷰 기준
 ├── docs/                  # 개발, 운영, 로컬 메모 연결 문서
-├── data/                  # 스키마 검증 원천 데이터 (YAML, JSONL, CSV)
+├── data/                  # 스키마를 검증하는 데이터 파일 (YAML, JSONL, CSV)
 │   ├── ontology/          # 안과 정규 Entity 사전 (질환, 약제, 행위/DRG, 기기, 지표)
 │   ├── events/            # PolicyEvent와 공식 첨부본(Artifact) 해시 및 버전
 │   ├── evidence/          # 출처와 인용 위치(claim_spans)가 포함된 EvidenceItem
@@ -103,7 +103,7 @@ oph-changelog/
 │   └── fees/              # DRG, 행위, 약가 시계열 CSV 및 산출 조건
 ├── content/               # 해설 Markdown 및 변경 이력 제목
 ├── src/oph_changelog/     # Python(uv) 파서, 검증기, DB 빌더, CLI
-├── tests/                 # 불변식(invariants) 및 안과 사례 회귀(recall) 테스트
+├── tests/                 # 불변식(invariants) 및 안과 사례 recall 테스트
 ├── web/                   # Astro 정적 웹 및 차트
 └── worker/                # Cloudflare Workers 및 D1 (/mcp, /api/as-of)
 ```
