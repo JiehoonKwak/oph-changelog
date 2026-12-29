@@ -31,7 +31,7 @@ CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REF
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role));
 CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
-CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
+CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
 PRIMARY KEY(code_system,code,facility_tier,effective_from,copay_rate_pct,time_modifier,stay_days));
 CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(indication_entity_id,valid_from);
@@ -511,8 +511,13 @@ def as_of(
                 f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
             ]
     fees = rows("""SELECT f.*,a.event_id,a.attribution,a.source_url,a.sha256,n.formula,n.scope,n.exclusions FROM fees f JOIN artifacts a USING(artifact_id)
-      JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day)
+      JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day
+        OR (end_observed_at>:known AND scheduled_to>=:day))
       AND observed_at<=:known AND (:id IS NULL OR entity_id=:id) AND :ind IS NULL
       AND (:facility IS NULL OR facility_tier=:facility) AND time_modifier=:modifier AND stay_days=:days AND copay_rate_pct=:rate
       ORDER BY code,facility_tier""")
+    for fee in fees:
+        if fee["end_observed_at"] and fee["end_observed_at"] > params["known"]:
+            fee["effective_to"] = fee["scheduled_to"]
+            fee["scheduled_to"] = fee["end_observed_at"] = None
     return {"assertions": rules, "fees": fees}

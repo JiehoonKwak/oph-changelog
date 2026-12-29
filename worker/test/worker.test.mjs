@@ -313,3 +313,25 @@ test("Anthropic and Claude clients are blocked with 403 on HTTP and MCP", async 
   const allowed = await http("/api/health", { headers: { "User-Agent": "oph-verifier/1.0" } });
   assert.equal(allowed.status, 200);
 });
+
+test("DRG early end only applies once published, bounded by the original schedule", async () => {
+  const args = {
+    code: "C05100",
+    facility_tier: "의원",
+    copay_rate_pct: 10,
+    as_of: "2026-12-01",
+    known_at: "2026-11-29",
+  };
+  const original = await call("get_drg_fees", args);
+  assert.equal(original.fees[0].effective_to, "2026-12-31");
+  assert.equal(original.fees[0].end_observed_at, null);
+  assert.equal(original.fees[0].scheduled_to, null);
+  assert.deepEqual(
+    await (await http("/api/as-of?" + new URLSearchParams(args))).json(),
+    original,
+  );
+  for (const change of [{ known_at: "2026-11-30" }, { as_of: "2027-01-01" }]) {
+    const result = await call("get_drg_fees", { ...args, ...change });
+    assert.equal(result.status, "no_match");
+  }
+});

@@ -205,12 +205,24 @@ def test_drg_payers_and_effective_dates(db, snapshot):
 
 
 def test_rare_disease_drg_uses_admission_day_for_copay_cut(db):
-    def admission(day, rate):
+    def admission(day, rate, known=None):
         return as_of(
-            db, day, entity_id="drg:c05100", facility="의원", stay_days=2, copay=rate
+            db,
+            day,
+            entity_id="drg:c05100",
+            facility="의원",
+            stay_days=2,
+            copay=rate,
+            known_at=known,
         )["fees"]
 
     # MOHW 2026-243 Q17 overrides the end date printed in the January workbook.
+    before = date(2026, 11, 29)
+    (provisional,) = admission(date(2026, 12, 1), 10, before)
+    assert provisional["effective_to"] == "2026-12-31"
+    assert provisional["end_observed_at"] is provisional["scheduled_to"] is None
+    assert not admission(date(2027, 1, 1), 10, before)
+    assert not admission(date(2026, 12, 1), 10, date(2026, 11, 30))
     assert admission(date(2026, 11, 30), 10)
     assert not admission(date(2026, 12, 1), 10)
     assert not admission(date(2026, 12, 31), 7)

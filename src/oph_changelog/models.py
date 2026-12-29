@@ -423,6 +423,8 @@ class FeeRecord(Record):
     base_points: Annotated[Decimal, Field(gt=0)] | None = None
     conversion_factor_krw: Annotated[Decimal, Field(gt=0)] | None = None
     points_locator: Text | None = None
+    scheduled_to: date | None = None
+    end_observed_at: date | None = None
     artifact_id: Text
     sheet_cell_locator: Text
 
@@ -430,6 +432,14 @@ class FeeRecord(Record):
     def reconcile(self) -> Self:
         if self.effective_to and self.effective_from > self.effective_to:
             raise ValueError("inverted fee dates")
+        if (self.scheduled_to or self.end_observed_at) and not (
+            self.effective_to
+            and self.scheduled_to
+            and self.end_observed_at
+            and self.effective_to < self.scheduled_to
+            and self.observed_at <= self.end_observed_at
+        ):
+            raise ValueError("invalid fee end revision")
         if self.total_krw != self.insurer_krw + self.patient_krw:
             raise ValueError("payer split mismatch")
         fields = (self.base_points, self.conversion_factor_krw, self.points_locator)
