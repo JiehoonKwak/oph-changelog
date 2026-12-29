@@ -1,4 +1,4 @@
-"""Captured HIRA master-list shapes, restricted to fields used by the signal collector."""
+"""Captured HIRA index and master-list shapes, restricted to fields used by the signal collector."""
 
 from datetime import date
 from subprocess import CompletedProcess
@@ -204,3 +204,54 @@ def test_openfda_empty_window_is_distinct_from_missing_endpoint(monkeypatch):
     assert signals._fetch_openfda_drugs(date.today(), 5) == []
     with pytest.raises(RuntimeError, match="status=404"):
         signals._fetch_openfda_drugs(date.today(), 5)
+
+
+def _case_index(total, records):
+    rows = "".join(
+        f"""<tr><td class="col-tit">
+            <a href="#" onclick="viewInsuAdtCrtr({n}, '20241031', '1', '{reg}', '{n}'); return false;">{title}</a>
+            </td><td class="col-date">2024-10-31</td></tr>"""
+        for n, (reg, title) in enumerate(records, 1)
+    )
+    return f"""<ul id="searchLy"><li class="on">심의사례공개({total}건)</li></ul>
+        <p class="total-txt">전체 : <span>{total}</span>건</p>
+        <table><tbody>{rows}</tbody></table>"""
+
+
+def test_hira_case_titles_retain_separate_same_day_releases(monkeypatch):
+    def get(url, *, timeout):
+        params = dict(parse_qsl(urlsplit(url).query))
+        assert params["tabGbn"] == params["decIteTpCd"] == "10"
+        assert params["startDt"] == params["startDate"] == "2024-10-31"
+        assert params["searchCondition"] == "TXT12"  # TXT_KWD can omit untagged releases.
+        return _case_index(3, [
+            ("0004", "럭스터나주 성과평가"),
+            ("0005", "럭스터나주 사전승인"),
+            ("0006", "Octreotide 주사제"),
+        ])
+
+    monkeypatch.setattr(signals, "_http_get", get)
+    report = signals.fetch_signals(only={"hira_case_reviews"}, since=date(2024, 10, 31))
+    assert not report["errors"]
+    assert [row["url"].split("?")[1] for row in report["signals"]] == [
+        "mtgHmeDd=20241031&mtgMtrRegSno=0004&sno=1",
+        "mtgHmeDd=20241031&mtgMtrRegSno=0005&sno=1",
+    ]
+    for row in report["signals"]:
+        assert row["published_at"] == "2024-10-31"
+        assert row["private_fulltext_only"] and row["license_class"] == "kogl_4_link_only"
+
+
+@pytest.mark.parametrize(
+    "total,records,failed",
+    [
+        (0, [], False),
+        (2, [("0001", "황반부종")], True),
+        (2, [("0001", "황반부종")] * 2, True),
+    ],
+)
+def test_hira_case_index_distinguishes_empty_from_incomplete(monkeypatch, total, records, failed):
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: _case_index(total, records))
+    report = signals.fetch_signals(only={"hira_case_reviews"}, since=date(2020, 1, 1))
+    assert ("hira_case_reviews" in report["errors"]) == failed
+    assert not report["signals"]
