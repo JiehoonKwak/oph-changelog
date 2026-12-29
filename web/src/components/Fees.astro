@@ -1,6 +1,6 @@
 ---
 import AnnualPoints from "./AnnualPoints.astro";
-import { fees, artifacts, assertions } from "../data.js";
+import { fees, artifacts, assertions, sourcesFor } from "../data.js";
 const { rows, assumptions } = fees;
 const { asOf } = Astro.props;
 const initial = rows.filter(
@@ -57,9 +57,10 @@ for (const r of rows) {
     r.sheet_cell_locator.slice(cut),
   ];
 }
-const gaps = [
+const notices = [
   ["cataract-drg-2023-night-gap", 20, "야간공휴"],
   ["cataract-drg-2026-dec-gap", 7, null],
+  ["copay-drg-243", 10, null],
 ];
 const sources = Object.fromEntries(
   rows.map((r) => [r.artifact_id, artifacts[r.artifact_id].source_url]),
@@ -111,7 +112,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
   </div>
   <div id="fee-gap" role="status">
     {
-      gaps.map(([id, rate, modifier]) => {
+      notices.map(([id, rate, modifier]) => {
         const rule = assertions[id];
         return (
           <p
@@ -123,9 +124,9 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
             data-until={rule.valid_to}
             data-seen={rule.observed_at}
           >
-            {rule.summary_ko}{" "}
-            {rule.checked_artifact_ids.map((ref, i) => (
-              <a href={artifacts[ref].source_url}>확인 자료 {i + 1} ↗ </a>
+            {rule.summary_ko} {rule.pitfall_warnings.join(" ")}{" "}
+            {sourcesFor(rule).map((file, i) => (
+              <a href={file.source_url}>확인 자료 {i + 1} ↗ </a>
             ))}
           </p>
         );
@@ -335,7 +336,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
         g.rate !== rate.value ||
         !!(g.time && g.time !== time.value) ||
         day < g.start! ||
-        day > g.until! ||
+        !!(g.until && day > g.until) ||
         cutoff < g.seen!;
     }
     document.querySelector<HTMLElement>("#daily")!.hidden = !selected.length;

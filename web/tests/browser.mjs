@@ -515,7 +515,17 @@ try {
         assert.match(await page.locator("#fee-gap").innerText(), /7%/);
         await page.selectOption("#fee-rate", "10");
         assert(!(await visible("#fee-chart")));
+        // A generic missing-table message would suggest the former rate may still apply.
+        const transition = page.locator("#fee-gap p:visible");
+        assert.match(await transition.innerText(), /입원개시일.*10%.*7%/);
+        assert.match(await transition.innerText(), /등록 상병과 관련 없는/);
+        assert.equal(await transition.locator("a").getAttribute("href"), artifacts["mohw-243-copay-qa"].source_url);
+        assert(!(await visible(".fee .outside")));
+        await page.fill("#as-of", "2027-01-01");
+        assert(await transition.isVisible());
+        assert(!(await visible("#fee-chart")));
         await page.fill("#as-of", "2026-11-30");
+        assert(!(await transition.isVisible()));
         assert(await visible("#fee-chart"));
         await page.selectOption("#fee-rate", "20");
         await page.selectOption("#fee-time", "야간공휴");
