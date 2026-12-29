@@ -225,6 +225,11 @@ class Span(Record):
     artifact_sha256: Digest
 
 
+AntiVegf = Literal[
+    "aflibercept", "ranibizumab", "faricimab", "brolucizumab", "all_anti_vegf"
+]
+
+
 class Facts(Record):
     """Controlled facts, no free-form bodies from restricted artifacts."""
 
@@ -266,9 +271,11 @@ class Facts(Record):
     cmt_min_um: PositiveInt | None = None
     crt_min_um: PositiveInt | None = None
     hba1c_max_pct: float | None = None
-    counted_agents: list[
-        Literal["ranibizumab", "faricimab", "brolucizumab", "all_anti_vegf"]
-    ] = []
+    counted_agents: list[AntiVegf] = []
+    switch_agents: list[AntiVegf] | None = None
+    diagnosis_window_months: PositiveInt | None = None
+    excludes_severe_macular_damage: bool | None = None
+    hba1c_pct: float | None = None
     per_patient_max: PositiveInt | None = None
     tubes_per_day: PositiveInt | None = None
     initial_doses: PositiveInt | None = None

@@ -69,7 +69,7 @@
 {"entity_id":"drug:lifitegrast","entity_type":"drug_ingredient","names":{"ko":"리피테그라스트","en":"Lifitegrast"},"subspecialties":["cornea_external"]}
 {"entity_id":"drug:low_dose_atropine","entity_type":"drug_product","names":{"ko":"저농도 아트로핀 점안제","en":"Low-dose atropine eye drops","aliases_ko":["저용량 아트로핀 점안제"],"aliases_en":["Low-concentration atropine eye drops"]},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"drug:lucentis","entity_type":"drug_product","names":{"ko":"루센티스","en":"Lucentis"},"subspecialties":["retina","pediatric_strabismus"]}
-{"entity_id":"drug:ranibizumab","entity_type":"drug_ingredient","names":{"ko":"라니비주맙","en":"Ranibizumab"},"subspecialties":["retina","pediatric_strabismus"]}
+{"entity_id":"drug:ranibizumab","entity_type":"drug_ingredient","names":{"ko":"라니비주맙","en":"Ranibizumab","aliases_ko":["루센티스주","루센티스프리필드시린지","루센티스"],"aliases_en":["Lucentis"]},"subspecialties":["retina","pediatric_strabismus"]}
 {"entity_id":"drug:rituximab","entity_type":"drug_ingredient","names":{"ko":"리툭시맙","en":"Rituximab"},"subspecialties":["neuro_oph","uveitis"]}
 {"entity_id":"drug:sodium_hyaluronate_eyedrop","entity_type":"drug_product","names":{"ko":"히알루론산 나트륨 점안제","en":"Sodium hyaluronate eye drops","aliases_ko":["히알루론산나트륨 점안액","히알루론산나트륨 점안제"],"aliases_en":["Sodium hyaluronate ophthalmic solution"]},"subspecialties":["cornea_external"]}
 {"entity_id":"drug:teprotumumab","entity_type":"drug_ingredient","names":{"ko":"테프로투무맙","en":"Teprotumumab"},"subspecialties":["oculoplastics_orbit"]}
