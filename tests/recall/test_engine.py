@@ -78,6 +78,7 @@ def test_rvo_versions_and_separate_tracks(db):
         ("mfds_label", "disease:dme", "verified"),
         ("hira_coverage", "disease:namd", "unverified_gap"),
         ("hira_coverage", "disease:dme", "unverified_gap"),
+        ("hira_coverage", "proc:intravitreal_injection", "verified"),
     }
     assert not as_of(
         db,
@@ -99,13 +100,17 @@ def test_rvo_versions_and_separate_tracks(db):
 def test_eylea_8mg_coverage_is_form_specific(db):
     def coverage(entity, day):
         rows = as_of(db, day, entity_id=entity)["assertions"]
-        return {
-            a["indication_entity_id"]: a for a in rows if a["track"] == "hira_coverage"
-        }
+        criteria = [a for a in rows if a["track"] == "hira_coverage"]
+        by_scope = {a["indication_entity_id"]: a for a in criteria}
+        assert len(by_scope) == len(criteria)
+        return by_scope
 
     vial = "drug:aflibercept_8mg_vial"
     assert not coverage(vial, date(2024, 9, 30))
     first = coverage(vial, date(2024, 10, 1))
+    price = first.pop("proc:intravitreal_injection")
+    assert price["qualifiers"] == {"claim_code": "641106231"}
+    assert price["evidence"][0]["structured_payload"]["listed_ceiling_krw"] == 795000
     assert first.keys() == {"disease:namd", "disease:dme"}
     for rule in first.values():
         assert rule["status"] == "verified"
@@ -121,6 +126,9 @@ def test_eylea_8mg_coverage_is_form_specific(db):
     pfs = "drug:aflibercept_8mg"
     assert not coverage(pfs, date(2025, 12, 31))
     listed = coverage(pfs, date(2026, 1, 1))
+    price = listed.pop("proc:intravitreal_injection")
+    assert price["qualifiers"] == {"claim_code": "641106241"}
+    assert price["evidence"][0]["structured_payload"]["listed_ceiling_krw"] == 795000
     assert listed.keys() == first.keys()
     assert all(a["status"] == "unverified_gap" for a in listed.values())
 
@@ -327,8 +335,21 @@ def test_biosimilar_class_is_qualified(db):
         "mohw-notice-2026-222",
     }
     assert not as_of(db, date(2025, 9, 21), entity_id="drug:vgenfli")["assertions"]
-    for day in (date(2025, 9, 22), date(2026, 11, 5)):
-        labels = as_of(db, day, entity_id="drug:vgenfli")["assertions"]
+    for day in (date(2025, 9, 22), date(2025, 11, 30), date(2025, 12, 1), date(2026, 11, 5)):
+        rows = as_of(db, day, entity_id="drug:vgenfli")["assertions"]
+        prices = [
+            a for a in rows if a["indication_entity_id"] == "proc:intravitreal_injection"
+        ]
+        expected = [] if day < date(2025, 12, 1) else ["651206261", "651206271"]
+        assert sorted(a["qualifiers"]["claim_code"] for a in prices) == expected
+        for price in prices:
+            assert price["track"] == "hira_coverage" and price["status"] == "verified"
+            (evidence,) = price["evidence"]
+            facts = evidence["structured_payload"]
+            assert facts["scope"] == "product_listing"
+            assert facts["claim_code"] == price["qualifiers"]["claim_code"]
+            assert facts["listed_ceiling_krw"] == 198000
+        labels = [a for a in rows if a not in prices]
         assert not any(a["track"] == "hira_coverage" for a in labels)
         assert {a["track"] for a in labels} == {"mfds_label"}
         assert {a["valid_from"] for a in labels} == {"2025-09-22"}

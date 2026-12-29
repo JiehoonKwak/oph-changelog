@@ -128,6 +128,17 @@ try {
         await page.fill("#search", "파리시맙");
         const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
         assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        await page.fill("#search", "051500121");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /051500121[\s\S]*상한 198,000원/);
+        await visibleRows.click();
+        const prices = await page.locator(".detail-row:visible").innerText();
+        assert.match(prices, /298,000원에서 198,000원으로/);
+        assert.doesNotMatch(prices, /051500171/);
+        await page.fill("#search", "051500171");
+        assert.match(await visibleRows.innerText(), /051500171[\s\S]*상한 198,000원/);
+        await visibleRows.click();
+        assert.match(await page.locator(".detail-row:visible").innerText(), /아필리부 프리필드시린지/);
         await page.fill("#search", "아일리아프리필드시린지 8 mg");
         const pfs = visibleRows.filter({ hasText: "RVO" }).first();
         assert.match(await pfs.innerText(), /급여 미확인/);
