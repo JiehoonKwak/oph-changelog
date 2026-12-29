@@ -381,6 +381,14 @@ def _env(name: str) -> str | None:
     return None
 
 
+class _HttpFailure(RuntimeError):
+    def __init__(self, rc: int, status: int, body: str):
+        # Curl diagnostics and error bodies can contain API keys. Report codes only.
+        super().__init__(f"HTTP fetch failed (rc={rc}, status={status})")
+        self.status = status
+        self.body = body
+
+
 def _http_get(url: str, *, timeout: float = 20.0) -> str:
     """Fetch text using system curl with strict OS TLS verification (handles Korean gov CAs)."""
     proc = subprocess.run(
@@ -391,6 +399,8 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "-sS",
             "-L",
             "--fail-with-body",
+            "--write-out",
+            "\n%{http_code}",
             "--max-time",
             str(timeout),
             "-A",
@@ -406,10 +416,10 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
         text=True,
         check=False,
     )
-    if proc.returncode != 0:
-        # curl diagnostics can echo the request URL, including serviceKey or OC.
-        raise RuntimeError(f"HTTP fetch failed (rc={proc.returncode})")
-    return proc.stdout
+    body, _, status = (proc.stdout or "").rpartition("\n")
+    if proc.returncode:
+        raise _HttpFailure(proc.returncode, int(status or 0), body)
+    return body
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
@@ -488,9 +498,17 @@ def _fetch_openfda_drugs(since: date, timeout: float) -> list[dict[str, Any]]:
     url = f"https://api.fda.gov/drug/drugsfda.json?search={search}&limit=20"
     try:
         data = json.loads(_http_get(url, timeout=timeout))
-    except RuntimeError as exc:
-        if "404" in str(exc) or "No matches" in str(exc):
-            return []
+    except _HttpFailure as exc:
+        if exc.status == 404:
+            try:
+                error = json.loads(exc.body).get("error", {})
+            except json.JSONDecodeError:
+                raise exc from None
+            if (
+                error.get("code") == "NOT_FOUND"
+                and error.get("message") == "No matches found!"
+            ):
+                return []
         raise
     out = []
     for row in data.get("results", []):
