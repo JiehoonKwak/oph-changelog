@@ -187,6 +187,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
       toggleRow(tr);
     });
     tr.addEventListener("keydown", (e) => {
+      if ((e.target as HTMLElement).closest("[data-stop-row]")) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         toggleRow(tr);

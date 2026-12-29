@@ -155,6 +155,9 @@ try {
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");
+        const brief2026 = await page.locator("#topic-brief").innerText();
+        assert.match(brief2026, /129,300/);
+        assert.doesNotMatch(brief2026, /139,400/);
         await page.uncheck("#known");
         await page.fill("#as-of", "2027-01-01");
         await page.locator(".jump").click();

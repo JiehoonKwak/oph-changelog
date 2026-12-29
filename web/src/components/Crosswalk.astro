@@ -240,6 +240,17 @@ const trackShort = {
         !!(to && to < day && (!end || end <= cutoff)) ||
         !!(observed && observed > cutoff);
     }
+    const brief = document.querySelector<HTMLElement>("#topic-brief");
+    if (brief) {
+      let shown = 0;
+      for (const li of brief.querySelectorAll<HTMLElement>("[data-brief-item]")) {
+        if (!li.hidden) {
+          shown++;
+          if (shown > 3) li.hidden = true;
+        }
+      }
+      brief.hidden = shown === 0;
+    }
     for (const tr of all("[data-subject-row]"))
       tr.hidden = !tr.querySelector("article:not([hidden])");
     for (const col of ["ev", "hira", "rwp"]) {

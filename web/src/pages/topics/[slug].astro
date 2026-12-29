@@ -51,14 +51,15 @@ const body = marked.parse(
   }),
 );
 const specialty = topic.subspecialty;
-const briefRules = rules
-  .filter((a) => a.valid_from <= topic.as_of && (!a.valid_to || a.valid_to >= topic.as_of))
-  .sort(
-    (a, b) =>
-      (b.gap_flags.length * 3 + b.linked_precedent_ids.length * 2 + (b.status !== "verified" ? 1 : 0)) -
-      (a.gap_flags.length * 3 + a.linked_precedent_ids.length * 2 + (a.status !== "verified" ? 1 : 0)),
-  )
-  .slice(0, 3);
+const briefRules = [...rules].sort(
+  (a, b) =>
+    b.gap_flags.length * 3 +
+    b.linked_precedent_ids.length * 2 +
+    (b.status !== "verified" ? 1 : 0) -
+    (a.gap_flags.length * 3 +
+      a.linked_precedent_ids.length * 2 +
+      (a.status !== "verified" ? 1 : 0)),
+);
 ---
 
 <Layout title={topic.title_ko} description={topic.summary_ko}>
@@ -70,16 +71,29 @@ const briefRules = rules
 
   {
     briefRules.length > 0 && (
-      <ul class="topic-brief" aria-label="핵심 판단 요약">
+      <ul class="topic-brief" id="topic-brief" aria-label="선택 진료일 핵심 요약">
         {briefRules.map((a) => {
           const src = primaryFile(inlineSourcesFor(a));
-          const cls = a.linked_precedent_ids.length
+          const hasDenied = a.linked_precedent_ids.some(
+            (id) => fileFor(id) && a.gap_flags.includes("precedent_denial_despite_cutoff"),
+          );
+          const cls = hasDenied
             ? "em-danger"
             : a.status !== "verified"
               ? "em-warn"
               : "em-ok";
           return (
-            <li>
+            <li
+              data-brief-item
+              data-from={a.valid_from}
+              data-to={a.valid_to}
+              data-end={a.end_observed_at}
+              data-observed={a.observed_at}
+              hidden={
+                a.valid_from > topic.as_of ||
+                (!!a.valid_to && a.valid_to < topic.as_of)
+              }
+            >
               <span class={cls}>
                 {entities[a.subject_entity_id].names.ko}
               </span>{" "}
@@ -87,7 +101,12 @@ const briefRules = rules
               {src && (
                 <>
                   {" "}
-                  <a href={humanUrl(src)} target="_blank" rel="noopener">
+                  <a
+                    data-published={src.published_at}
+                    href={humanUrl(src)}
+                    target="_blank"
+                    rel="noopener"
+                  >
                     원문 ↗
                   </a>
                 </>
