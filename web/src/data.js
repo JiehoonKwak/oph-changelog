@@ -254,7 +254,7 @@ export function citationLabel(file) {
   if (file.source_id === "mfds_devices")
     return "의료기기 " + (url.searchParams.get("itemNoFullname") || file.published_at);
   if (file.source_id === "hira" && file.artifact_role === "operational_fee_table")
-    return (/\.xlsx?$/i.test(name) ? "심평원 수가파일 " : "심평원 수가책자 ") + file.published_at;
+    return (/\.(xlsx?|zip)$/i.test(name) ? "심평원 수가파일 " : "심평원 수가책자 ") + file.published_at;
   const annex = name.match(/^\[([^\]]+)\]/)?.[1];
   const kind = annex || ({
     qa_doc: "질의응답",
