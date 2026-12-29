@@ -510,5 +510,9 @@
   "migs/full-permit-200402542.json": "mfds-models-200402542",
   "migs/early-iol-325009-3.xlsx": "mohw-2015-148-valve",
   "migs/351684-2.xlsx": "mohw-2019-256-valve",
-  "migs/351704-2.xlsx": "mohw-2019-260-valve"
+  "migs/351704-2.xlsx": "mohw-2019-260-valve",
+  "acts/2020-127-1.hwp": "mohw-2020-127-glaucoma",
+  "acts/2020-150-1.hwp": "mohw-2020-150-glaucoma",
+  "acts/hira-mmc-0387.html": "hira-mitomycin-0387",
+  "acts/BZ202608113877543.pdf": "hira-criteria-book-2026-07"
 }

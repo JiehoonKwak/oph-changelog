@@ -260,3 +260,13 @@
 {"entity_id":"proc:conjunctivoplasty","entity_type":"procedure","names":{"ko":"결막성형술","en":"Conjunctivoplasty"},"subspecialties":["cornea_external"]}
 {"entity_id":"device:paul_glaucoma_implant","entity_type":"device","names":{"ko":"PAUL 녹내장 임플란트","en":"PAUL Glaucoma Implant","aliases_ko":["폴 녹내장 임플란트","폴 임플란트"],"aliases_en":["PGI"]},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601002"}}
 {"entity_id":"device:ahmed_glaucoma_valve","entity_type":"device","names":{"ko":"아메드 녹내장 밸브","en":"Ahmed Glaucoma Valve","aliases_ko":["아메드밸브","아메드 방수유출장치"],"aliases_en":["Ahmed valve","AGV"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:nonpenetrating_filtration","entity_type":"procedure","names":{"ko":"비관통여과술","en":"Nonpenetrating filtration surgery"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:iridectomy","entity_type":"procedure","names":{"ko":"홍채절제술","en":"Iridectomy"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:filtering_operation","entity_type":"procedure","names":{"ko":"여과수술","en":"Filtering operation"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:iris_ciliary_photocoagulation","entity_type":"procedure","names":{"ko":"홍채·모양체응고술","en":"Iris and ciliary body photocoagulation"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:cyclocryotherapy","entity_type":"procedure","names":{"ko":"모양체냉동술","en":"Cyclocryotherapy"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:trabeculotomy","entity_type":"procedure","names":{"ko":"현미경하 섬유주대 절개술","en":"Trabeculotomy under microscopy","aliases_ko":["섬유주대절개술"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:sinusotomy","entity_type":"procedure","names":{"ko":"현미경하 슈렘관 개방술","en":"Sinusotomy under microscopy","aliases_ko":["슈렘관개방술"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:glaucoma_implant_surgery","entity_type":"procedure","names":{"ko":"녹내장임플란트삽입술","en":"Glaucoma implant surgery"},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:bleb_needling","entity_type":"procedure","names":{"ko":"주사침 여과포복원술","en":"Bleb needling","aliases_ko":["여과포 니들링"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:laser_trabeculoplasty","entity_type":"procedure","names":{"ko":"레이저를 이용한 섬유주성형술","en":"Laser trabeculoplasty","aliases_ko":["레이저 섬유주성형술"]},"subspecialties":["glaucoma"]}
