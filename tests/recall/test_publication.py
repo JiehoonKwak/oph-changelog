@@ -308,3 +308,13 @@ def test_corneal_allograft_mmf_uses_notice_date_before_hira_republication(snapsh
         sept = rules(date(2025, 9, 26))["cornea-mmf-2025"]
         assert "mohw-cornea-2025-169-5" in {e["artifact_id"] for e in sept["evidence"]}
         assert all(e["published_at"] <= "2025-09-26" for e in sept["evidence"])
+
+
+def test_conjunctivochalasis_electrode_starts_after_the_glaucoma_only_notices(catalog):
+    for key in ("mohw-notice-2022-223", "mohw-notice-2023-54"):
+        assert "결막이완" not in catalog.titles[key]
+    listing = catalog.events["mohw-notice-2023-118"]
+    initial = catalog.assertions["material-i0810001-2023"]
+    assert listing.lifecycle_dates.effective_from == initial.valid_from == date(2023, 7, 1)
+    assert listing.lifecycle_dates.effective_to == initial.valid_to == date(2025, 3, 31)
+    assert listing.lifecycle_stage == "superseded"

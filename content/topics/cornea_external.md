@@ -23,6 +23,9 @@ entity_ids:
   - proc:corneal_photocoagulation
   - drug:mycophenolate
   - disease:corneal_endothelial_dysfunction
+  - proc:rf_conjunctivochalasis
+  - disease:conjunctivochalasis
+  - device:ocurf_needle
   - proc:keratometry
   - proc:slit_lamp
   - proc:slit_lamp_staining
@@ -84,6 +87,14 @@ DEWS III 치료 보고서는 건성안의 원인에 따라 치료법을 구분�
 조절펄스광선조사(IPL)의 신의료기술 평가 대상은 마이봄샘기능장애로 안구건조증이 생긴 환자다. {{ipl-hta}}
 
 환자 120명을 무작위 배정한 연구에서 두 군 모두 마이봄샘 압출을 받았다. 세 번째 치료 3주 뒤 눈물막파괴시간은 IPL을 함께 받은 군에서 2.3초, 온찜질을 함께 받은 군에서 0.5초 늘었다. {{ipl-mgd-tbut}} 국내 급여 여부와 산정 조건은 별도로 확인해야 한다. {{ipl-coverage-gap}}
+
+## 결막이완증 고주파 수술에서 확인할 영상과 약물치료 기록
+
+대상은 약물치료에 효과가 없는 결막이완증 환자다. 수술 간격을 6개월 이상 두고 한 눈에 4회까지 인정한다. 6개월은 수술 사이의 간격이며 고시에 명시된 최소 약물치료 기간은 없다. 인정 횟수를 넘기면 비급여다. {{cch-rf-criteria}} {{cch-hta}}
+
+2025년 12월 30일 공개된 6건은 모두 불인정됐다. 사례 1~3은 영상에서 결막이완을 확인하기 어려웠고, 사례 4는 충분한 약물치료를 입증할 기록이 없었다. 사례 5는 일부 결막이완이 보였지만 건성안 등 기저질환의 치료 기간이 부족했다. 사례 6은 확대한 사진에서 위아래 눈꺼풀 위치와 결막이완을 확인하기 어려웠고 약물치료 기록도 부족했다. {{cch-rf-criteria}}
+
+수술은 자534-2 결막성형술로 산정하며 급여횟수 안에서 수술당 치료재료 1개를 인정한다. 2026년 1월판 결막성형술(S5346)은 2,640.71점이다. 전극 OCURF NEEDLE(I0810001)의 1개당 상한금액은 등재 당시 27,880원에서 2025년 4월 1일 28,410원, 2026년 4월 27일 28,970원으로 바뀌었다. {{cch-rf-criteria}} {{act-s5346-2026}} {{material-i0810001-2023}} {{material-i0810001-2025}} {{material-i0810001-2026}}
 
 ## 같은 V307이라도 다른 각막질환 등록 요건
 
