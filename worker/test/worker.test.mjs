@@ -158,6 +158,27 @@ test("Vabysmo vial joins product-specific coverage and labels without the syring
     new Set(["drug:faricimab_vial", "drug:faricimab_pfs"]));
 });
 
+test("a scheduled delisting survives a price change published later", async () => {
+  const query = async (as_of, known_at) => {
+    const result = await call("get_crosswalk_as_of", {
+      entity_id: "device:lacrimal_intubation_set", as_of, known_at,
+    });
+    const rows = result.assertions.filter((a) => a.qualifiers.material_code === "I0201046");
+    assert.equal(rows.length, 1);
+    return rows[0];
+  };
+  const original = await query("2013-04-01", "2013-02-19");
+  assert.equal(original.valid_to, "2013-05-31");
+  assert.equal(original.end_observed_at, "2013-02-19");
+  const deleted = await query("2013-06-01", "2013-02-19");
+  assert.equal(deleted.evidence[0].structured_payload.regulatory_finding, "delisted");
+  const repriced = await query("2013-04-01", "2013-03-18");
+  assert.deepEqual(
+    repriced.evidence.map((e) => e.structured_payload.listed_ceiling_krw).filter(Number.isFinite),
+    [96610],
+  );
+});
+
 test("RVO boundary includes CRVO only from Nov 1 and keeps the 8 mg gap separate", async () => {
   const query = (as_of, known_at) =>
     call("get_crosswalk_as_of", { entity_id: "disease:rvo", as_of, known_at });

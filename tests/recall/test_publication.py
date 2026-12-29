@@ -378,6 +378,35 @@ def test_fluorescein_exclusion_was_clarified_when_noninvasive_tbut_was_added(cat
     assert catalog.evidence["meibography-code"].change_kind == "new"
 
 
+def test_announced_delisting_bounds_the_price_before_an_intervening_repricing(snapshot):
+    # February announced a June deletion. Only in March was an April price announced.
+    with closing(readonly(snapshot)) as db:
+        def item(day, known):
+            result = as_of(
+                db, date.fromisoformat(day), entity_id="device:lacrimal_intubation_set",
+                known_at=date.fromisoformat(known),
+            )
+            row, = (
+                r for r in result["assertions"]
+                if r["qualifiers"].get("material_code") == "I0201046"
+            )
+            return row
+
+        assert item("2013-06-01", "2013-02-18")["valid_to"] is None
+        announced = item("2013-06-01", "2013-02-19")
+        assert announced["evidence"][0]["structured_payload"]["regulatory_finding"] == "delisted"
+        march = item("2013-04-01", "2013-03-17")
+        assert (march["valid_to"], march["end_observed_at"]) == ("2013-05-31", "2013-02-19")
+        assert march["evidence"][0]["structured_payload"]["listed_ceiling_krw"] == 100470
+        assert item("2013-03-31", "2013-03-18")["valid_to"] == "2013-03-31"
+        april = item("2013-04-01", "2013-03-18")
+        assert [
+            e["structured_payload"]["listed_ceiling_krw"] for e in april["evidence"]
+            if "listed_ceiling_krw" in e["structured_payload"]
+        ] == [96610]
+        assert april["valid_to"] == "2013-05-31"
+
+
 def test_lacrimal_price_expiry_was_public_before_the_next_amount(snapshot):
     with closing(readonly(snapshot)) as db:
 

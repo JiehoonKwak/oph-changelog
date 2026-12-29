@@ -475,15 +475,30 @@ def as_of(
             for r in cursor
         ]
 
-    rules = rows("""SELECT * FROM assertions WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
-    AND observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id
-        OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=:id)
-        OR (:ind IS NULL AND indication_entity_id=:id))
-    AND (:ind IS NULL OR indication_entity_id=:ind)
-    AND :facility IS NULL ORDER BY assertion_id""")
+    # Publication order can differ from effective order. A known delisting still
+    # bounds the old price when an intervening price change is not yet public.
+    rules = rows("""WITH announced AS (
+      SELECT *, date(lead(valid_from) OVER timeline, '-1 day') AS scheduled_to,
+             lead(observed_at) OVER timeline AS scheduled_at
+      FROM assertions
+      WHERE observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id
+          OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=:id)
+          OR (:ind IS NULL AND indication_entity_id=:id))
+        AND (:ind IS NULL OR indication_entity_id=:ind) AND :facility IS NULL
+      WINDOW timeline AS (
+        PARTITION BY subject_entity_id,indication_entity_id,track,qualifiers ORDER BY valid_from
+      )
+    )
+    SELECT * FROM announced
+    WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
+      AND (scheduled_to IS NULL OR scheduled_to>=:day)
+    ORDER BY assertion_id""")
     for row in rules:
+        scheduled_to = row.pop("scheduled_to")
+        scheduled_at = row.pop("scheduled_at")
         if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
-            row["valid_to"] = row["end_observed_at"] = None
+            row["valid_to"] = scheduled_to
+            row["end_observed_at"] = scheduled_at
         key = row["assertion_id"]
         row["evidence"] = rows(
             """SELECT ae.role,e.evidence_id,e.layer,e.change_kind,e.structured_payload,a.event_id,a.published_at,a.attribution,a.source_url,a.sha256,a.artifact_id,
