@@ -24,6 +24,14 @@ def test_reference_catalog(catalog):
     validate(catalog)
 
 
+def test_future_notice_cannot_be_shown_as_in_force(catalog):
+    notice = catalog.events["mohw-notice-2026-281"]
+    notice.lifecycle_dates.effective_from = date.max
+    notice.lifecycle_stage = "effective_current"
+    with pytest.raises(ValueError, match="not yet in force"):
+        validate(catalog)
+
+
 @pytest.mark.parametrize(
     "field", ["artifact_id", "artifact_sha256", "claim_spans", "locator", "span_digest"]
 )
