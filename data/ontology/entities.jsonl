@@ -183,3 +183,6 @@
 {"entity_id":"drug:amelivu","entity_type":"drug_product","names":{"ko":"아멜리부","en":"Amelivu","aliases_ko":["아멜리부주","아멜리부프리필드시린지"]},"subspecialties":["retina"]}
 {"entity_id":"drug:lucenbs","entity_type":"drug_product","names":{"ko":"루센비에스","en":"Lucenby-es","aliases_ko":["루센비에스주","루센비에스프리필드시린지"]},"subspecialties":["retina"]}
 {"entity_id":"disease:cnv","entity_type":"disease","names":{"ko":"맥락막신생혈관","en":"Choroidal neovascularization","aliases_ko":["맥락막 신생혈관"],"aliases_en":["CNV"]},"subspecialties":["retina"]}
+{"entity_id":"drug:luxturna","entity_type":"drug_product","subspecialties":["retina"],"names":{"ko":"럭스터나주","en":"Luxturna","aliases_ko":["럭스터나","보레티진네파보벡"],"aliases_en":["Voretigene neparvovec"]},"external_ids":{"mfds_item_seq":"202106440"}}
+{"entity_id":"disease:rpe65_ird","entity_type":"disease","subspecialties":["retina"],"names":{"ko":"RPE65 관련 유전성 망막디스트로피","en":"RPE65-mediated inherited retinal dystrophy","aliases_ko":["RPE65 관련 유전망막질환","RPE65 관련 유전성 망막이영양증"],"aliases_en":["RPE65","RPE65-IRD"]}}
+{"entity_id":"endpoint:mlmt","entity_type":"endpoint","subspecialties":["retina"],"names":{"ko":"다중 조도 보행검사","en":"Multi-luminance mobility test","aliases_ko":["다중조도 보행검사"],"aliases_en":["MLMT"]}}
