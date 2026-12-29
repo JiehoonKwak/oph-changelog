@@ -10,6 +10,7 @@ import pytest
 from openpyxl import Workbook
 from pydantic import ValidationError
 
+from oph_changelog.cli import _parser
 from oph_changelog.compile_db import compile_db, delta, populate
 from oph_changelog.models import EvidenceItem
 from oph_changelog.verify import (
@@ -60,6 +61,13 @@ def test_verified_assertions_need_matching_support(catalog):
         validate(catalog)
 
 
+def test_repeated_recheck_keeps_every_requested_attachment():
+    args = _parser().parse_args(
+        ["verify", "--recheck", "first", "second", "--recheck", "third"]
+    )
+    assert args.recheck == ["first", "second", "third"]
+
+
 def test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest(
     catalog, monkeypatch
 ):
@@ -86,6 +94,7 @@ def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, m
     sheet = book.active
     sheet.title = "별지1. 본인일부부담"
     sheet["H5"], sheet["I5"] = 550000, 561000
+    sheet["I6"], sheet["I7"], sheet["I8"] = 561000, 550000, 561000
     data = BytesIO()
     book.save(data)
     raw = data.getvalue()
@@ -102,6 +111,17 @@ def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, m
 
     span.locator = f"{sheet.title}!H5"
     with pytest.raises(ValueError, match=r"ex-press-transition.*!H5"):
+        recheck_attachments(catalog, [item.artifact_id])
+
+    # Contiguous identical values can share a locator. A different middle cell
+    # must fail even when the first and last values match.
+    span.locator = f"{sheet.title}!I5:I6"
+    recheck_attachments(catalog, [item.artifact_id])
+    span.locator = f"{sheet.title}!I5:I8"
+    with pytest.raises(ValueError, match=r"ex-press-transition.*!I7"):
+        recheck_attachments(catalog, [item.artifact_id])
+    span.locator = f"{sheet.title}!I6:I5"
+    with pytest.raises(ValueError, match=r"ex-press-transition.*!I6:I5"):
         recheck_attachments(catalog, [item.artifact_id])
 
 
