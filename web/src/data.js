@@ -64,6 +64,10 @@ export function humanUrl(file) {
     const m = file.filename_raw.match(/^(\d+)\.xml$/);
     if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
   }
+  if (file.source_id === "pmc") {
+    const id = new URL(file.source_url).searchParams.get("id");
+    if (id) return `https://pmc.ncbi.nlm.nih.gov/articles/PMC${id}/`;
+  }
   return file.source_url;
 }
 
@@ -165,6 +169,7 @@ export function citationLabel(file) {
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
+  if (file.source_id === "pmc") return file.filename_raw.replace(/\.xml$/, "");
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;
