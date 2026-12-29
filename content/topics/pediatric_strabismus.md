@@ -15,6 +15,9 @@ entity_ids:
   - proc:strabismus_surgery
   - guideline:imi_myopia
   - disease:basic_intermittent_exotropia
+  - device:lacrimal_intubation_set
+  - proc:congenital_nld_opening
+  - disease:congenital_nasolacrimal_duct_obstruction
 as_of: 2027-01-01
 title_ko: 소아 근시 진행 억제와 사시수술 급여 기준
 summary_ko: 아트로핀과 광학적 치료의 효과를 연구별 안축장 변화로 살펴본다. 10세 이후 사시수술은 발병 시점과 복시·혼란시, 이상두위의 원인이 중요하다.
@@ -62,6 +65,10 @@ DIMS 안경렌즈인 마이오스마트(MiYOSMART, 수허21-265호, 모델 MA159
 10세 미만 환자의 사시수술은 급여 대상이다. 10세부터는 전신질환·안와질환·눈과 눈 주위 수술·외상 등으로 사시가 생긴 뒤 복시와 혼란시가 있거나, 10세 전에 발생한 사시로 이상두위가 있는 경우가 해당한다. 위 요건을 충족해 첫 수술을 받은 뒤 과교정으로 다시 수술하는 경우도 해당한다. {{strabismus-surgery-criteria}}
 
 심평원은 고개를 기울인다는 기록은 있었지만 수직사시 때문에 그런 자세를 취했는지 확인되지 않은 사례에서 수술료를 인정하지 않았다. 이상두위가 사시와 어떤 관련이 있는지 진료기록에서 확인하는 이유다. {{strabismus-surgery-criteria}}
+
+## 선천성 비루관폐색 수술에서 삽관 재료를 사용한 경우
+
+2023년 9월 1일부터 선천성비루관폐색개방술(자553)이 누관스텐트삽입술용 재료의 급여 대상에 추가됐다. 눈물배출 장애가 있어 눈물길을 열어 두려고 이 재료를 사용한 경우가 해당한다. 자553의 점수는 수술료에 관한 것이다. {{congenital-intubation-2023}} {{act-s5530-2026}}
 
 ## 수술 중 조정봉합술과 수술료
 

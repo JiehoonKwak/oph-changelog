@@ -141,7 +141,17 @@ def _provenance(c):
                 entity.market_status_kr.source_id in c.sources,
                 "unattributed market status",
             )
+    snapshot_day = (
+        max(s.last_success_at for s in c.sources.values())
+        .astimezone(ZoneInfo("Asia/Seoul"))
+        .date()
+    )
     for event in c.events.values():
+        if event.lifecycle_stage == "effective_current":
+            _require(
+                event.lifecycle_dates.effective_from <= snapshot_day,
+                f"not yet in force at snapshot: {event.event_id}",
+            )
         if event.event_type == "mohw_notice" or event.notice_number:
             _require(
                 event.notice_number

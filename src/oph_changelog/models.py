@@ -308,6 +308,9 @@ class Facts(Record):
     claim_code: Annotated[str, Field(pattern=r"^\d{9}$")] | None = None
     listed_ceiling_krw: PositiveInt | None = None
     interval_weeks: PositiveInt | None = None
+    eligible_procedure_classes: list[
+        Annotated[str, Field(pattern=r"^[가-힣]+[0-9]+(?:-[0-9]+)?$")]
+    ] | None = None
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
     weekly_max: PositiveInt | None = None
