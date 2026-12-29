@@ -10,48 +10,65 @@ import {
   keyword,
   grouped,
   related,
+  fees,
+  evidence,
+  artifacts,
+  humanUrl,
 } from "../data.js";
+const clinic = fees.rows.find(
+  (r) =>
+    r.code === "C05100" &&
+    r.facility_tier === "의원" &&
+    r.stay_days === 1 &&
+    r.time_modifier === "기본",
+);
+const iol2026 = evidence["cataract-iol-2026"]?.structured_payload?.deduction_krw ?? 129300;
+const iol2027 = evidence["cataract-iol-2027"]?.structured_payload?.deduction_krw ?? 139400;
+const iolDelta = iol2027 - iol2026;
+const won = (n) => n.toLocaleString("ko-KR") + "원";
+const drgZipUrl = humanUrl(artifacts[clinic.artifact_id]);
+const drgNoticeUrl = humanUrl(artifacts["hira-12423"]);
 ---
 
 <Layout title="Home">
   <section class="front-grid">
     <article>
-      <div class="kicker">2027-01-01 시행 · 고시 제2026-261호</div>
-      <h1 class="lead-title">백내장 DRG C05100 의원 1일 1,037,190원 (-9.17%)</h1>
+      <div class="kicker">{clinic.effective_from} 시행 · 고시 제2026-261호</div>
+      <h1 class="lead-title">
+        백내장 DRG {clinic.code} 의원 1일 {won(clinic.total_krw)}, 비급여 IOL 제외 {won(iol2027)}
+      </h1>
       <ul class="lead-bullets">
-        <li>C05100 의원 기본 1일 총액 1,141,896원 → 1,037,190원 인하 (12/28 일자별 수가표)</li>
-        <li>비급여 조절성 IOL 제외금액 129,300원 → 139,400원 인상</li>
+        <li>
+          {clinic.code} 의원 기본 1일 실총액 {won(clinic.total_krw)} (공단{" "}
+          {won(clinic.insurer_krw)}, 본인 {won(clinic.patient_krw)}, 12/28 일자별 수가표)
+        </li>
+        <li>
+          비급여 조절성 IOL 제외금액 2026년 {won(iol2026)} → 2027년 {won(iol2027)} (+
+          {won(iolDelta)})
+        </li>
       </ul>
       <div class="metric-band">
         <div>
           <div class="m-label">의원 1일 실총액</div>
-          <div class="m-val">1,037,190원</div>
-          <div class="m-sub"><span class="alert">-9.17%</span> (-104,706원)</div>
+          <div class="m-val">{won(clinic.total_krw)}</div>
+          <div class="m-sub">산식 대비 {won(clinic.difference_krw)}</div>
         </div>
         <div>
           <div class="m-label">비급여 IOL 제외</div>
-          <div class="m-val">139,400원</div>
-          <div class="m-sub">전년 129,300원</div>
+          <div class="m-val">{won(iol2027)}</div>
+          <div class="m-sub">2026년 {won(iol2026)}</div>
         </div>
         <div>
           <div class="m-label">실손 입원 판례</div>
           <div class="m-val">통원 기준</div>
-          <div class="m-sub">2022다216688 외</div>
+          <div class="m-sub">2022다216688, 2024나44829</div>
         </div>
       </div>
       <div class="lead-actions">
-        <a
-          href="https://www.hira.or.kr/bbsDummy.do?brdBltNo=12448&brdScnBltNo=4&pgmid=HIRAA020002000100"
-          target="_blank"
-          rel="noopener"
-        >
+        <a href={drgZipUrl} target="_blank" rel="noopener">
           심평원 수가 ZIP ↗
         </a>
-        <a
-          href="https://www.hira.or.kr/bbsDummy.do?brdBltNo=12423&brdScnBltNo=4&pageIndex=1&pgmid=HIRAA020002000100"
-          target="_blank"
-          rel="noopener"
-        >
+        <a href={drgNoticeUrl} target="_blank" rel="noopener">
           고시 제2026-261호 ↗
         </a>
         <a href="/topics/cataract-refractive/">Cataract &amp; Refractive →</a>
@@ -59,7 +76,10 @@ import {
       <details class="inline-more">
         <summary>세부 기준 ▾</summary>
         <ul class="more-list">
-          <li>단순 산식(10,754.20 × 96.5원 = 1,037,780원) 대비 실총액 590원 차</li>
+          <li>
+            단순 산식({clinic.base_points.toLocaleString("ko-KR")} × {clinic.conversion_factor_krw}원 ={" "}
+            {won(clinic.nominal_krw)}) 대비 일자별 수가표 실총액 {won(clinic.difference_krw)} 차
+          </li>
           <li>10세 이하 소아 piggyback(급여·비급여 동시 삽입) 급여 IOL 미차감 유지</li>
           <li>수술 후 6시간 이상 체류만으로 실손 입원의료비 불인정 (2024나44829)</li>
         </ul>
