@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from .catalog import Catalog
 from .models import Specialty
 from .parsers.hira_html import attachment_version
+from .parsers.material_xlsx import check_material_cells
 from .signals import fetch_bytes
 
 MAX_WRITES = 50_000
@@ -121,6 +122,34 @@ def _ranges(rows):
             _require(end < start, f"overlapping ranges: {key}")
 
 
+def _material_confirmations(c: Catalog) -> dict[str, str]:
+    """A same-day HIRA list can confirm a ministry ceiling for the same product."""
+    confirmations = {}
+    for rule in c.assertions.values():
+        code = rule.qualifiers.get("material_code")
+        if not code:
+            continue
+        notices = {}
+        lists = {}
+        for key in rule.supporting_evidence_ids:
+            item = c.evidence.get(key)
+            if not item or not item.structured_payload.listed_ceiling_krw:
+                continue
+            file = c.artifacts.get(item.artifact_id)
+            if not file or file.artifact_role != "material_list":
+                continue
+            if not any(span.quote_or_value == code for span in item.claim_spans):
+                continue
+            pair = (file.event_id, file.published_at)
+            if file.source_id == "mohw":
+                notices[pair] = key
+            elif file.source_id == "hira":
+                lists[pair] = key
+        for pair in notices.keys() & lists.keys():
+            confirmations[lists[pair]] = notices[pair]
+    return confirmations
+
+
 def _provenance(c):
     _require(
         {s for e in c.entities.values() for s in e.subspecialties}
@@ -185,6 +214,7 @@ def _provenance(c):
             a.published_at >= c.events[a.event_id].lifecycle_dates.issued_at,
             "artifact before notice",
         )
+    confirmations = _material_confirmations(c)
     for e in c.evidence.values():
         _require(
             e.artifact_id in c.artifacts and set(e.entity_ids) <= c.entities.keys(),
@@ -192,6 +222,12 @@ def _provenance(c):
         )
         a = c.artifacts[e.artifact_id]
         _require(a.sha256 == e.artifact_sha256, "artifact digest mismatch")
+        ceiling = e.structured_payload.listed_ceiling_krw
+        if a.artifact_role == "material_list" and ceiling is not None:
+            _require(
+                any(span.quote_or_value == ceiling for span in e.claim_spans),
+                f"{e.evidence_id}: missing material ceiling in source values",
+            )
         if not a.redistributable:
             for span in e.claim_spans:
                 _require(
@@ -200,13 +236,22 @@ def _provenance(c):
                     and len(e.clause_path) <= 180,
                     "restricted full text",
                 )
+        notice = confirmations.get(e.evidence_id)
+        if notice:
+            _require(
+                e.prior_evidence_id == notice and e.change_kind == "carry_forward",
+                f"material confirmation must carry forward {notice}: {e.evidence_id}",
+            )
         if e.prior_evidence_id:
             _require(e.prior_evidence_id in c.evidence, "missing prior evidence")
             previous = c.evidence[e.prior_evidence_id]
             _require(
                 previous.layer == e.layer
                 and previous.entity_ids[0] == e.entity_ids[0]
-                and c.artifacts[previous.artifact_id].published_at < a.published_at,
+                and (
+                    previous.evidence_id == notice
+                    or c.artifacts[previous.artifact_id].published_at < a.published_at
+                ),
                 "unrelated prior evidence",
             )
             unchanged = previous.structured_payload == e.structured_payload
@@ -281,14 +326,14 @@ def _assertions(c):
                 artifact = c.artifacts[e.artifact_id]
                 event = c.events[artifact.event_id]
                 available = artifact.published_at
-                if e.structured_payload.scope == "device_use_snapshot":
-                    # A permit date does not date the unversioned intended-use wording.
+                if e.structured_payload.scope in {"device_use_snapshot", "device_model_snapshot"}:
+                    # A permit date does not establish when an undated model list or use took effect.
                     available = artifact.retrieved_at.astimezone(ZoneInfo("Asia/Seoul")).date()
                     _require(
                         artifact.source_id == "mfds_devices"
                         and a.track == "mfds_label"
                         and a.observed_at == a.valid_from == available,
-                        "undated device use must start at its registry snapshot",
+                        "undated device details must start at their registry snapshot",
                     )
                 support_dates.append(available)
                 _require(
@@ -491,18 +536,20 @@ def validate(c: Catalog):
 
 
 def recheck_attachments(c: Catalog, artifact_ids: list[str]):
-    """Compare explicitly selected downloads with pinned digests, without updating the cache."""
+    """Compare selected downloads with pinned digests and material-list cells in memory."""
     failures = []
     for key in dict.fromkeys(artifact_ids):
         a = c.artifacts.get(key)
         if not a:
             failures.append(f"{key}: unknown artifact")
             continue
-        if Path(a.filename_raw).suffix.lower() not in _ATTACHMENTS:
+        extension = Path(a.filename_raw).suffix.lower()
+        if extension not in _ATTACHMENTS:
             failures.append(f"{key}: expected a direct attachment")
             continue
         try:
-            digest = sha256(fetch_bytes(a.source_url)).hexdigest()
+            raw = fetch_bytes(a.source_url)
+            digest = sha256(raw).hexdigest()
         except (RuntimeError, OSError) as exc:
             failures.append(f"{key}: {exc}")
             continue
@@ -510,6 +557,12 @@ def recheck_attachments(c: Catalog, artifact_ids: list[str]):
             failures.append(
                 f"{key}: download digest mismatch (got {digest}, expected {a.sha256})"
             )
+        elif a.artifact_role == "material_list" and extension == ".xlsx":
+            items = [e for e in c.evidence.values() if e.artifact_id == key]
+            try:
+                check_material_cells(raw, a, items)
+            except ValueError as exc:
+                failures.append(f"{key}: {exc}")
     if failures:
         raise ValueError("\n".join(failures))
 

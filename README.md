@@ -67,7 +67,7 @@ Worker가 출력한 주소에서 `GET /api/health`로 연결을 확인합니다.
 
 `oph compile`은 `build/oph-changelog.db`(SQLite FTS5), `build/parquet/`, `build/d1-schema.sql`, `build/d1.sql`, 웹용 `build/web/reference.json`과 `build/web/fees.json`을 만듭니다. D1에는 접속하지 않습니다. 첫 빌드는 빈 DB를 가정합니다. 이후에는 마지막으로 동기화한 SQLite 사본을 `--previous 경로`로 지정하면 기본 키별로 달라진 행만 계산합니다. 표시되는 건수는 SQL이 변경할 데이터 행 수이며 실제 서비스가 집계하는 인덱스 쓰기 등은 포함하지 않습니다.
 
-공개할 첨부파일 링크는 `uv run oph verify --recheck mohw-222-annex mohw-222-comparison`처럼 자료 ID로 확인합니다. 지정한 파일을 메모리로 내려받아 SHA-256을 대조하고, 다운로드 실패와 원문 불일치를 구분합니다. 기본 검증은 네트워크를 쓰지 않습니다.
+공개할 첨부파일 링크는 `uv run oph verify --recheck mohw-222-annex mohw-222-comparison`처럼 자료 ID로 확인합니다. 지정한 파일을 메모리로 내려받아 SHA-256을 대조하고, 다운로드 실패와 원문 불일치를 구분합니다. 치료재료 목록(XLSX)은 `uv run oph verify --recheck mohw-2020-252-glaucoma`처럼 실행하면 등록한 시트명·셀 주소에서 인용한 값까지 대조합니다. 기존 XLS 파일은 해시만 확인합니다. 기본 검증은 네트워크를 쓰지 않습니다.
 
 새 해설을 쓸 때는 `content/topics/`의 머리말에 분야와 용어 식별자, 기준일을 적고 본문 문단마다 `{{rvo-2026}}`처럼 근거를 연결하세요. `content/events.yaml`은 변경 이력에 쓰는 짧은 제목입니다. 원문과 첨부파일 대신 공개 링크, SHA-256, 조항 위치를 기록합니다.
 

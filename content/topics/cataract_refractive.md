@@ -63,7 +63,8 @@ Jet 전극과 기록지는 별도 산정하지 않는다. 2017년에 삭제된 �
 
 - AcrySof IQ PanOptix는 2017년 7월부터 BI0208EB, PanOptix Toric은 2018년 12월부터 BI0200EB다. 토릭 코드는 시행 하루 전에 정정됐다. {{iol-bi0208eb-start}} {{iol-bi0200eb-start}}
 - TECNIS Multifocal 1-Piece는 2012년 1월부터 BI0203LN, Multifocal Toric 1-Piece는 2013년 7월부터 BI0201VD다. 2018년 8월에는 제조사가 바뀌었고 코드는 그대로다. {{iol-bi0203ln-start}} {{iol-bi0201vd-start}} {{tecnis-manufacturer}} {{iol-bi0203ln}} {{iol-bi0201vd}}
-- RayOne Trifocal은 같은 RAO603F 모델이라도 수입사가 비젼포커스면 BI0204HM, 서광크리스탈유한책임회사면 BI0207HY다. {{iol-bi0204hm}} {{iol-bi0207hy}}
+- RayOne Trifocal(RAO603F)은 수입사별로 구분한다. 비젼포커스의 수허19-357호는 2019년 10월 31일 허가됐고, 2026년 5월 21일 취하됐다. 2020년 2월 1일에 등재된 비급여 코드 BI0204HM는 2026년 12월 목록에도 남아 있다. 목록만 보고 현재 허가나 유통 여부를 판단할 수 없다. {{permit-2019006828}} {{permit-withdrawal-2019006828}} {{iol-bi0204hm-start}} {{iol-bi0204hm}}
+- 서광크리스탈유한책임회사의 같은 모델은 별도 품목허가(수허25-162호, 2025년 10월 14일)를 받았다. 비급여 코드 BI0207HY의 등재일은 2025년 12월 1일이다. {{permit-2025005953}} {{iol-bi0207hy-start}} {{iol-bi0207hy}}
 
 품목허가일과 비급여 등재일은 다르다. 식약처는 팬옵틱스를 2017년 4월, 팬옵틱스 토릭을 2018년 7월에 허가했다. 테크니스 ZMB00과 ZMT150이 포함된 품목은 각각 2011년 4월과 2013년 2월에 허가됐다. {{permit-2017002351}} {{permit-2018004155}} {{permit-2011001637}} {{permit-2013000988}}
 

@@ -9,6 +9,8 @@
 
 For direct PDF, HWP, HWPX, XLS, XLSX and ZIP attachments, run `uv run oph verify --recheck mohw-222-annex mohw-222-comparison` with the affected artifact IDs. Expect matching SHA-256 values for the downloaded bytes. The test `test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest` substitutes a different download without changing the pinned digest and expects a mismatch. A transport failure leaves the link unconfirmed. Recheck the source and locator before accepting a replacement digest.
 
+For `material_list` XLSX files, `uv run oph verify --recheck mohw-2020-252-glaucoma` also compares every cited `sheet!cell` value after the digest matches. Use the exact tab name and a separate locator per header, code, price or date. A metadata-only HIRA note can cite a standalone ISO date or percentage. Run `test_material_recheck_rejects_the_wrong_column_in_a_matching_file` for the base vs FX-adjusted ceiling case. XLS files have digest checks only. Verify that the cited column applies to the service date and product separately.
+
 ## 2. Additive D1 Sync, Worker REST & MCP Interface
 
 - Covers: `worker/**`, `src/oph_changelog/compile_db.py`, `.github/deploy-cf.sh` @ 324ea5e
