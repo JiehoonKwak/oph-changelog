@@ -15,20 +15,22 @@ const subspecialty = z
   .optional();
 const limit = z.int().min(1).max(30).default(10);
 const as_of = z.iso.date().describe("Effective date, inclusive (YYYY-MM-DD)");
+const known_at = z.iso
+  .date()
+  .optional()
+  .describe("Only use information published by this date. Omit for retrospective review.");
 const crosswalk = z.strictObject({
   entity_id: z
     .string()
     .max(120)
     .regex(/^[a-z]+:[a-z0-9_]+$/),
   as_of,
-  known_at: z.iso
-    .date()
-    .optional()
-    .describe("Only use information published by this date. Omit for retrospective review."),
+  known_at,
 });
 const drg = z.strictObject({
   code: z.string().regex(/^[a-zA-Z]\d{5}$/),
   as_of,
+  known_at,
   facility_tier: z.enum(["상급종합", "종합병원", "병원", "의원", "요양·정신병원"]).optional(),
   stay_days: z.int().positive().default(1),
   copay_rate_pct: z.int().min(0).max(100).default(20),
@@ -130,7 +132,7 @@ async function getFees(db: D1Database, p: z.infer<typeof drg>) {
     FROM fees f JOIN artifacts a USING(artifact_id) JOIN fee_assumptions n USING(code_system)
     WHERE f.code_system='drg' AND f.code=? AND stay_days=? AND copay_rate_pct=? AND time_modifier=?
       AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
-      AND (? IS NULL OR facility_tier=?)
+      AND f.observed_at<=? AND (? IS NULL OR facility_tier=?)
     ORDER BY facility_tier`,
     p.code.toUpperCase(),
     p.stay_days,
@@ -138,6 +140,7 @@ async function getFees(db: D1Database, p: z.infer<typeof drg>) {
     p.time_modifier,
     p.as_of,
     p.as_of,
+    p.known_at ?? "9999-12-31",
     p.facility_tier ?? null,
     p.facility_tier ?? null,
   );

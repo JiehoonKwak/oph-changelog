@@ -208,6 +208,14 @@ test("Fee result cites the exact operational row and follows the parent event", 
   assert.equal(fee.total_krw, 1037190);
   assert.equal(fee.event_id, "mohw-notice-2026-261");
   assert.ok(fee.sheet_cell_locator && fee.scope && fee.exclusions);
+  // The 17 December notice preceded the operational workbook by eleven days.
+  const early = { ...args, known_at: "2026-12-27" };
+  const unpublished = await call("get_drg_fees", early);
+  assert.equal(unpublished.status, "no_match");
+  assert.deepEqual(unpublished.fees, []);
+  const api = await http("/api/as-of?" + new URLSearchParams(early));
+  assert.deepEqual(await api.json(), unpublished);
+  assert.deepEqual(await call("get_drg_fees", { ...args, known_at: "2026-12-28" }), result);
   const { events } = await call("list_policy_events", {
     subspecialty: "cataract_refractive",
   });
