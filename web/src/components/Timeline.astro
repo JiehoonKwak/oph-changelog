@@ -21,7 +21,7 @@ const latest = grouped
   .slice(0, 5);
 
 function eventCategory(type) {
-  if (type.endsWith("_dispute") || ["hira_case_review", "court_ruling"].includes(type))
+  if (type.endsWith("_dispute") || ["hira_case_review", "hira_off_label", "court_ruling"].includes(type))
     return "case";
   if ([
     "mohw_notice",
@@ -37,6 +37,8 @@ function eventCategory(type) {
   return "evidence";
 }
 function stageTag(e) {
+  if (e.event_type === "hira_off_label")
+    return { cls: "strong", text: "허가초과 비급여" };
   if (e.event_type === "hira_case_review")
     return { cls: "alert", text: "심의사례" };
   if (e.event_type === "court_ruling")
