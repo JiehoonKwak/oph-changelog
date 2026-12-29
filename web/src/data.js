@@ -27,6 +27,7 @@ export const eventTypes = {
   hira_drug_committee: "약제급여평가위원회",
   mohw_health_policy_committee: "건강보험정책심의위원회",
   hira_fee_material: "심평원 수가 자료",
+  mohw_material_guidance: "보건복지부 치료재료 안내",
   rare_disease_copay: "희귀질환 산정특례",
   fss_indemnity_dispute: "금감원 실손보험 분쟁",
   kmedi_dispute: "의료분쟁조정중재원 분쟁",
