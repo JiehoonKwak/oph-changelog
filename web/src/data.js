@@ -115,9 +115,18 @@ export function humanUrl(file) {
   return file.source_url;
 }
 
+// A correction can have its own notice number without creating a second policy event.
+export function correctionLabel(file) {
+  if (file.source_id !== "mohw" || file.attachment_version <= 1) return null;
+  const number = file.attribution.match(/제(\d{4}-\d+)호/)?.[1];
+  return number && number !== events[file.event_id].notice_number
+    ? file.attribution : null;
+}
+
 export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
+    files.find((f) => f.artifact_role === "notice_text" && correctionLabel(f)) ||
     files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
@@ -214,6 +223,8 @@ export const subjects = {
 };
 
 export function citationLabel(file) {
+  const correction = correctionLabel(file);
+  if (correction) return correction;
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
