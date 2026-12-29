@@ -215,6 +215,18 @@ export const inlineSourcesFor = (a) => [
     ...a.linked_precedent_ids.map(fileFor),
   ]),
 ];
+// MFDS returns a permit, its model list and its withdrawal at one registry URL.
+// Keep the underlying snapshots in References and in machine-readable evidence.
+export function sourceLinks(files) {
+  const links = new Map();
+  for (const file of files) {
+    const key = file.source_id === "mfds_devices" ? file.source_url : file.artifact_id;
+    const existing = links.get(key);
+    if (!existing || file.published_at < existing.published_at) links.set(key, file);
+  }
+  return [...links.values()];
+}
+
 export const subjects = {
   retina: "disease:rvo",
   cataract_refractive: "disease:cataract",
@@ -371,7 +383,9 @@ function matrixCell(list, track) {
       return [["warn", scope + uncertainty[a.status]]];
     }
     return findingsFor(a).map((key) => {
-      if (key === "permit_withdrawn" && items.length > 1) return ["danger", "일부 품목 취하"];
+      // The withdrawal and a later model roster may describe the same permit.
+      if (key === "permit_withdrawn" && items.some((item) => !findingsFor(item).includes(key)))
+        return ["danger", "일부 품목 취하"];
       if (a.qualifiers.scope === "lens-only" && key === "noncovered_with_exceptions")
         return ["warn", "렌즈 비급여 원칙"];
       return findings[key];
@@ -446,7 +460,7 @@ export function homeMatrixRows() {
         : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
         : notes.length ? marker("warn", "주의사항 수록")
         : marker("none", "—");
-      const files = [...new Set([lead.source, ...items.flatMap((item) => item.files)])];
+      const files = sourceLinks([lead.source, ...items.flatMap((item) => item.files)]);
       const priority = lead.priority + Number(list.length > 1) + Number(practice) +
         (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
       rows.push({

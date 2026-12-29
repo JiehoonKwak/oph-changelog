@@ -112,6 +112,7 @@ try {
         assert.equal(await visibleRows.count(), 1);
         for (const [term, note] of [
           ["DrNoon", /비급여 등재/],
+          ["I0601001", /품목허가 취하/],
           ["Atropine 0.05%", /적응증 외/],
           ["아달리무맙", /적응증 삭제/],
         ]) {
@@ -359,6 +360,7 @@ try {
         assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        assert.equal(await page.locator("#permit-withdrawal-2019006828 .citations a").count(), 1);
         const corrections = await page.locator(
           '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',
         ).allTextContents();
