@@ -296,6 +296,7 @@ def test_daily_fee_recall_even_if_payers_balance(catalog):
         f
         for f in catalog.fees
         if f.code == "C05100"
+        and f.effective_from == date(2027, 1, 1)
         and f.facility_tier == "의원"
         and f.copay_rate_pct == 20
         and f.stay_days == 1
