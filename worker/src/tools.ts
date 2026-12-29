@@ -85,11 +85,14 @@ async function getCrosswalk(
       FROM checked_artifacts c JOIN artifacts a USING(artifact_id)
       WHERE c.assertion_id=r.assertion_id AND a.published_at<=?) AS checked_artifacts
     FROM assertions r
-    WHERE (subject_entity_id=? OR indication_entity_id=?) AND valid_from<=?
+    WHERE (subject_entity_id=? OR indication_entity_id=?
+      OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=?))
+      AND valid_from<=?
       AND (valid_to IS NULL OR valid_to>=? OR end_observed_at>?) AND observed_at<=?
     ORDER BY r.assertion_id`,
     known_at,
     known_at,
+    entity_id,
     entity_id,
     entity_id,
     as_of,
@@ -277,7 +280,7 @@ function tool<T extends z.ZodObject>(
 
 export const crosswalkTool = tool(
   "get_crosswalk_as_of",
-  "Find assertions by subject or indication. Check status, gap flags, and evidence with role precedent. Checked artifacts do not establish coverage.",
+  "Find assertions by subject or indication. A group includes its mapped products. Each assertion applies only to its named subject. Check status, gap flags, and evidence with role precedent. Checked artifacts do not establish coverage.",
   crosswalk,
   getCrosswalk,
 );

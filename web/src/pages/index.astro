@@ -15,22 +15,26 @@ import {
   artifacts,
   humanUrl,
 } from "../data.js";
+const baseline = topics.find((t) => t.subspecialty === "cataract_refractive").as_of;
 const clinic = fees.rows.find(
   (r) =>
     r.code === "C05100" &&
     r.facility_tier === "의원" &&
     r.stay_days === 1 &&
-    r.time_modifier === "기본",
+    r.copay_rate_pct === 20 &&
+    r.time_modifier === "기본" &&
+    r.effective_from <= baseline &&
+    (!r.effective_to || baseline <= r.effective_to),
 );
-const iol2026 = evidence["cataract-iol-2026"]?.structured_payload?.deduction_krw ?? 129300;
-const iol2027 = evidence["cataract-iol-2027"]?.structured_payload?.deduction_krw ?? 139400;
+const iol2026 = evidence["iol-deduction-2026"].structured_payload.iol_exclusion_krw;
+const iol2027 = evidence["iol-deduction-2027"].structured_payload.iol_exclusion_krw;
 const iolDelta = iol2027 - iol2026;
 const won = (n) => n.toLocaleString("ko-KR") + "원";
 const drgZipUrl = humanUrl(artifacts[clinic.artifact_id]);
-const drgNoticeUrl = humanUrl(artifacts["hira-12423"]);
+const drgNoticeUrl = humanUrl(artifacts[evidence["iol-deduction-2027"].artifact_id]);
 const n222Url = humanUrl(artifacts["hira-222-popup"]);
 const mfds8Url = humanUrl(artifacts["mfds-review"]);
-const mfds8Date = artifacts["mfds-review"]?.published_at ?? "2026-02-26";
+const mfds8Date = artifacts["mfds-review"].published_at;
 const pulsarUrl = humanUrl(artifacts["pubmed-40876598"]);
 const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
 ---
@@ -43,11 +47,11 @@ const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
           Cataract &amp; DRG · <span class="alert">{clinic.effective_from} 시행</span> · 고시 제2026-261호
         </div>
         <h1 class="lead-headline">
-          백내장 DRG {clinic.code} 의원 1일 {won(clinic.total_krw)}, 비급여 IOL 제외 {won(iol2027)}
+          백내장 DRG {clinic.code} 의원 1일 {won(clinic.total_krw)}, 비급여 조절성 IOL 제외 {won(iol2027)}
         </h1>
         <ul class="lead-bullets">
           <li>
-            {clinic.code} 의원 기본 1일 실총액 {won(clinic.total_krw)} (공단{" "}
+            {clinic.code} 의원 기본 1일(본인부담률 {clinic.copay_rate_pct}%) 수가표 총액 {won(clinic.total_krw)} (공단{" "}
             {won(clinic.insurer_krw)}, 본인 {won(clinic.patient_krw)}, 12/28 일자별 수가표)
           </li>
           <li>
@@ -57,18 +61,18 @@ const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
         </ul>
         <div class="fig-strip">
           <div class="fig-cell">
-            <div class="fig-k">의원 1일 실총액</div>
+            <div class="fig-k">의원 1일 표 총액</div>
             <div class="fig-v">{won(clinic.total_krw)}</div>
             <div class="fig-s">산식 대비 {won(clinic.difference_krw)}</div>
           </div>
           <div class="fig-cell">
-            <div class="fig-k">비급여 IOL 제외</div>
+            <div class="fig-k">비급여 조절성 IOL 제외</div>
             <div class="fig-v">{won(iol2027)}</div>
             <div class="fig-s">2026년 {won(iol2026)}</div>
           </div>
           <div class="fig-cell">
             <div class="fig-k">실손 입원 판례</div>
-            <div class="fig-v">통원 기준</div>
+            <div class="fig-v">입원 필요성 입증</div>
             <div class="fig-s">2022다216688, 2024나44829</div>
           </div>
         </div>
@@ -81,11 +85,11 @@ const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
           <summary>세부 기준 ▾</summary>
           <ul class="more-list">
             <li>
-              단순 산식({clinic.base_points.toLocaleString("ko-KR")} × {clinic.conversion_factor_krw}원 ={" "}
-              {won(clinic.nominal_krw)}) 대비 일자별 수가표 실총액 {won(clinic.difference_krw)} 차
+              기준점수 환산액({clinic.base_points.toLocaleString("ko-KR")} × {clinic.conversion_factor_krw}원 ={" "}
+              {won(clinic.nominal_krw)}) 대비 일자별 수가표 총액 {won(clinic.difference_krw)} 차
             </li>
             <li>10세 이하 소아 piggyback(급여·비급여 동시 삽입) 급여 IOL 미차감 유지</li>
-            <li>수술 후 6시간 이상 체류만으로 실손 입원의료비 불인정 (2024나44829)</li>
+            <li>6시간 이상 체류했으나 입원치료 필요성 입증 부족으로 입원의료비 청구 기각 (2024나44829)</li>
           </ul>
         </details>
         <Search placeholder="약제, 질환, 고시 번호 검색" />
@@ -99,7 +103,7 @@ const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
               Eylea 2 mg, RVO 급여에 CRVO 확대 통합 ↗
             </a>
           </h2>
-          <p>BRVO 한정 → BRVO·CRVO 통합(라니비주맙 포함 안당 5회, CRT ≥ 300 μm). nAMD 교체투여 기준 유지.</p>
+          <p>BRVO·CRVO 통합, 라니비주맙 포함 안당 5회 이내. CRT ≥ 300 μm 외 반대 눈 시력과 발병 후 경과 등 확인 필요.</p>
           <div class="sec-story-links">
             <a href="/topics/retina/">Retina →</a>
           </div>
@@ -108,10 +112,10 @@ const photonUrl = humanUrl(artifacts["pubmed-41223900"]);
           <div class="kicker">Retina · <span class="alert">급여 미확인</span></div>
           <h2>
             <a href={mfds8Url} target="_blank" rel="noopener">
-              Eylea 8 mg RVO 허가 추가, 2 mg 기준 준용 불가 ↗
+              Eylea 8 mg RVO 허가 추가, 2 mg 급여 기준 준용 불가 ↗
             </a>
           </h2>
-          <p>MFDS RVO 적응증 추가({mfds8Date}) 확인. 고시 제2026-222호 미수록.</p>
+          <p>8 mg 프리필드시린지 RVO 허가 변경 심사 결과 공개({mfds8Date}). 8 mg 바이알과 프리필드시린지 모두 RVO 급여 기준 미확인.</p>
           <div class="sec-story-links">
             <a href={pulsarUrl} target="_blank" rel="noopener">PULSAR(nAMD) ↗</a>
             <a href={photonUrl} target="_blank" rel="noopener">PHOTON(DME) ↗</a>

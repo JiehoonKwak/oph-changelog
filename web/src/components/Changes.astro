@@ -14,7 +14,11 @@ const rvo = evidence["rvo-2026"],
 const original = evidence[rvo.prior_evidence_id];
 const rvoFile = fileFor(rvo.evidence_id);
 const priorFile = fileFor(original.evidence_id);
-const mfds8File = fileFor(assertions["mfds-8"].supporting_evidence_ids[0]);
+const rvoLabels = [
+  ["바이알", assertions["mfds-a8-vial-rvo"]],
+  ["PFS", assertions["mfds-8"]],
+];
+const caseRule = evidence["dme-2022"];
 const caseFile = fileFor("denial-atrophy");
 const files = Object.values(artifacts).filter(
   (f) => f.event_id === "mohw-notice-2024-235",
@@ -52,7 +56,7 @@ const files = Object.values(artifacts).filter(
                 <tr data-carry="false">
                   <td>
                     <span class="strong">개정</span>
-                    <span class="sub">RVO</span>
+                    <span class="sub">Eylea 2 mg · RVO</span>
                   </td>
                   <td>
                     <del>{original.structured_payload.scope.toUpperCase()} 단독</del>
@@ -87,33 +91,35 @@ const files = Object.values(artifacts).filter(
                     </a>
                   </td>
                 </tr>
-                <tr data-carry="false">
-                  <td>
-                    <span class="alert">미확인</span>
-                    <span class="sub">Eylea 8 mg</span>
-                  </td>
-                  <td>MFDS RVO 허가 (2026-02-26)</td>
-                  <td>급여 고시 미수록, 2 mg 준용 불가</td>
-                  <td>
-                    <a href={humanUrl(mfds8File)} target="_blank" rel="noopener">
-                      원문 ↗
-                    </a>
-                  </td>
-                </tr>
               </tbody>
             </table>
           </div>
+          <p class="warning">
+            Eylea 8 mg RVO 급여 기준은 바이알·PFS 모두 미확인. 2 mg 기준 준용 불가.
+          </p>
+          <p class="meta">
+            MFDS 허가
+            {rvoLabels.map(([form, label]) => (
+              <a href={humanUrl(fileFor(label.supporting_evidence_ids[0]))} target="_blank" rel="noopener">
+                {" "}{form} {label.valid_from} ↗
+              </a>
+            ))}
+          </p>
         </div>
       </details>
       <aside class="denial" data-published={caseFile.published_at}>
         <h3>DME 불인정 심의사례 ({caseFile.published_at} 공개)</h3>
         <p>
           CRT {evidence["denial-atrophy"].structured_payload.crt_um} μm로 기준(≥{" "}
-          {evidence["dme-2026"].structured_payload.crt_min_um} μm) 충족했으나
-          심한 황반 위축으로 Eylea 불인정.
+          {caseRule.structured_payload.crt_min_um} μm) 충족했으나
+          심한 황반 위축으로 Eylea 2 mg 불인정.
         </p>
         <a href={humanUrl(caseFile)} target="_blank" rel="noopener">
           심평원 원문 ↗
+        </a>
+        {" "}
+        <a href={humanUrl(fileFor(caseRule.evidence_id))} target="_blank" rel="noopener">
+          진료 당시 기준 ↗
         </a>
       </aside>
       <script>

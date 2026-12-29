@@ -1,6 +1,7 @@
 ---
 import { homeMatrixRows, humanUrl, citationLabel } from "../data.js";
 const rows = homeMatrixRows();
+const pageSize = 12;
 const cats = [
   ["all", "전체"],
   ["retina", "Retina"],
@@ -31,12 +32,19 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
     </div>
     <label class="chk">
       <input type="checkbox" id="only-caution" />
-      <span>급여 공백·불인정만</span>
+      <span>심사·허가 주의사항만</span>
     </label>
   </div>
 
+  <div class="matrix-pages">
+    <span id="matrix-range" class="meta" role="status"></span>
+    <div class="tab-strip" aria-label="비교표 페이지" role="group">
+      <button type="button" id="matrix-prev" aria-controls="home-matrix" disabled>이전</button>
+      <button type="button" id="matrix-next" aria-controls="home-matrix">다음</button>
+    </div>
+  </div>
   <div class="table-wrap">
-    <table class="matrix-table" id="home-matrix">
+    <table class="matrix-table" id="home-matrix" data-size={pageSize}>
       <thead>
         <tr>
           <th scope="col" style="width:24%">항목</th>
@@ -49,13 +57,16 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
       </thead>
       <tbody>
         {
-          rows.map((r) => {
+          rows.map((r, idx) => {
             const cat = majorSet.has(r.subspecialty) ? r.subspecialty : "other";
             return (
               <>
                 <tr
                   class="matrix-row"
                   data-mid={r.id}
+                  data-search={r.terms}
+                  hidden={idx >= pageSize}
+                  aria-controls={"detail-" + r.id}
                   data-cat={cat}
                   data-gap={r.isGap ? "true" : "false"}
                   aria-expanded="false"
@@ -66,18 +77,17 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                     <span class="chev" aria-hidden="true">▾</span>
                     <span class="sub">{r.indicationName}</span>
                   </td>
-                  <td>
-                    <span class={r.ev.cls}>{r.ev.note}</span>
-                  </td>
-                  <td>
-                    <span class={r.mfds.cls}>{r.mfds.note}</span>
-                  </td>
-                  <td>
-                    <span class={r.hira.cls}>{r.hira.note}</span>
-                  </td>
-                  <td>
-                    <span class={r.trap.cls}>{r.trap.note}</span>
-                  </td>
+                  {[
+                    { label: "Evidence", status: r.ev },
+                    { label: "MFDS", status: r.mfds },
+                    { label: "HIRA", status: r.hira },
+                    { label: "심사·분쟁", status: r.trap },
+                  ].map(({label, status}) => (
+                    <td class="matrix-status">
+                      <span class="mobile-label">{label}</span>
+                      <span class={status.cls}>{status.note}</span>
+                    </td>
+                  ))}
                   <td>
                     <a
                       href={r.mainUrl}
@@ -89,35 +99,56 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                     </a>
                   </td>
                 </tr>
-                <tr class="detail-row" data-detail-for={r.id} hidden>
+                <tr class="detail-row" id={"detail-" + r.id} data-detail-for={r.id} hidden>
                   <td colspan="6">
                     <div class="detail-grid">
                       <div>
-                        <div class="detail-k">기준</div>
-                        <div class="detail-v">{r.summaries[0]}</div>
+                        <div class="detail-k">{r.items[0].label}</div>
+                        <div class="detail-v">{r.items[0].rule.summary_ko}</div>
+                        {r.items.length > 1 && (
+                          <details>
+                            <summary>관련 근거 {r.items.length - 1}건 더 보기</summary>
+                            {r.items.slice(1).map((item) => (
+                              <p class="detail-v">
+                                <a href={humanUrl(item.source)} target="_blank" rel="noopener">{item.label} ↗</a>
+                                {" "}{item.rule.summary_ko}
+                              </p>
+                            ))}
+                          </details>
+                        )}
                       </div>
                       <div>
                         <div class="detail-k">주의</div>
-                        <div class="detail-v">
-                          {r.summaries[1] || r.trap.note}
-                        </div>
+                        {r.warnings.length ? (
+                          r.warnings.map((warning) => <p class="detail-v">{warning}</p>)
+                        ) : (
+                          <div class="detail-v">{r.items[1]?.rule.summary_ko || r.trap.note}</div>
+                        )}
                       </div>
                       <div>
                         <div class="detail-k">출처</div>
                         <div class="detail-links">
-                          <a href={"/topics/" + r.topicId + "/"}>
+                          <a href={"/topics/" + r.topicId + "/#" + r.items[0].rule.assertion_id}>
                             {r.deptLabel} →
                           </a>
-                          {r.files.map((f) => (
-                            <a
-                              href={humanUrl(f)}
-                              target="_blank"
-                              rel="noopener"
-                            >
+                          {r.files.slice(0, 3).map((f) => (
+                            <a href={humanUrl(f)} target="_blank" rel="noopener">
                               {citationLabel(f)} ↗
                             </a>
                           ))}
                         </div>
+                        {r.files.length > 3 && (
+                          <details>
+                            <summary>자료 {r.files.length - 3}건 더 보기</summary>
+                            <div class="detail-links">
+                              {r.files.slice(3).map((f) => (
+                                <a href={humanUrl(f)} target="_blank" rel="noopener">
+                                  {citationLabel(f)} ↗
+                                </a>
+                              ))}
+                            </div>
+                          </details>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -137,31 +168,54 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
   const mRows = Array.from(
     document.querySelectorAll<HTMLTableRowElement>("#home-matrix tr.matrix-row"),
   );
+  const table = document.querySelector<HTMLTableElement>("#home-matrix")!;
+  const pageSize = Number(table.dataset.size);
+  const prev = document.querySelector<HTMLButtonElement>("#matrix-prev")!;
+  const next = document.querySelector<HTMLButtonElement>("#matrix-next")!;
+  let first = 0;
+  function showPage(offset = 0) {
+    first = offset;
+    let count = 0;
+    for (const tr of mRows) {
+      const matches = !tr.dataset.searchHidden && !tr.dataset.filterHidden;
+      tr.hidden = !matches || count < first || count >= first + pageSize;
+      if (matches) count++;
+      if (tr.hidden && tr.getAttribute("aria-expanded") === "true") {
+        tr.setAttribute("aria-expanded", "false");
+        document.getElementById(tr.getAttribute("aria-controls")!)!.hidden = true;
+      }
+    }
+    table.hidden = count === 0;
+    prev.disabled = first === 0;
+    next.disabled = first + pageSize >= count;
+    document.querySelector("#matrix-range")!.textContent = count
+      ? `${count}건 중 ${first + 1}–${Math.min(first + pageSize, count)}건`
+      : "선택한 조건에 맞는 항목이 없습니다.";
+  }
+  prev.addEventListener("click", () => showPage(first - pageSize));
+  next.addEventListener("click", () => showPage(first + pageSize));
+  document.addEventListener("oph:search-updated", () => showPage());
+  showPage();
+
   function applyMatrixFilter() {
-    const gapOnly = !!onlyCaution?.checked;
     for (const tr of mRows) {
       const show =
         (activeCat === "all" || tr.dataset.cat === activeCat) &&
-        (!gapOnly || tr.dataset.gap === "true");
-      tr.hidden = !show;
-      const detail = document.querySelector<HTMLTableRowElement>(
-        `tr[data-detail-for="${tr.dataset.mid}"]`,
-      );
-      if (detail && !show) {
-        detail.hidden = true;
-        tr.setAttribute("aria-expanded", "false");
-      }
+        (!onlyCaution?.checked || tr.dataset.gap === "true");
+      tr.dataset.filterHidden = show ? "" : "1";
     }
+    document.dispatchEvent(new Event("oph:filter-changed"));
   }
   function toggleRow(tr: HTMLTableRowElement) {
     const open = tr.getAttribute("aria-expanded") !== "true";
-    for (const other of mRows) {
-      const isTarget = other === tr && open;
-      other.setAttribute("aria-expanded", String(isTarget));
-      const detail = document.querySelector<HTMLTableRowElement>(
-        `tr[data-detail-for="${other.dataset.mid}"]`,
-      );
-      if (detail) detail.hidden = !isTarget;
+    const prior = table.querySelector('tr[aria-expanded="true"]');
+    if (prior) {
+      prior.setAttribute("aria-expanded", "false");
+      document.getElementById(prior.getAttribute("aria-controls")!)!.hidden = true;
+    }
+    if (open) {
+      tr.setAttribute("aria-expanded", "true");
+      document.getElementById(tr.getAttribute("aria-controls")!)!.hidden = false;
     }
   }
   for (const tr of mRows) {

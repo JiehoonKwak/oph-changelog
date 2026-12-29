@@ -23,13 +23,19 @@ def db(snapshot):
         yield connection
 
 
+def a2_coverage(rows):
+    (label,) = [a for a in rows if a["track"] == "mfds_label"]
+    (coverage,) = [a for a in rows if a["track"] == "hira_coverage"]
+    assert label["status"] == "verified"
+    return coverage
+
+
 def test_rvo_versions_and_separate_tracks(db):
     def rvo(day):
         result = as_of(
             db, date.fromisoformat(day), entity_id=A2, indication="disease:rvo"
         )
-        (rule,) = result["assertions"]
-        return rule
+        return a2_coverage(result["assertions"])
 
     before = rvo("2026-10-15")
     after = rvo("2026-11-05")
@@ -41,13 +47,14 @@ def test_rvo_versions_and_separate_tracks(db):
         for item in after["evidence"]
     )
     assert rvo("2026-10-31") == before and rvo("2026-11-01") == after
-    (forecast,) = as_of(
+    forecast_rows = as_of(
         db,
         date(2026, 11, 5),
         known_at=date(2026, 10, 15),
         entity_id=A2,
         indication="disease:rvo",
     )["assertions"]
+    forecast = a2_coverage(forecast_rows)
     assert forecast["valid_to"] is None and forecast["assertion_id"] == "rvo-2024"
     eight = as_of(
         db,
@@ -63,18 +70,59 @@ def test_rvo_versions_and_separate_tracks(db):
         x["checked_artifacts"] and x["gap_flags"] == ["label_without_reimbursement"]
         for x in eight["assertions"]
     )
-    assert (
-        as_of(db, date(2026, 2, 25), entity_id="drug:aflibercept_8mg")["assertions"]
-        == []
-    )
+    earlier = as_of(db, date(2026, 2, 25), entity_id="drug:aflibercept_8mg")[
+        "assertions"
+    ]
+    assert {(a["track"], a["indication_entity_id"], a["status"]) for a in earlier} == {
+        ("mfds_label", "disease:namd", "verified"),
+        ("mfds_label", "disease:dme", "verified"),
+        ("hira_coverage", "disease:namd", "unverified_gap"),
+        ("hira_coverage", "disease:dme", "unverified_gap"),
+    }
+    assert not as_of(
+        db,
+        date(2026, 2, 25),
+        entity_id="drug:aflibercept_8mg",
+        indication="disease:rvo",
+    )["assertions"]
     (avastin,) = as_of(db, date(2026, 11, 5), entity_id="drug:bevacizumab")[
         "assertions"
     ]
     assert avastin["status"] == "institution_specific"
-    (namd,) = as_of(db, date(2026, 11, 5), entity_id=A2, indication="disease:namd")[
+    namd_rows = as_of(db, date(2026, 11, 5), entity_id=A2, indication="disease:namd")[
         "assertions"
     ]
+    namd = a2_coverage(namd_rows)
     assert namd["evidence"][0]["change_kind"] == "carry_forward"
+
+
+def test_eylea_8mg_coverage_is_form_specific(db):
+    def coverage(entity, day):
+        rows = as_of(db, day, entity_id=entity)["assertions"]
+        return {
+            a["indication_entity_id"]: a for a in rows if a["track"] == "hira_coverage"
+        }
+
+    vial = "drug:aflibercept_8mg_vial"
+    assert not coverage(vial, date(2024, 9, 30))
+    first = coverage(vial, date(2024, 10, 1))
+    assert first.keys() == {"disease:namd", "disease:dme"}
+    for rule in first.values():
+        assert rule["status"] == "verified"
+        assert {e["artifact_id"] for e in rule["evidence"]} == {
+            "mohw-2024-186",
+            "mohw-186-vial-basis",
+            "mohw-189-notice",
+            "list-2024-189",
+        }
+    assert (
+        coverage(vial, date(2026, 11, 1))["disease:rvo"]["status"] == "unverified_gap"
+    )
+    pfs = "drug:aflibercept_8mg"
+    assert not coverage(pfs, date(2025, 12, 31))
+    listed = coverage(pfs, date(2026, 1, 1))
+    assert listed.keys() == first.keys()
+    assert all(a["status"] == "unverified_gap" for a in listed.values())
 
 
 def test_revisions_and_search(db):
@@ -101,10 +149,10 @@ def test_revisions_and_search(db):
 
 def test_dme_knowledge_and_treatment_clocks(db):
     def dme(day, known=None):
-        (rule,) = as_of(
-            db, day, entity_id=A2, indication="disease:dme", known_at=known
-        )["assertions"]
-        return rule
+        rows = as_of(db, day, entity_id=A2, indication="disease:dme", known_at=known)[
+            "assertions"
+        ]
+        return a2_coverage(rows)
 
     treatment = date(2022, 8, 19)
     historical = dme(treatment, date(2024, 8, 29))
@@ -139,10 +187,11 @@ def test_visible_approval_does_not_reveal_later_denial(db):
         sample.execute(
             "INSERT INTO assertion_evidence VALUES ('dme-2022','earlier-case','precedent')"
         )
-        (rule,) = as_of(
+        rows = as_of(
             sample, date(2022, 8, 19), entity_id=A2, indication="disease:dme",
             known_at=date(2024, 8, 29),
         )["assertions"]
+        rule = a2_coverage(rows)
         assert [e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"] == ["earlier-case"]
         assert not rule["gap_flags"]
 
@@ -223,7 +272,7 @@ def test_external_markdown_never_changes_public_snapshot(tmp_path, snapshot):
         indication="disease:rvo",
         database=snapshot,
     )
-    assert result["assertions"][0]["assertion_id"] == "rvo-2026"
+    assert a2_coverage(result["assertions"])["assertion_id"] == "rvo-2026"
     assert [x["body"] for x in result["notes"]] == [marker]
     verify_snapshot(snapshot)
     assert original == snapshot.read_bytes() and marker.encode() not in original
@@ -277,7 +326,18 @@ def test_biosimilar_class_is_qualified(db):
         "mohw-notice-2024-72",
         "mohw-notice-2026-222",
     }
-    assert not as_of(db, date(2026, 11, 5), entity_id="drug:vgenfli")["assertions"]
+    assert not as_of(db, date(2025, 9, 21), entity_id="drug:vgenfli")["assertions"]
+    for day in (date(2025, 9, 22), date(2026, 11, 5)):
+        labels = as_of(db, day, entity_id="drug:vgenfli")["assertions"]
+        assert not any(a["track"] == "hira_coverage" for a in labels)
+        assert {a["track"] for a in labels} == {"mfds_label"}
+        assert {a["valid_from"] for a in labels} == {"2025-09-22"}
+        assert {a["indication_entity_id"] for a in labels} == {
+            "disease:namd",
+            "disease:dme",
+            "disease:rvo",
+            "disease:myopic_cnv",
+        }
 
 
 def test_disease_lookup_without_indication(db):

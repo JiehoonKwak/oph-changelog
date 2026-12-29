@@ -47,6 +47,7 @@ const { placeholder } = Astro.props;
       ? "검색 결과 " + count + "건"
       : "일치하는 자료가 없습니다. 다른 약제명이나 질환명을 입력해 보세요.";
     result.toggleAttribute("hidden", !term);
+    document.dispatchEvent(new Event("oph:search-updated"));
     for (const group of document.querySelectorAll("[data-group]"))
       group.toggleAttribute(
         "hidden",

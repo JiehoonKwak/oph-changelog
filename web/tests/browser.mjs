@@ -71,6 +71,7 @@ try {
       }
       if (path === "/") {
         assert(await visible("#home-matrix"));
+        assert.match(await page.locator(".front-main h1").innerText(), /1,037,190원.*139,400원/);
         const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(allRows >= 4, "Home matrix should render multiple clinical rows");
         assert.equal(
@@ -93,15 +94,51 @@ try {
         );
         const matrixText = await page.locator("#home-matrix").innerText();
         assert.doesNotMatch(matrixText, /급여 확인/, "Verified HIRA facts must not claim positive reimbursement blindly");
-        const drnoonRow = page.locator("#home-matrix tr.matrix-row", { hasText: "DrNoon Fundus AI" });
-        if (await drnoonRow.count()) {
-          assert.match(await drnoonRow.first().innerText(), /비급여 등재/);
+        assert(await page.locator("#home-matrix").evaluate(t =>
+          t.getBoundingClientRect().width <= t.parentElement.clientWidth + 1));
+        const visibleRows = page.locator("#home-matrix tr.matrix-row:visible");
+        const firstRow = await visibleRows.first().innerText();
+        await page.locator("#matrix-next").click();
+        assert.notEqual(await visibleRows.first().innerText(), firstRow);
+        assert(!(await visible(".detail-row:visible")));
+        await page.locator('[data-mcat="other"]').click();
+        await page.fill("#search", "FARGO");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.first().innerText(), /일부 품목 취하.*일시 교정 목적/);
+        assert.match(await visibleRows.first().innerText(), /렌즈 비급여 원칙.*검사료 미확인/);
+        await page.locator('[data-mcat="retina"]').click();
+        assert.equal(await visibleRows.count(), 0);
+        await page.locator('[data-mcat="all"]').click();
+        assert.equal(await visibleRows.count(), 1);
+        for (const [term, note] of [
+          ["DrNoon", /비급여 등재/],
+          ["Atropine 0.05%", /적응증 외/],
+          ["아달리무맙", /적응증 삭제/],
+        ]) {
+          await page.fill("#search", term);
+          assert.match((await visibleRows.allInnerTexts()).join(" "), note);
         }
-        const atropineRow = page.locator("#home-matrix tr.matrix-row", { hasText: "Atropine 0.05%" });
-        if (await atropineRow.count()) {
-          assert.match(await atropineRow.first().innerText(), /적응증 외/);
-        }
+        await page.fill("#search", "DrNoon");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /DrNoon/);
+        await page.fill("#search", "EyeArt");
+        assert.equal(await visibleRows.count(), 1);
+        assert.match(await visibleRows.innerText(), /EyeArt/);
+        assert.doesNotMatch(await visibleRows.innerText(), /DrNoon/);
+        await page.fill("#search", "파리시맙");
+        const vial = visibleRows.filter({ hasText: "Vabysmo 바이알" }).filter({ hasText: "DME" });
+        assert.match(await vial.innerText(), /자료 수록[\s\S]*기준 수록/);
+        await page.fill("#search", "아일리아프리필드시린지 8 mg");
+        const pfs = visibleRows.filter({ hasText: "RVO" }).first();
+        assert.match(await pfs.innerText(), /급여 미확인/);
+        await pfs.click();
+        const detail = page.locator(".detail-row:visible");
+        assert.match(await detail.innerText(), /8 mg|8mg/);
+        await detail.locator(".detail-links a").first().click();
+        assert(await visible("#hira-8"));
+        await page.goto("/");
         await page.fill("#search", "2026-222");
+        assert((await visibleRows.count()) > 0);
         assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));
         await page.fill("#search", "");
@@ -151,6 +188,8 @@ try {
         );
         assert(await visible("#hira-8"));
         await page.locator("#r-diff-fold summary").click();
+        assert.match(await page.locator("#topic-diff-table").innerText(), /Eylea 2 mg/);
+        assert.match(await page.locator("#r-diff-fold .warning").innerText(), /바이알·PFS 모두 미확인/);
         await page.check("#topic-hide-carry");
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");

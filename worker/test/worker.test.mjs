@@ -143,12 +143,29 @@ test("Entity search uses literal aliases, specialties and real references", asyn
   assert.deepEqual((await call("search_entities", { query: "%" })).entities, []);
 });
 
+test("Vabysmo vial joins product-specific coverage and labels without the syringe price", async () => {
+  const query = async (entity_id) =>
+    (await call("get_crosswalk_as_of", { entity_id, as_of: "2026-04-01" })).assertions;
+  const vial = await query("drug:faricimab_vial");
+  assert(vial.every((a) => a.subject_entity_id === "drug:faricimab_vial"));
+  for (const indication of ["disease:namd", "disease:dme"]) {
+    const tracks = vial.filter((a) => a.indication_entity_id === indication).map((a) => a.track);
+    assert.deepEqual(tracks.sort(), ["hira_coverage", "mfds_label"]);
+  }
+  assert(!vial.some((a) => a.assertion_id === "listing-645001661"));
+  const ingredient = await query("drug:faricimab");
+  assert.deepEqual(new Set(ingredient.map((a) => a.subject_entity_id)),
+    new Set(["drug:faricimab_vial", "drug:faricimab_pfs"]));
+});
+
 test("RVO boundary includes CRVO only from Nov 1 and keeps the 8 mg gap separate", async () => {
   const query = (as_of, known_at) =>
     call("get_crosswalk_as_of", { entity_id: "disease:rvo", as_of, known_at });
   const current = await query("2026-11-01");
   const originator = (result) =>
-    result.assertions.find((r) => r.subject_entity_id === "drug:aflibercept_2mg");
+    result.assertions.find(
+      (r) => r.subject_entity_id === "drug:aflibercept_2mg" && r.track === "hira_coverage",
+    );
   const prior = originator(await query("2026-10-31"));
   assert.equal(prior.valid_to, "2026-10-31");
   assert.ok(prior.evidence.some((e) => e.structured_payload.scope === "brvo"));

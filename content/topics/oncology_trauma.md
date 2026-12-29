@@ -12,6 +12,8 @@ entity_ids:
   - proc:proptosis_measurement
   - endpoint:proptosis
   - device:ai_fundus_screen
+  - device:eyeart
+  - device:drnoon_fundus
   - proc:fundus_photography
   - disease:diabetic_retinopathy
   - guideline:nhis_copay
