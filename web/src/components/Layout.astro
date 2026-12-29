@@ -7,8 +7,10 @@ const {
 } = Astro.props;
 const path = Astro.url.pathname;
 const nav = [
-  ["/", "Home"],
-  ["/topics/retina/", "Topics"],
+  ["/", "Front Page"],
+  ["/topics/retina/", "Retina"],
+  ["/topics/cataract-refractive/", "Cataract"],
+  ["/topics/glaucoma/", "Glaucoma"],
   ["/changelog/", "Changelog"],
   ["/sources/", "Sources"],
 ];
@@ -32,36 +34,35 @@ const nav = [
   <body>
     <a class="skip" href="#main">본문으로</a>
     <header class="bar">
-      <nav class="wrap" aria-label="주 메뉴">
-        <div class="brand-block">
+      <div class="wrap">
+        <div class="nameplate-bar">
+          <span class="np-left">Korea Ophthalmology · Coverage &amp; Evidence</span>
           <a href="/" class="brand">Ophthalmology Changelog</a>
-          <span class="edition">Korea Clinical &amp; Coverage Reference · {topics[0].as_of}</span>
+          <div class="np-right">
+            <span>{topics[0].as_of} Edition</span>
+            <button
+              type="button"
+              id="theme"
+              aria-label="어두운 화면으로 전환"
+              aria-pressed="false"
+            >◐</button>
+          </div>
         </div>
-        <div class="navlinks">
-          {
-            nav.map(([url, label]) => (
-              <a
-                href={url}
-                aria-current={
-                  (url === "/" && path === "/") ||
-                  (url === "/topics/retina/" && path.startsWith("/topics/")) ||
-                  (url !== "/" && url !== "/topics/retina/" && path === url)
-                    ? "page"
-                    : undefined
-                }
-              >
-                {label}
-              </a>
-            ))
-          }
-        </div>
-        <button
-          type="button"
-          id="theme"
-          aria-label="어두운 화면으로 전환"
-          aria-pressed="false"
-        >◐</button>
-      </nav>
+        <nav class="section-strip" aria-label="주 메뉴">
+          <div class="navlinks">
+            {
+              nav.map(([url, label]) => (
+                <a
+                  href={url}
+                  aria-current={path === url ? "page" : undefined}
+                >
+                  {label}
+                </a>
+              ))
+            }
+          </div>
+        </nav>
+      </div>
     </header>
     <main class="wrap" id="main"><slot /></main>
     <footer class="wrap">
