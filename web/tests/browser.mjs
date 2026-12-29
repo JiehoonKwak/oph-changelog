@@ -407,6 +407,7 @@ try {
         await page.fill("#as-of", "2023-09-01");
         assert.equal(await page.locator(".values th").count(), 4);
         assert(await visible("#fee-lookup"));
+        assert.equal(await page.locator('#references a[href*="drgAmtsList.do"]').count(), 0);
         assert(!(await visible("#fee-gap p:visible")));
         assert.match(await page.locator("#fee-lookup").innerText(), /2026-12-29.*본인부담금을 뺀 값/);
         assert.match(await page.locator("#fee-lookup a").getAttribute("href"), /ipatDdcnt=30&/);

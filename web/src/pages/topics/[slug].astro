@@ -27,7 +27,8 @@ const cited = new Set(
     .map((f) => f.event_id),
 );
 const files = Object.values(artifacts)
-  .filter((f) => cited.has(f.event_id))
+  // The daily fee table links its generated results by stay length.
+  .filter((f) => cited.has(f.event_id) && f.artifact_role !== "drg_fee_lookup")
   .sort((a, b) => b.published_at.localeCompare(a.published_at));
 const body = marked.parse(
   topic.body.replace(/\{\{[^{}]+\}\}(?:[ \t]+\{\{[^{}]+\}\})*/g, (group) => {
