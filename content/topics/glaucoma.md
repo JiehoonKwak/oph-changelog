@@ -3,6 +3,7 @@ subspecialty: glaucoma
 topic_id: glaucoma
 entity_ids:
   - disease:glaucoma
+  - proc:oct
   - disease:poag
   - disease:ocular_hypertension
   - proc:migs
@@ -79,3 +80,9 @@ TAGS에서는 진행성 개방각녹내장을 처음 진단받은 환자를 대�
 2024년 9월 변경표에서 코솝 5 mL(665600161)는 한 병에 10,955원, 코솝-에스 0.2 mL(665600191)는 한 관에 726원이었다. {{cosopt-665600161}} {{cosopt-665600191}} 식약처 코솝-에스 품목정보도 같은 약가를 표시한다. 무보존제 복합제 전체의 현행 상한금액은 미확인이다. {{cosopt-current-gap}}
 
 2026년 11월 급여 목록에서 삭제된 품목은 글라졸에스 0.3 mL(649508121)다. 이 삭제를 같은 성분의 다른 제품에 적용하면 안 된다. {{glazol-s-removal}}
+
+## 녹내장 검사와 OCT 중복 산정
+
+녹내장의 진단과 치료 효과 판정에 안구광학단층촬영(OCT)을 사용할 수 있다. 녹내장 진단·경과 관찰 때 OCT와 함께 시행한 시신경유두입체검사(나667-1)와 시신경유두 및 섬유층 분석(나797)은 중복검사로 인정하지 않는다. {{oct-indications}} {{oct-glaucoma-duplicates}}
+
+2027년에는 병원과 의원의 OCT가 심평원 선별집중심사 대상이다. 상급종합병원과 종합병원은 이 항목의 대상이 아니다. {{oct-selective-review-2027}}
