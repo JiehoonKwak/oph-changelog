@@ -148,7 +148,9 @@ test("RVO boundary includes CRVO only from Nov 1 and keeps the 8 mg gap separate
     call("get_crosswalk_as_of", { entity_id: "disease:rvo", as_of, known_at });
   const current = await query("2026-11-01");
   const originator = (result) =>
-    result.assertions.find((r) => r.subject_entity_id === "drug:aflibercept_2mg");
+    result.assertions.find(
+      (r) => r.subject_entity_id === "drug:aflibercept_2mg" && r.track === "hira_coverage",
+    );
   const prior = originator(await query("2026-10-31"));
   assert.equal(prior.valid_to, "2026-10-31");
   assert.ok(prior.evidence.some((e) => e.structured_payload.scope === "brvo"));

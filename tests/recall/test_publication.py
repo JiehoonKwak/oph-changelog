@@ -32,8 +32,16 @@ def test_vabysmo_pfs_listing_and_criteria(snapshot):
         def pfs(day):
             return as_of(db, day, entity_id="drug:faricimab_pfs")["assertions"]
 
-        assert not pfs(date(2026, 3, 31))
-        rows = pfs(date(2026, 4, 1))
+        assert not pfs(date(2025, 12, 3))
+        for day in (date(2025, 12, 4), date(2026, 3, 31)):
+            labels = pfs(day)
+            assert {a["track"] for a in labels} == {"mfds_label"}
+            assert {a["indication_entity_id"] for a in labels} == {
+                "disease:namd",
+                "disease:dme",
+                "disease:rvo",
+            }
+        rows = [a for a in pfs(date(2026, 4, 1)) if a["track"] == "hira_coverage"]
     assert {a["assertion_id"] for a in rows} == {"vabysmo-pfs-namd", "vabysmo-pfs-dme"}
     for rule in rows:
         citations = {e["evidence_id"]: e for e in rule["evidence"]}

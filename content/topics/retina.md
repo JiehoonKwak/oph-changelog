@@ -50,6 +50,13 @@ entity_ids:
   - disease:leber_congenital_amaurosis
   - disease:unspecified_retinal_dystrophy
   - disease:pdr
+  - drug:aflibercept_8mg_vial
+  - disease:rop
+  - drug:eydenzelt
+  - drug:vgenfli
+  - drug:amelivu
+  - disease:cnv
+  - drug:lucenbs
 as_of: 2027-01-01
 title_ko: 항 VEGF 주사와 망막 검사·수술, 산정특례
 summary_ko: 아일리아·루센티스·바비스모·비오뷰의 급여 횟수를 셀 때는 질환별로 합산하는 약제와 단위가 다르다. 아일리아 8 mg은 임상시험 결과와 국내 허가·급여 범위를 따로 확인한다.
@@ -177,3 +184,41 @@ Protocol V는 당뇨황반부종이 중심부를 침범했지만 시력이 20/25
 Protocol S는 증식당뇨망막병증 환자 305명의 394안을 무작위 배정했다. 2년 평균 시력 변화는 라니비주맙 0.5 mg군 +2.8자, 범망막광응고술군 +0.2자로 비열등성 기준을 충족했다. 양쪽 군 모두 당뇨황반부종에는 라니비주맙을 쓸 수 있었다. {{protocol-s-2y}}
 
 Protocol S의 5년 평균 시력 변화는 라니비주맙군 +3.1자, 범망막광응고술군 +3.0자였다. 5년간 평균 주사 횟수는 각각 19.2회와 5.4회였다. 사망자를 제외한 277명 중 184명(66%)이 5년 방문을 마쳤다. {{protocol-s-5y}}
+
+## 아일리아의 용량·제형별 국내 허가 시점
+
+아일리아 2 mg 바이알과 프리필드시린지는 2013년 3월 20일 습성 황반변성에 허가됐다. 2014년 9월 19일 당뇨황반부종에 따른 시력 손상이 추가됐다. 당시 망막정맥폐쇄 관련 적응증은 중심정맥폐쇄성 황반부종이었다. {{mfds-a2-namd}} {{mfds-a2-dme}} {{mfds-a2-dme-crvo}}
+
+2015년 6월 17일에는 분지정맥폐쇄성 황반부종과 병적근시로 인한 맥락막신생혈관에 따른 시력 손상까지 허가 범위가 넓어졌다. 중심정맥폐쇄가 2 mg 급여 대상에 들어간 시점은 이보다 늦은 2026년 11월 1일이다. {{mfds-a2-cnv-rvo}} {{mfds-a2-cnv-myopic_cnv}} {{rvo-2026}}
+
+아일리아 8 mg은 바이알이 2024년 4월 3일, 프리필드시린지가 2025년 8월 27일에 습성 황반변성과 당뇨황반부종에 따른 시력 손상 치료로 허가됐다. {{mfds-a8-vial-namd}} {{mfds-a8-vial-dme}} {{mfds-a8-pfs-namd}} {{mfds-a8-pfs-dme}}
+
+바이알에도 2026년 2월 26일 중심·분지·절반망막정맥폐쇄성 황반부종에 따른 시력 손상이 추가됐다. 8 mg 두 제형 모두 이 적응증의 급여 기준은 미확인이다. {{mfds-a8-vial-rvo}} {{hira-8-vial-rvo}} {{mfds-8}} {{hira-8}}
+
+## 바비스모와 비오뷰의 제형별 적응증
+
+바비스모주 바이알은 2023년 1월 20일 습성 황반변성과 당뇨황반부종에 따른 시력 손상에 허가됐다. 망막정맥폐쇄성 황반부종에 따른 시력 손상은 2025년 1월 7일에 추가됐다. {{mfds-far-vial-namd}} {{mfds-far-vial-dme}} {{mfds-far-vial-rvo}}
+
+바비스모프리필드시린지주는 2025년 12월 4일 최초 허가 때 세 적응증이 모두 포함됐다. 2026년 4월 1일 시행된 습성 황반변성·당뇨황반부종 급여 기준을 망막정맥폐쇄에 적용하지 않는다. {{mfds-far-pfs-namd}} {{mfds-far-pfs-dme}} {{mfds-far-pfs-rvo}} {{vabysmo-pfs-namd}} {{vabysmo-pfs-dme}}
+
+비오뷰는 습성 황반변성에 바이알이 2020년 6월 15일, 프리필드시린지가 같은 해 7월 28일 허가됐다. 당뇨황반부종 치료는 2022년 8월 4일 두 제형에 함께 추가됐다. {{mfds-beovu-vial-namd}} {{mfds-beovu-pfs-namd}} {{mfds-beovu-dme}}
+
+## 루센티스의 증식당뇨망막병증과 미숙아망막병증 허가
+
+루센티스주 바이알은 2007년 7월 27일 습성 황반변성에 허가됐다. 2014년 5월 26일 변경허가 자료에서 당뇨병성·망막정맥폐쇄성 황반부종에 따른 시력 손상은 기존 적응증이었고, 병적근시로 인한 맥락막신생혈관에 따른 시력 손상이 추가됐다. {{mfds-rani-first-namd}} {{mfds-rani-vial-dme}} {{mfds-rani-vial-rvo}} {{mfds-rani-vial-myopic_cnv}}
+
+루센티스 프리필드시린지는 2016년 12월 29일 이 네 적응증으로 허가됐다. 증식당뇨망막병증은 2020년 12월 8일 두 제형의 허가사항에 포함됐다. {{mfds-rani-pfs-namd}} {{mfds-rani-pfs-dme}} {{mfds-rani-pfs-rvo}} {{mfds-rani-pfs-myopic_cnv}} {{mfds-rani-pdr}}
+
+미숙아망막병증은 2021년 1월 12일 루센티스주 바이알에 추가됐다. 이 변경을 프리필드시린지에 적용하지 않는다. {{mfds-rani-rop}}
+
+## 바이오시밀러의 품목별 허가 범위
+
+애플리버셉트 바이오시밀러인 아필리부는 바이알이 2024년 2월 23일, 프리필드시린지가 2025년 3월 13일 허가됐다. 두 제형 모두 습성 황반변성, 중심·분지정맥폐쇄성 황반부종, 당뇨황반부종, 병적근시에 의한 맥락막신생혈관에 따른 시력 손상이 허가 범위에 포함됐다. {{mfds-afilivu-vial-namd}} {{mfds-afilivu-vial-rvo}} {{mfds-afilivu-vial-dme}} {{mfds-afilivu-vial-myopic_cnv}} {{mfds-afilivu-pfs-namd}} {{mfds-afilivu-pfs-rvo}} {{mfds-afilivu-pfs-dme}} {{mfds-afilivu-pfs-myopic_cnv}}
+
+아이덴젤트는 2024년 5월 29일, 비젠프리는 2025년 9월 22일에 각각 바이알과 프리필드시린지가 위 네 적응증으로 함께 허가됐다. 품목별 급여 등재 여부와 시행일은 별도로 확인한다. {{mfds-eyden-namd}} {{mfds-eyden-rvo}} {{mfds-eyden-dme}} {{mfds-eyden-myopic_cnv}} {{mfds-vgen-namd}} {{mfds-vgen-rvo}} {{mfds-vgen-dme}} {{mfds-vgen-myopic_cnv}}
+
+라니비주맙 바이오시밀러인 아멜리부는 바이알이 2022년 5월 13일, 프리필드시린지가 2024년 11월 4일에 허가됐다. 두 제형 모두 습성 황반변성과 증식당뇨망막병증, 당뇨병성·망막정맥폐쇄성 황반부종과 맥락막신생혈관에 따른 시력 손상이 허가 범위에 포함됐다. {{mfds-amelivu-vial-namd}} {{mfds-amelivu-vial-dme}} {{mfds-amelivu-vial-pdr}} {{mfds-amelivu-vial-rvo}} {{mfds-amelivu-vial-cnv}} {{mfds-amelivu-pfs-namd}} {{mfds-amelivu-pfs-dme}} {{mfds-amelivu-pfs-pdr}} {{mfds-amelivu-pfs-rvo}} {{mfds-amelivu-pfs-cnv}}
+
+루센비에스도 같은 다섯 적응증에 바이알이 2022년 10월 20일, 프리필드시린지가 2023년 5월 19일에 허가됐다. {{mfds-lucen-vial-namd}} {{mfds-lucen-vial-dme}} {{mfds-lucen-vial-pdr}} {{mfds-lucen-vial-rvo}} {{mfds-lucen-vial-cnv}} {{mfds-lucen-pfs-namd}} {{mfds-lucen-pfs-dme}} {{mfds-lucen-pfs-pdr}} {{mfds-lucen-pfs-rvo}} {{mfds-lucen-pfs-cnv}}
+
+아멜리부주 바이알에는 2026년 6월 22일 미숙아망막병증 치료가 추가됐다. 이 변경을 다른 제형이나 다른 라니비주맙 제품에 적용하지 않는다. {{mfds-amelivu-rop}}
