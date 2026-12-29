@@ -109,6 +109,16 @@ try {
         assert(await visible("#mohw-notice-2026-261"));
         await page.locator('[data-cfilter="all"]').click();
         await page.fill("#search", "");
+        await page.locator('[data-cfilter="case"]').click();
+        assert(await visible("#fss-multifocal-iol"));
+        assert(await visible("#kca-multifocal-consent"));
+        assert(!(await visible("#mohw-material-fx-2026-04")));
+        await page.locator('[data-cfilter="notice"]').click();
+        assert.match(
+          await page.locator("#mohw-material-fx-2026-04:visible").innerText(),
+          /보건복지부 치료재료 안내/,
+        );
+        await page.locator('[data-cfilter="all"]').click();
         await page.check("#hide-carry");
         await page.uncheck("#hide-carry");
         const drg = page.locator("#mohw-notice-2026-261");

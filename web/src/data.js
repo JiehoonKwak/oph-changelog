@@ -91,7 +91,7 @@ export const grouped = Object.values(events)
     const carryOnly =
       items.length > 0 &&
       items.every((i) => i.change_kind === "carry_forward");
-    const summary = Object.values(assertions)
+    const summary = e.before_vs_after_ko || Object.values(assertions)
       .filter(
         (a) =>
           a.status === "verified" &&
