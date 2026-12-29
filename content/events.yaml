@@ -83,7 +83,7 @@ mfds-201908209-label-2024: 에이베리스 0.002%의 일회용 제형과 투여 
 mfds-201004551-label-2024: 코솝-에스 일회용 점안액의 허가 범위와 개봉 후 사용
 mohw-notice-2024-234: 에이베리스 일회용 0.3 mL의 급여 목록 등재
 mohw-notice-2026-175: 에이베리스 다회용·일회용 상한금액 인하
-mohw-notice-2018-61: iStent 상한금액 인하
+mohw-notice-2018-61: iStent 상한금액 인하와 인공안와연 PRIMARY-O의 비급여 등재
 mohw-notice-2019-53: iStent 상한금액 인상
 mohw-notice-2020-212: 슈렘관용 iStent inject 등재와 기존 스텐트 상한금액 변경
 mohw-notice-2021-92: 녹내장 스텐트·방수유출관 상한금액 인하
@@ -322,5 +322,29 @@ hira-act-table-2021: 2021년 1월 안과 행위별 상대가치점수
 hira-act-table-2022: 2022년 1월 안과 행위별 상대가치점수
 hira-act-table-2023: 2023년 1월 안과 행위별 상대가치점수
 hira-act-table-2025: 2025년 1월 안과 행위별 상대가치점수
+hira-off-label-9061: 루센티스 · 레이저·냉동치료 후 호전되지 않은 망막혈관모세포종 신청 불승인
+hira-off-label-10754: 비오뷰 · 난치성 망막병증 신청 불승인
+hira-off-label-11758: 허가초과 비급여 사용 승인 사례 공개 · 미숙아망막병증과 중심장액맥락망막병증 등
+hira-off-label-12061: 루센티스 · 코츠병 등 세 질환을 포함한 신청 1건 부분승인
 mohw-notice-2024-85: 전시야광역치검사 E6761 신설
 mohw-notice-2024-102: 전시야광역치검사의 급여 대상과 횟수
+mfds-device-2017002351: 한국알콘 AcrySof IQ PanOptix 품목허가 · 수허17-173호
+mfds-device-2018004155: 한국알콘 AcrySof IQ PanOptix Toric 품목허가 · 수허18-203호
+mohw-notice-2017-104: 팬옵틱스 인공수정체의 비급여 등재
+mohw-notice-2018-248: 팬옵틱스 토릭의 비급여 등재와 제품코드 정정
+mfds-device-2011001637: TECNIS Multifocal IOL(모델 ZMB00 포함) 품목허가 · 수허11-421호
+mfds-device-2013000988: TECNIS Multifocal Toric 1-Piece IOL(모델 ZMT150 포함) 품목허가 · 수허13-294호
+mohw-notice-2011-167: 테크니스 다초점 1피스 렌즈의 비급여 등재
+mohw-notice-2013-91: 테크니스 다초점 토릭 1피스 렌즈의 비급여 등재
+mohw-notice-2018-150: 테크니스 다초점 렌즈 두 품목의 제조사 변경
+mfds-device-2007003924: 테크니스 다초점 3피스 품목허가 취하 · 수허07-682호
+mfds-device-2015003933: 항아쿠아포린4 간접면역형광 시약 인증 · 체외수인15-1073호
+mohw-notice-2017-90: 항아쿠아포린4 항체검사와 얼음검사 신설
+mohw-notice-2017-222: 항아쿠아포린4 항체검사의 분류번호 변경
+mohw-notice-2019-109: 항아쿠아포린4 항체 유세포분석법 신설
+mohw-notice-2021-111: 항MOG 항체 유세포분석법 신설
+hira-act-table-2019: 2019년 1월 항아쿠아포린4 항체검사와 얼음검사 수가
+mfds-device-2018000085: PRIMARY-O 품목허가 · 제허18-9호
+mfds-device-2019002459: BIO Intubation Set 품목인증 · 제인19-4334호
+mfds-device-2022001642: Nunchaku 품목인증 · 수인22-4178호
+mfds-device-2022005362: INNOSELF-L 품목허가 · 제허22-711호

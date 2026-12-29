@@ -182,6 +182,12 @@ try {
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
+        await page.fill("#search", "2018-256");
+        const toric = page.locator("#mohw-notice-2018-248");
+        assert(await toric.isVisible());
+        assert.equal(await page.locator("#mohw-notice-2018-256").count(), 0);
+        assert.equal(await toric.locator(".files a").count(), 3);
+        assert.match(await toric.locator("h2 a").getAttribute("href"), /list_no=346823&seq=1/);
         await page.fill("#search", "2026-261");
         assert(await visible("#mohw-notice-2026-261"));
         await page.locator('[data-cfilter="case"]').click();
@@ -310,11 +316,35 @@ try {
         await strabCaseLink.click();
         assert(await visible("#references li#file-hira-strabismus-20151028:target"));
         await fit();
+      } else if (slug === "neuro-oph") {
+        await page.selectOption("#indication", "disease:nmosd");
+        await page.fill("#as-of", "2017-06-01");
+        await page.check("#known");
+        const fee = page.locator("#fee-c5071006-2017");
+        assert.match(await fee.innerText(), /345.21점/);
+        assert.match(
+          await fee.locator('a[href*="apndBrdBltNo=6406"]').innerText(),
+          /심평원 수가파일/,
+        );
+        assert.doesNotMatch(await fee.innerText(), /연결된 심의사례 없음/);
+        assert.match(await page.locator("#fee-c5071-base-2017").innerText(), /313.83점/);
+        await page.fill("#as-of", "2026-03-05");
+        const reading = await page.locator("#reading-d8101-2026").innerText();
+        assert.match(reading, /판독소견서.*경우에만 산정/);
+        assert.doesNotMatch(reading, /연결된 심의사례 없음/);
       } else if (slug === "glaucoma") {
         await page.selectOption("#indication", "disease:ocular_hypertension");
         assert(await visible("#omidenepag-oht"));
         await fit();
       } else if (slug === "cataract-refractive") {
+        const corrections = await page.locator(
+          '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',
+        ).allTextContents();
+        assert.equal(corrections.length, 2);
+        for (const label of corrections) assert.match(label, /제2018-256호/);
+        assert.match(await page.locator("#iol-bi0200eb .state").innerText(), /비급여 목록 \(2026-12-01 기준\)/);
+        await page.fill("#as-of", "2018-12-01");
+        assert.match(await page.locator("#iol-bi0200eb-start .state").innerText(), /비급여 등재 \(2018-12-01부터\)/);
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");

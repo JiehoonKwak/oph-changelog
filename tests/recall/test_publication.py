@@ -506,6 +506,25 @@ def test_rpe65_review_volumes_are_separate_from_repeat_response_assessments(snap
         }
 
 
+@pytest.mark.parametrize("procedure", ["proc:aqp4_antibody", "proc:mog_antibody"])
+def test_antibody_reading_is_a_condition_even_before_the_2026_book(snapshot, procedure):
+    with closing(readonly(snapshot)) as db:
+        for known in (date(2026, 3, 4), date(2026, 3, 5)):
+            results = as_of(db, date(2026, 1, 1), known_at=known, entity_id=procedure)
+            condition, = (
+                row for row in results["assertions"]
+                if row["qualifiers"].get("scope") == "specialist_reading"
+            )
+            assert "경우에만 산정" in condition["summary_ko"]
+            facts = [ev["structured_payload"] for ev in condition["evidence"]]
+            assert any(
+                fact.get("requires_specialist_report") and fact["specialist_reading_pct"] == 10
+                for fact in facts
+            )
+            assert all(ev["published_at"] <= known.isoformat() for ev in condition["evidence"])
+            assert (condition["observed_at"] == "2026-03-05") == (known == date(2026, 3, 5))
+
+
 def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepancy(snapshot):
     with closing(readonly(snapshot)) as db:
         def lookup(day, known):

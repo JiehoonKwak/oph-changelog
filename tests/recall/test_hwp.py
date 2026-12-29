@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -12,6 +13,7 @@ from oph_changelog.parsers.hira_hwp import (
     parse_tables,
     split_clauses,
 )
+from oph_changelog.signals import parse_notice
 
 TESTS = Path(__file__).resolve().parents[1]
 CACHE = TESTS.parent / "synced/raw-cache"
@@ -23,6 +25,26 @@ CURRENT = CACHE / "extra-hwp/mohw_2026_222.hwpx"
 @pytest.fixture
 def grid():
     return json.loads((TESTS / "fixtures/hwp_drug.json").read_text())
+
+
+def test_mixed_notice_zip_keeps_the_drug_annex_locator(tmp_path, grid, monkeypatch):
+    path = tmp_path / "notices.zip"
+    annex = "제2024-130호 별지. 신설 및 변경 급여기준.hwp"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("고시문.hwp", b"notice")
+        archive.writestr(annex, b"criteria")
+        archive.writestr("질의응답.hwp", b"qa")
+
+    def export_tables(command):
+        assert Path(command[-1]).read_bytes() == b"criteria"
+        return json.dumps(grid).encode()
+
+    monkeypatch.setattr(
+        "oph_changelog.parsers.hira_hwp.subprocess.check_output", export_tables
+    )
+    parsed = parse_notice(path)
+    assert parsed["kind"] == "hwp"
+    assert parsed["clauses"][0]["locator"] == f"{annex} · table[0]/row[1]/col[1]"
 
 
 @pytest.mark.parametrize("source", ["fixture"] + (["hira"] if HIRA.exists() else []))

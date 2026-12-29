@@ -145,6 +145,7 @@ class PolicyEvent(Record):
         "administrative_prenotice",
         "hira_guideline",
         "hira_case_review",
+        "hira_off_label",
         "hira_drug_committee",
         "mohw_health_policy_committee",
         "hira_fee_material",
@@ -300,7 +301,7 @@ class Facts(Record):
     tubes_per_day: PositiveInt | None = None
     initial_doses: PositiveInt | None = None
     switch_limit_nonresponders: PositiveInt | None = None
-    outcome: Literal["approved", "denied"] | None = None
+    outcome: Literal["approved", "partially_approved", "denied"] | None = None
     review_stage: Literal["prior_authorization", "appeal"] | None = None
     case_count: PositiveInt | None = None
     met_criterion_count: Annotated[int, Field(ge=0)] | None = None
@@ -320,6 +321,10 @@ class Facts(Record):
         Annotated[str, Field(pattern=r"^[가-힣]+[0-9]+(?:-[0-9]+)?$")]
     ] | None = None
     edi_act_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{4}$")] | None = None
+    # A fee code includes the calculation suffix. A five-character act code does not.
+    edi_fee_code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]{7,8}$")] | None = None
+    specialist_reading_pct: Annotated[int, Field(gt=0, le=100)] | None = None
+    requires_specialist_report: bool | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
     primary_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     additional_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
@@ -360,7 +365,7 @@ class EvidenceItem(Record):
         if any(s.artifact_sha256 != self.artifact_sha256 for s in self.claim_spans):
             raise ValueError("span digest mismatch")
         facts = self.structured_payload
-        if self.layer == "hira_precedent" and not facts.outcome:
+        if self.layer == "hira_precedent" and facts.outcome not in ("approved", "denied"):
             raise ValueError("missing precedent outcome")
         if facts.review_stage and (self.layer != "hira_precedent" or not facts.case_count):
             raise ValueError("missing review outcome or case count")

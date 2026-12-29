@@ -168,6 +168,23 @@ def test_dme_knowledge_and_treatment_clocks(db):
     assert all(e["role"] == "support" for e in historical["evidence"])
     assert "HbA1c" not in dme(date(2024, 6, 30))["summary_ko"]
     assert "HbA1c" in dme(date(2024, 7, 1))["summary_ko"]
+    # The June 28 distribution predates both corrected attachments.
+    july = date(2024, 7, 1)
+    assert "HbA1c" not in dme(july, date(2024, 6, 27))["summary_ko"]
+    issued = dme(july, date(2024, 6, 28))
+    assert "HbA1c" in issued["summary_ko"]
+    assert [e["published_at"] for e in issued["evidence"]] == ["2024-06-28"]
+    for day in (
+        date(2023, 10, 1),
+        date(2024, 4, 1),
+        date(2024, 5, 1),
+        date(2024, 10, 1),
+        date(2024, 12, 1),
+        date(2026, 11, 1),
+    ):
+        warnings = " ".join(dme(day, day)["pitfall_warnings"])
+        assert "위축" in warnings
+        assert ("HbA1c" in warnings) == (day >= date(2024, 7, 1))
     for day in (treatment, date(2024, 7, 23), date(2024, 8, 30), date(2027, 1, 1)):
         result = dme(day)
         assert result["gap_flags"] == ["precedent_denial_despite_cutoff"]
