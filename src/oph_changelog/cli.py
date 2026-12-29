@@ -258,7 +258,7 @@ def _diff_clauses(args):
 def _show_plan(plan):
     print(
         f"D1 dry run | {len(plan.upserts)} upserts | {len(plan.deletes)} deletes | "
-        f"{plan.estimated_writes}/{MAX_WRITES} estimated writes including indexes"
+        f"{plan.total_writes}/{MAX_WRITES} estimated writes including indexes and schema"
     )
 
 

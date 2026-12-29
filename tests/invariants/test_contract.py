@@ -366,6 +366,22 @@ def test_live_indexes_count_when_a_fresh_snapshot_needs_fewer_writes(
         assert delta(current).estimated_writes == 2
 
 
+def test_d1_budget_includes_schema_even_without_row_changes(tmp_path, monkeypatch):
+    previous = tmp_path / "before.db"
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute("CREATE TABLE fees(code TEXT PRIMARY KEY) WITHOUT ROWID")
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(
+            "CREATE TABLE fees(code TEXT PRIMARY KEY, start TEXT, end TEXT) WITHOUT ROWID"
+        )
+        monkeypatch.setattr("oph_changelog.verify.MAX_WRITES", 1)
+        with pytest.raises(ValueError, match="D1 budget exceeded: 2"):
+            delta(current, previous)
+        current.execute("CREATE INDEX by_start ON fees(start)")
+        with pytest.raises(ValueError, match="D1 budget exceeded: 3"):
+            delta(current)
+
+
 def test_abort_actual_oversize_plan():
     budget(50_000)
     with closing(sqlite3.connect(":memory:")) as db:

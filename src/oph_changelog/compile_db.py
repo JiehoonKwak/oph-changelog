@@ -19,6 +19,7 @@ from .verify import budget, validate
 DB = Path("build/oph-changelog.db")
 
 # Store new tables in their primary index. Existing D1 tables retain their layout.
+# Entity search reads evidence_entities by entity_id, so cluster the bridge in that order.
 SCHEMA = """
 CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT) WITHOUT ROWID;
 CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities) WITHOUT ROWID;
@@ -27,7 +28,7 @@ CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIM
 CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT) WITHOUT ROWID;
 CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER) WITHOUT ROWID;
 CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT) WITHOUT ROWID;
-CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id)) WITHOUT ROWID;
+CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(entity_id,evidence_id)) WITHOUT ROWID;
 CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal)) WITHOUT ROWID;
 CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role)) WITHOUT ROWID;
@@ -40,7 +41,6 @@ CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(ind
 CREATE INDEX IF NOT EXISTS idx_artifacts_event_id ON artifacts(event_id);
 CREATE INDEX IF NOT EXISTS idx_artifacts_source_id ON artifacts(source_id,retrieved_at DESC);
 CREATE INDEX IF NOT EXISTS idx_evidence_artifact_id ON evidence(artifact_id);
-CREATE INDEX IF NOT EXISTS idx_evidence_entities_entity_id ON evidence_entities(entity_id,evidence_id);
 CREATE INDEX IF NOT EXISTS idx_events_issued_at ON events(issued_at DESC,event_id);
 CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name COLLATE NOCASE,entity_id);
 CREATE INDEX IF NOT EXISTS idx_entities_ko ON entities(ko COLLATE NOCASE);
@@ -207,6 +207,11 @@ class Delta:
     deletes: list[str]
     migrations: list[str] = field(default_factory=list)
     estimated_writes: int = 0
+    schema_writes: int = 0
+
+    @property
+    def total_writes(self):
+        return self.estimated_writes + self.schema_writes
 
     @property
     def count(self):
@@ -432,6 +437,10 @@ def delta(
             writes = _writes_per_row(db, "prior" if previous else "main", table)
             result.estimated_writes += (result.count - initial_count) * writes
             budget(result.estimated_writes)
+            # Local D1 reports one write per ADD COLUMN and two per new table
+            # plus one per additional index (including a rowid table's PK).
+            result.schema_writes += len(missing_cols) if previous else 1 + writes
+        budget(result.total_writes)
     finally:
         if previous:
             db.execute("DETACH DATABASE prior")
