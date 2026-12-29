@@ -33,12 +33,14 @@ const { placeholder } = Astro.props;
   const rows = Array.from(
     document.querySelectorAll<HTMLElement>("[data-search]"),
   ).map((el) => ({ el, terms: normalize(el.dataset.search + el.textContent) }));
-  input.addEventListener("input", () => {
+  function syncSearch() {
     const term = normalize(input.value);
     let count = 0;
     for (const { el, terms } of rows) {
-      el.hidden =
+      const hiddenBySearch =
         !terms.includes(term) || (!term && el.hasAttribute("data-extra"));
+      el.dataset.searchHidden = hiddenBySearch ? "1" : "";
+      el.hidden = Boolean(el.dataset.searchHidden || el.dataset.filterHidden);
       if (!el.hidden) count++;
     }
     result.textContent = count
@@ -50,5 +52,7 @@ const { placeholder } = Astro.props;
         "hidden",
         !group.querySelector("[data-search]:not([hidden])"),
       );
-  });
+  }
+  input.addEventListener("input", syncSearch);
+  document.addEventListener("oph:filter-changed", syncSearch);
 </script>
