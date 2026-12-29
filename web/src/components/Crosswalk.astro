@@ -19,7 +19,13 @@ const states = {
 };
 const indications = [...new Set(rules.map((a) => a.indication_entity_id))];
 const initial = subjects[topic.subspecialty] || indications[0];
-const presets = datePresetsFor(rules, topic.as_of);
+const presetDates = Object.fromEntries(
+  indications.map((id) => [
+    id,
+    datePresetsFor(rules.filter((a) => a.indication_entity_id === id), topic.as_of),
+  ]),
+);
+const presets = [...new Set(Object.values(presetDates).flat())].sort();
 
 const subjectIds = [...new Set(rules.map((a) => a.subject_entity_id))];
 const groups = [
@@ -62,6 +68,8 @@ const trackShort = {
               type="button"
               class="preset-btn"
               data-preset={d}
+              data-for={indications.filter((id) => presetDates[id].includes(d)).join(" ")}
+              hidden={!presetDates[initial].includes(d)}
               aria-pressed={d === topic.as_of ? "true" : "false"}
             >
               {d}
@@ -122,6 +130,9 @@ const trackShort = {
                           <article
                             id={a.assertion_id}
                             data-indication={a.indication_entity_id}
+                            data-subject={entities[subjId].names.ko}
+                            data-track={a.track}
+                            data-gap={a.gap_flags.includes("label_without_reimbursement") || undefined}
                             data-from={a.valid_from}
                             data-to={a.valid_to}
                             data-end={a.end_observed_at}
@@ -226,11 +237,46 @@ const trackShort = {
   );
   const all = (selector: string) =>
     document.querySelectorAll<HTMLElement>(selector);
+  // The summary uses the same visible rules, case decisions and citations as the table.
+  function showBrief(articles: NodeListOf<HTMLElement>) {
+    const brief = document.querySelector<HTMLElement>("#topic-brief")!;
+    const choices = Array.from(articles, (article) => {
+      const denied = !!article.querySelector(".cases .warning:not([hidden])");
+      const uncertain = !!article.querySelector(".state.warning");
+      const priority = article.hasAttribute("data-gap")
+        ? 4
+        : denied
+          ? 3
+          : uncertain
+            ? 2
+            : Number(article.dataset.track === "hira_coverage");
+      return { article, denied, uncertain, priority };
+    }).sort((a, b) => b.priority - a.priority);
+    brief.replaceChildren();
+    brief.hidden = !choices.length;
+    for (const { article, denied, uncertain } of choices.slice(0, 3)) {
+      const item = document.createElement("li");
+      const subject = document.createElement("span");
+      subject.className = denied ? "em-danger" : uncertain ? "em-warn" : "em-ok";
+      subject.textContent = article.dataset.subject!;
+      item.append(subject, " — ", article.querySelector("p")!.textContent!);
+      const source = article.querySelector<HTMLAnchorElement>(".citations a:not([hidden])");
+      if (source) {
+        const link = source.cloneNode(false) as HTMLAnchorElement;
+        link.textContent = "원문 ↗";
+        item.append(" ", link);
+      }
+      brief.append(item);
+    }
+  }
+
   function showDay() {
     const day = date.value;
     const cutoff = known.checked ? day : "9999-12-31";
-    for (const btn of presets)
+    for (const btn of presets) {
+      btn.hidden = !btn.dataset.for!.split(" ").includes(indication.value);
       btn.setAttribute("aria-pressed", String(btn.dataset.preset === day));
+    }
     for (const el of all("[data-published]"))
       el.hidden = el.dataset.published! > cutoff;
     for (const el of all(".cases span"))
@@ -244,17 +290,6 @@ const trackShort = {
         !!(to && to < day && (!end || end <= cutoff)) ||
         !!(observed && observed > cutoff);
     }
-    const brief = document.querySelector<HTMLElement>("#topic-brief");
-    if (brief) {
-      let shown = 0;
-      for (const li of brief.querySelectorAll<HTMLElement>("[data-brief-item]")) {
-        if (!li.hidden) {
-          shown++;
-          if (shown > 3) li.hidden = true;
-        }
-      }
-      brief.hidden = shown === 0;
-    }
     for (const tr of all("[data-subject-row]"))
       tr.hidden = !tr.querySelector("article:not([hidden])");
     for (const col of ["ev", "hira", "rwp"]) {
@@ -264,7 +299,9 @@ const trackShort = {
       for (const cell of all(`.crosswalk [data-col="${col}"]`))
         cell.hidden = !hasAny;
     }
-    const n = all(".crosswalk article:not([hidden])").length;
+    const shown = all(".crosswalk article:not([hidden])");
+    showBrief(shown);
+    const n = shown.length;
     document.querySelector("#range")!.textContent = !day
       ? "진료일을 입력하세요."
       : n
