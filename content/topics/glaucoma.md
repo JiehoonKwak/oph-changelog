@@ -42,11 +42,15 @@ EX-PRESS는 방수유출관삽입술용 재료다. 2020년 12월 행위코드 SZ
 - iStent는 1,049,400원에서 1,070,380원으로, iStent inject는 1,364,220원에서 1,391,500원으로 올랐다. {{material-i0601073-2026}} {{material-i0601173-2026}}
 - XEN GEL IMPLANT는 1,272,000원에서 1,297,440원으로, EX-PRESS는 583,000원에서 594,660원으로 올랐다. {{material-i0602093-2026}} {{material-i0603009-2026}}
 
-선별급여 중분류표와 환율 조정표만으로 PRESERFLO MicroShunt와 Hydrus의 개별 품목 등재 여부를 확인할 수 없다. 비급여로 단정해서도 안 된다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+심평원 2026년 4월 27일과 12월 1일 기준 목록에서 iStent·iStent inject·XEN은 모두 본인부담률 50% 칸에만 표시돼 있다. 세 품목에 80%를 적용하지 않는다. 실제 청구 시에는 진료일에 적용되는 고시를 확인한다. {{stent-product-copay}} {{schlemm-copay}} {{subconj-copay}}
+
+두 목록에서 PRESERFLO MicroShunt와 Hydrus의 개별 품목코드는 확인하지 못했다. 이 결과만으로 비급여라고 단정할 수 없다. {{preserflo-product-gap}} {{hydrus-product-gap}}
 
 ## 녹내장 밸브 급여중지 예정일
 
-FCI GLAUCOMA VALVE(I0601001, S4-2000·S4-2050)의 급여중지일은 2027년 6월 1일이다. 고시 제2026-240호는 2026년 12월 1일부터 시행됐지만, 별지 6의 급여중지 품목은 각 행의 적용일을 따른다. 다른 밸브나 스텐트는 제품코드별로 확인해야 한다. {{valve-i0601001-suspension}}
+심평원 2026년 12월 목록에서 FCI GLAUCOMA VALVE(I0601001, S4-2000·S4-2050)의 상한금액은 개당 378,190원이고 적용 종료일은 2027년 5월 31일이다. {{valve-i0601001-december}}
+
+이 제품의 급여중지일은 2027년 6월 1일이다. 고시 제2026-240호는 2026년 12월 1일부터 시행됐지만, 별지 6의 급여중지 품목은 각 행의 적용일을 따른다. 다른 밸브나 스텐트는 제품코드별로 확인해야 한다. {{valve-i0601001-suspension}}
 
 ## 백내장 동시수술과 진행성 녹내장의 5년 결과
 
