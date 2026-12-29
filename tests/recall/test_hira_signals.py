@@ -67,8 +67,18 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     assert {
         item.structured_payload.edi_act_code
         for item in catalog.evidence.values()
-        if item.structured_payload.relative_points and item.structured_payload.edi_act_code
+        if item.structured_payload.edi_act_code
     } <= requested_acts
+    # Some fees (e.g. FST) identify the act on the procedure, not in the payload.
+    assert {
+        code
+        for entity in catalog.entities.values()
+        if entity.entity_type == "procedure"
+        for key, code in entity.external_ids.items()
+        if key.startswith("edi_") or key == "hira_procedure_code"
+    } <= requested_acts
+    # Both routes share the MIGS entity and appear only in the coverage notice.
+    assert {"S5038", "S5039"} <= requested_acts
     assert "S5121" in result["errors"]["hira_fee_api"]
     rows = {row["code"]: row for row in result["signals"]}
     assert rows.keys() == {"S5070", "EZ796", "641105770", "I0601073", "I0201073", "I0201013"}
