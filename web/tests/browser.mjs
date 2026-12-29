@@ -394,9 +394,18 @@ try {
         await page.fill("#as-of", "2024-01-01");
         await page.selectOption("#fee-tier", "종합병원");
         assert.match(await history.last().innerText(), /2024-01-01[\s\S]*—\s*—/);
+        // Admission-day amounts and notice points have different historical coverage.
+        await page.selectOption("#points-code", "C05100");
+        await page.selectOption("#points-tier", "의원");
         await page.fill("#as-of", "2021-12-31");
         assert(!(await visible("#fee-chart")));
+        assert.deepEqual(
+          await page.locator(pointRows + " td:first-of-type").allTextContents(),
+          ["12,273.89", "12,209.70"],
+        );
+        await page.fill("#as-of", "2019-12-31");
         assert(!(await visible("#points-chart")));
+        assert(await visible("#cataract-drg-points-2019"));
       }
       if (path.startsWith("/topics/")) {
         await page.locator(".note").first().click();

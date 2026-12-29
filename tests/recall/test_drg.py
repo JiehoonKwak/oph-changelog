@@ -160,7 +160,7 @@ def test_annual_drg_points_match_cited_cells_and_daily_table(snapshot, catalog):
     }
     expected = {
         (f"{year}-01-01", code, tier)
-        for year in range(2022, 2028)
+        for year in range(2020, 2028)
         for code in ("C05100", "C05101")
         for tier in ("상급종합", "종합병원", "병원", "의원")
     }
