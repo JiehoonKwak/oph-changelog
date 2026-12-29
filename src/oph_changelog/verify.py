@@ -252,6 +252,7 @@ def _assertions(c):
             else:
                 _require(
                     e.layer == a.track
+                    or (a.track == "hira_coverage" and e.layer == "fee_schedule")
                     or (
                         a.track == "real_world_practice"
                         and e.layer in {"legal", "clinical_evidence"}

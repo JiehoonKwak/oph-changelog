@@ -105,10 +105,18 @@ async function getCrosswalk(
       }
       const evidence: {
         role: string;
-        structured_payload: { outcome?: string };
+        structured_payload: { outcome?: string; crt_min_um?: number; crt_um?: number };
       }[] = JSON.parse(rule.evidence);
       const precedents = evidence.filter((e) => e.role === "precedent");
-      const denial = precedents.some((e) => e.structured_payload.outcome === "denied");
+      const denial = precedents.some(
+        ({ structured_payload: c }) =>
+          c.outcome === "denied" &&
+          evidence.some(
+            (e) =>
+              e.role === "support" &&
+              (c.crt_um ?? 0) >= (e.structured_payload.crt_min_um ?? Infinity),
+          ),
+      );
       return {
         ...rule,
         evidence,
