@@ -1,5 +1,5 @@
 ---
-import { homeMatrixRows, humanUrl, citationLabel } from "../data.js";
+import { homeMatrixRows, humanUrl, citationLabel, labels } from "../data.js";
 const rows = homeMatrixRows();
 const pageSize = 12;
 const cats = [
@@ -58,16 +58,19 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
       <tbody>
         {
           rows.map((r, idx) => {
-            const cat = majorSet.has(r.subspecialty) ? r.subspecialty : "other";
+            const categories = r.topics.map(({ subspecialty }) => majorSet.has(subspecialty) ? subspecialty : "other");
             return (
               <>
                 <tr
                   class="matrix-row"
                   data-mid={r.id}
                   data-search={r.terms}
-                  hidden={idx >= pageSize}
+                  data-procedure={r.procedureCode}
+                  data-historic={r.historicalDate}
+                  data-search-hidden={r.historicalDate ? "1" : undefined}
+                  hidden={idx >= pageSize || !!r.historicalDate}
                   aria-controls={"detail-" + r.id}
-                  data-cat={cat}
+                  data-cat={categories.join(" ")}
                   data-gap={r.isGap ? "true" : "false"}
                   aria-expanded="false"
                   tabindex="0"
@@ -76,6 +79,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                     <strong>{r.subjectName}</strong>
                     <span class="chev" aria-hidden="true">▾</span>
                     <span class="sub">{r.indicationName}</span>
+                    {r.historicalDate && <span class="sub">과거 자료 · {r.historicalDate} 기준</span>}
                   </td>
                   {[
                     { label: "Evidence", status: r.ev },
@@ -128,9 +132,11 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                       <div>
                         <div class="detail-k">출처</div>
                         <div class="detail-links">
-                          <a href={"/topics/" + r.topicId + "/#" + r.items[0].rule.assertion_id}>
-                            {r.deptLabel} →
-                          </a>
+                          {r.topics.map((topic) => (
+                            <a href={"/topics/" + topic.topic_id + "/#" + r.items[0].rule.assertion_id}>
+                              {labels[topic.subspecialty]} →
+                            </a>
+                          ))}
                           {r.files.slice(0, 3).map((f) => (
                             <a href={humanUrl(f)} target="_blank" rel="noopener">
                               {citationLabel(f)} ↗
@@ -200,7 +206,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
   function applyMatrixFilter() {
     for (const tr of mRows) {
       const show =
-        (activeCat === "all" || tr.dataset.cat === activeCat) &&
+        (activeCat === "all" || tr.dataset.cat!.split(" ").includes(activeCat)) &&
         (!onlyCaution?.checked || tr.dataset.gap === "true");
       tr.dataset.filterHidden = show ? "" : "1";
     }
