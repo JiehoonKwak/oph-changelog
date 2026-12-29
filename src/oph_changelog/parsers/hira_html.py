@@ -29,7 +29,7 @@ class Notice:
 
 def attachment_version(filename: str) -> int:
     """A revision suffix belongs to one attachment, independent of the post title."""
-    revision = re.search(r"(재*)수정(?![가-힣])\s*(\d*)", filename)
+    revision = re.search(r"(재*)(?:수정|정정)(?![가-힣])\s*(\d*)", filename)
     return 1 + int(revision[2] or (1 + len(revision[1]))) if revision else 1
 
 
