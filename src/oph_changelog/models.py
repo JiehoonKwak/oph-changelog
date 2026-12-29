@@ -315,6 +315,7 @@ class Facts(Record):
     relative_points: Annotated[float, Field(gt=0)] | None = None
     weekly_max: PositiveInt | None = None
     annual_max: PositiveInt | None = None
+    bilateral_claim_limit: PositiveInt | None = None
     minimum_duration_minutes: PositiveInt | None = None
     minimum_field_degrees: Annotated[int, Field(gt=0, le=360)] | None = None
     initial_diagnostic_max: PositiveInt | None = None

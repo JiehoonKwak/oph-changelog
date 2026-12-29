@@ -193,6 +193,7 @@ const trackShort = {
                                     return (
                                       <a
                                         data-published={file.published_at}
+                                        data-case-id={id}
                                         class:list={{ warning: denied }}
                                         href={humanUrl(file)}
                                         target="_blank"
@@ -255,23 +256,33 @@ const trackShort = {
   function showBrief(articles: NodeListOf<HTMLElement>) {
     const brief = document.querySelector<HTMLElement>("#topic-brief")!;
     const choices = Array.from(articles, (article) => {
-      const denied = !!article.querySelector(".cases .warning:not([hidden])");
+      const denials = Array.from(
+        article.querySelectorAll<HTMLElement>(".cases .warning:not([hidden])"),
+        (link) => link.dataset.caseId!,
+      ).sort().join("|");
       const uncertain = !!article.querySelector(".state.warning");
       const priority = article.hasAttribute("data-gap")
         ? 4
-        : denied
+        : denials
           ? 3
           : uncertain
             ? 2
             : Number(article.dataset.track === "hira_coverage");
-      return { article, denied, uncertain, priority };
+      return { article, denials, uncertain, priority };
     }).sort((a, b) => b.priority - a.priority);
     brief.replaceChildren();
     brief.hidden = !choices.length;
-    for (const { article, denied, uncertain } of choices.slice(0, 3)) {
+    // Several tests can share the exact same published denial cases.
+    const seen = new Set<string>();
+    for (const { article, denials, uncertain } of choices) {
+      if (brief.childElementCount === 3) break;
+      if (denials && !article.hasAttribute("data-gap")) {
+        if (seen.has(denials)) continue;
+        seen.add(denials);
+      }
       const item = document.createElement("li");
       const subject = document.createElement("span");
-      subject.className = denied ? "em-danger" : uncertain ? "em-warn" : "em-ok";
+      subject.className = denials ? "em-danger" : uncertain ? "em-warn" : "em-ok";
       subject.textContent = article.dataset.subject!;
       item.append(subject, " — ", article.querySelector("p")!.textContent!);
       const source = article.querySelector<HTMLAnchorElement>(".citations a:not([hidden])");

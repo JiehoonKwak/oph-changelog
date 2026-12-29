@@ -279,6 +279,10 @@ try {
         const brief2026 = await page.locator("#topic-brief").innerText();
         assert.match(brief2026, /129,300/);
         assert.doesNotMatch(brief2026, /139,400/);
+        // ERG and VEP share both cataract cases, leaving room for the IOL amount.
+        for (const id of ["cataract-preop-erg-2019", "cataract-preop-vep"])
+          assert.equal(await page.locator("#" + id + " .cases a.warning:visible").count(), 2);
+        assert.equal(await page.locator("#topic-brief .em-danger").count(), 2);
         await page.uncheck("#known");
         await page.fill("#as-of", "2027-01-01");
         await page.locator(".jump").click();
