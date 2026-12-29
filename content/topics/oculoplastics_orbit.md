@@ -17,6 +17,11 @@ entity_ids:
   - disease:ocular_motility_disorder
   - proc:orbital_tumor_biopsy
   - disease:orbital_tumor
+  - device:lacrimal_intubation_set
+  - disease:lacrimal_drainage_disorder
+  - proc:congenital_nld_opening
+  - disease:congenital_nasolacrimal_duct_obstruction
+  - proc:endoscopic_lacrimal_stent
 as_of: 2027-01-01
 title_ko: 갑상선안병증 치료 선택과 안검하수 수술 기준
 summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테페자주의 국내 허가 범위와 대조한다. 안검하수 수술은 원인별로 시야장애를 입증해야 하는 경우를 구분한다.
@@ -51,6 +56,18 @@ summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테�
 안와종양을 절제해 생검했다면 안와종양제거술 중 단순 수술(자523가)을 준용한다. 진단을 위한 침생검이나 절개생검은 각각 표재성 기타부위 항목인 나850가(3), 나853가(3)을 적용한다. {{orbital-biopsy-excision}} {{orbital-biopsy-diagnosis}} {{act-s5231-2026}} {{act-c8506-2026}} {{act-c8532-2026}}
 
 안와 MRI의 진단 기준에는 눈물샘·외안근·시신경을 포함한 안와종양이 들어간다. 안와 림프증식성 질환도 여기에 포함한다. {{orbit-mri-tumor-77}} {{orbit-mri-tumor-229}}
+
+## 누관스텐트 재료가 인정되는 수술
+
+눈물배출 장애가 있어 눈물길을 열어 두기 위해 삽관 재료를 쓴 경우, 2019년 기준은 누소관성형술, 누낭절개술, 레이저 누낭 및 비루관 절개술, 누관튜브법, 내시경하 누관스텐트 삽입술, 누낭비강문합술을 열거했다. 2023년 9월 1일 선천성비루관폐색개방술(자553)이 추가됐다. {{intubation-criteria-2019}} {{intubation-criteria-2023}} {{congenital-intubation-2023}}
+
+내시경하 누관스텐트 삽입술(자552-1)의 수가표에는 사용한 스텐트와 삽관 세트 등을 별도 산정한다는 주가 붙어 있다. 수술 점수와 재료 1개당 상한금액을 구분한다. {{act-s5525-2026}} {{act-s5530-2026}} {{intubation-criteria-2023}}
+
+## 누관 삽관 세트의 가격 변경과 급여중지
+
+2026년 4월 27일 환율 조정 후 누관스텐트 재료 15품목 중 12품목의 상한금액은 1개당 105,650원이었다. 같은 이름의 제품도 코드에 따라 금액이 다를 수 있다. {{lacrimal-i0201001-2026}} {{lacrimal-i0201002-2026}} {{lacrimal-i0201004-2026}} {{lacrimal-i0201011-2026}} {{lacrimal-i0201014-2026}} {{lacrimal-i0201024-2026}} {{lacrimal-i0201073-2026}} {{lacrimal-i0201101-2026}} {{lacrimal-i0201124-2026}} {{lacrimal-i0201146-2026}} {{lacrimal-i0201201-2026}} {{lacrimal-i0201246-2026}} {{lacrimal-i0201301-2026}} {{lacrimal-i0201318-2026}} {{lacrimal-i0201419-2026}}
+
+INNOSELF-L(I0201073)은 2027년 1월 1일에 상한금액이 110,920원에서 105,650원으로 내렸다. EAGLE LABORATORIES의 LACRIMAL INTUBATION SET(I0201318)은 2027년 6월 1일부터 급여가 중지된다. 같은 품명의 다른 코드까지 중지되는 것은 아니다. {{lacrimal-i0201073-2026}} {{lacrimal-i0201073-2027}} {{lacrimal-i0201318-2026}} {{lacrimal-i0201318-suspension}}
 
 ## 신경근접합부 질환 감별을 위한 얼음검사
 
