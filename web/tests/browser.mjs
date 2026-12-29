@@ -356,6 +356,9 @@ try {
         assert.match(reading, /판독소견서.*경우에만 산정/);
         assert.doesNotMatch(reading, /연결된 심의사례 없음/);
       } else if (slug === "glaucoma") {
+        await page.selectOption("#indication", "disease:poag");
+        const registry = page.locator('#preserflo-registry .citations a').filter({ hasText: "NCT01881425" });
+        assert.equal(await registry.getAttribute("href"), "https://clinicaltrials.gov/study/NCT01881425");
         await page.selectOption("#indication", "disease:ocular_hypertension");
         assert(await visible("#omidenepag-oht"));
         await fit();

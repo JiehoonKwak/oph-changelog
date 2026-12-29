@@ -514,5 +514,10 @@
   "acts/2020-127-1.hwp": "mohw-2020-127-glaucoma",
   "acts/2020-150-1.hwp": "mohw-2020-150-glaucoma",
   "acts/hira-mmc-0387.html": "hira-mitomycin-0387",
-  "acts/BZ202608113877543.pdf": "hira-criteria-book-2026-07"
+  "acts/BZ202608113877543.pdf": "hira-criteria-book-2026-07",
+  "migs/34051211.xml": "pubmed-34051211",
+  "migs/34329772.xml": "pubmed-34329772",
+  "migs/verified/NCT01881425.json": "NCT01881425",
+  "migs/37769852.xml": "pubmed-37769852",
+  "migs/40912402.xml": "pubmed-40912402"
 }
