@@ -389,8 +389,8 @@ class _HttpFailure(RuntimeError):
         self.body = body
 
 
-def _http_get(url: str, *, timeout: float = 20.0) -> str:
-    """Fetch text using system curl with strict OS TLS verification (handles Korean gov CAs)."""
+def fetch_bytes(url: str, *, timeout: float = 20.0) -> bytes:
+    """Use system TLS trust and preserve the original bytes for attachment digests."""
     proc = subprocess.run(
         [
             "curl",
@@ -398,6 +398,8 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "-g",
             "-sS",
             "-L",
+            "--proto",
+            "=https",
             "--fail-with-body",
             "--write-out",
             "\n%{http_code}",
@@ -411,15 +413,25 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "-",
         ],
         # Pass URLs on stdin so credentials stay out of process listings.
-        input=f"url = {json.dumps(url, ensure_ascii=False)}\n",
+        input=f"url = {json.dumps(url, ensure_ascii=False)}\n".encode(),
         capture_output=True,
-        text=True,
         check=False,
     )
-    body, _, status = (proc.stdout or "").rpartition("\n")
+    body, _, status = proc.stdout.rpartition(b"\n")
     if proc.returncode:
-        raise _HttpFailure(proc.returncode, int(status or 0), body)
+        raise _HttpFailure(
+            proc.returncode, int(status or 0), body.decode(errors="replace")
+        )
     return body
+
+
+def _http_get(url: str, *, timeout: float = 20.0) -> str:
+    return (
+        fetch_bytes(url, timeout=timeout)
+        .decode()
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:

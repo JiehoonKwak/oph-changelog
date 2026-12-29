@@ -70,7 +70,10 @@ def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatc
     def fail(argv, **kwargs):
         commands.append(argv)
         return CompletedProcess(
-            argv, 22, stdout=f"{url}\n403", stderr=f"curl failed for {url}"
+            argv,
+            22,
+            stdout=f"{url}\n403".encode(),
+            stderr=f"curl failed for {url}".encode(),
         )
 
     monkeypatch.setattr(signals.subprocess, "run", fail)
@@ -89,7 +92,7 @@ def test_openfda_empty_window_is_distinct_from_missing_endpoint(monkeypatch):
     )
 
     def request(argv, **kwargs):
-        return CompletedProcess(argv, 22, stdout=next(responses))
+        return CompletedProcess(argv, 22, stdout=next(responses).encode())
 
     monkeypatch.setattr(signals.subprocess, "run", request)
     assert signals._fetch_openfda_drugs(date.today(), 5) == []
