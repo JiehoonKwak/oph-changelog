@@ -32,7 +32,7 @@ CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence
 CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
 CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
-PRIMARY KEY(code_system,code,facility_tier,effective_from,copay_rate_pct,time_modifier,stay_days));
+PRIMARY KEY(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from,facility_tier)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(indication_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_artifacts_event_id ON artifacts(event_id);
@@ -43,7 +43,6 @@ CREATE INDEX IF NOT EXISTS idx_events_issued_at ON events(issued_at DESC,event_i
 CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name COLLATE NOCASE,entity_id);
 CREATE INDEX IF NOT EXISTS idx_entities_ko ON entities(ko COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_entities_en ON entities(en COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS idx_fees_code_system ON fees(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from);
 CREATE INDEX IF NOT EXISTS idx_specialties_subspecialty ON specialties(subspecialty,entity_id);
 CREATE INDEX IF NOT EXISTS idx_assertion_evidence_evidence_id ON assertion_evidence(evidence_id);
 """
@@ -200,6 +199,7 @@ class Delta:
     upserts: list[str]
     deletes: list[str]
     migrations: list[str] = field(default_factory=list)
+    estimated_writes: int = 0
 
     @property
     def count(self):
@@ -332,6 +332,15 @@ def _check_failed_source_retention(
         db.execute("DETACH DATABASE retention")
 
 
+def _storage(db, schema, table, keys):
+    """Stable scan order and conservative D1 writes per changed record."""
+    clustered = db.execute(f"PRAGMA {schema}.table_list({table})").fetchone()[4]
+    indexes = list(db.execute(f"PRAGMA {schema}.index_list({table})"))
+    # WITHOUT ROWID stores the table itself in its primary index.
+    writes = 1 + len(indexes) - clustered
+    return (keys if clustered else ["rowid"]), writes
+
+
 def delta(
     db: sqlite3.Connection,
     previous: Path | None = None,
@@ -349,7 +358,9 @@ def delta(
             _check_failed_source_retention(db, retention_baseline or previous)
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
-            keys = [r[1] for r in info if r[5]]
+            keys = [r[1] for r in sorted(info, key=lambda col: col[5]) if r[5]]
+            order, writes = _storage(db, "main", table, keys)
+            initial_count = result.count
             updates = ",".join(f"{r[1]}=excluded.{r[1]}" for r in info if not r[5])
             conflict = "UPDATE SET " + updates if updates else "NOTHING"
             columns = [r[1] for r in info]
@@ -377,22 +388,27 @@ def delta(
                 select += (
                     f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
                 )
-            for values in db.execute(select + " ORDER BY n.rowid"):
+            order_by = ",".join(f"n.{k}" for k in order)
+            for values in db.execute(select + f" ORDER BY {order_by}"):
                 result.upserts.append(
                     f"INSERT INTO {table} ({cols}) VALUES ({','.join(values)}) ON CONFLICT({','.join(keys)}) DO {conflict};"
                 )
             if previous:
+                # Adding columns in place leaves each existing index untouched.
+                order, writes = _storage(db, "prior", table, keys)
+                order_by = ",".join(f"p.{k}" for k in order)
                 match = " AND ".join(f"n.{k} IS p.{k}" for k in keys)
                 quoted = ",".join(f"quote(p.{k})" for k in keys)
                 for values in db.execute(
                     f"SELECT {quoted} FROM prior.{table} p WHERE NOT EXISTS "
-                    f"(SELECT 1 FROM main.{table} n WHERE {match}) ORDER BY p.rowid"
+                    f"(SELECT 1 FROM main.{table} n WHERE {match}) ORDER BY {order_by}"
                 ):
                     where = " AND ".join(
                         f"{k}={v}" for k, v in zip(keys, values, strict=True)
                     )
                     result.deletes.append(f"DELETE FROM {table} WHERE {where};")
-            budget(result.count)
+            result.estimated_writes += (result.count - initial_count) * writes
+            budget(result.estimated_writes)
     finally:
         if previous:
             db.execute("DETACH DATABASE prior")

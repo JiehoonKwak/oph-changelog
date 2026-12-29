@@ -13,7 +13,7 @@ from .freshness import SOURCES_PATH, check_sources
 from .models import Specialty, Tier
 from .personal_overlay import personal_query
 from .signals import SOURCE_REGISTRY, diff_clauses, fetch_signals, parse_notice
-from .verify import check_cache, scan_tree, verify_snapshot
+from .verify import MAX_WRITES, check_cache, scan_tree, verify_snapshot
 
 
 def _parser():
@@ -241,7 +241,8 @@ def _diff_clauses(args):
 
 def _show_plan(plan):
     print(
-        f"D1 dry run | {len(plan.upserts)} upserts | {len(plan.deletes)} deletes | {plan.count}/50000 rows"
+        f"D1 dry run | {len(plan.upserts)} upserts | {len(plan.deletes)} deletes | "
+        f"{plan.estimated_writes}/{MAX_WRITES} estimated writes including indexes"
     )
 
 

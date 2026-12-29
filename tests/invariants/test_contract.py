@@ -245,6 +245,25 @@ def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(snapshot):
         assert "omidenepag-oht" in oht_ids
 
 
+def test_live_indexes_count_when_a_fresh_snapshot_needs_fewer_writes(
+    tmp_path, monkeypatch
+):
+    previous = tmp_path / "live.db"
+    table = "CREATE TABLE fees(code TEXT, day INTEGER, PRIMARY KEY(code, day))"
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute(table)
+        live.execute("CREATE INDEX by_day ON fees(day)")
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(table + " WITHOUT ROWID")
+        current.execute("INSERT INTO fees VALUES ('C05100', 1), ('C05101', 1)")
+        current.commit()
+        # The two rows need two writes in a new clustered table but six in the live layout.
+        monkeypatch.setattr("oph_changelog.verify.MAX_WRITES", 5)
+        with pytest.raises(ValueError, match="D1 budget exceeded: 6"):
+            delta(current, previous)
+        assert delta(current).estimated_writes == 2
+
+
 def test_abort_actual_oversize_plan():
     budget(50_000)
     with closing(sqlite3.connect(":memory:")) as db:
