@@ -73,9 +73,11 @@ def test_rvo_versions_and_separate_tracks(db):
     earlier = as_of(db, date(2026, 2, 25), entity_id="drug:aflibercept_8mg")[
         "assertions"
     ]
-    assert {(a["track"], a["indication_entity_id"]) for a in earlier} == {
-        ("mfds_label", "disease:namd"),
-        ("mfds_label", "disease:dme"),
+    assert {(a["track"], a["indication_entity_id"], a["status"]) for a in earlier} == {
+        ("mfds_label", "disease:namd", "verified"),
+        ("mfds_label", "disease:dme", "verified"),
+        ("hira_coverage", "disease:namd", "unverified_gap"),
+        ("hira_coverage", "disease:dme", "unverified_gap"),
     }
     assert not as_of(
         db,
@@ -92,6 +94,35 @@ def test_rvo_versions_and_separate_tracks(db):
     ]
     namd = a2_coverage(namd_rows)
     assert namd["evidence"][0]["change_kind"] == "carry_forward"
+
+
+def test_eylea_8mg_coverage_is_form_specific(db):
+    def coverage(entity, day):
+        rows = as_of(db, day, entity_id=entity)["assertions"]
+        return {
+            a["indication_entity_id"]: a for a in rows if a["track"] == "hira_coverage"
+        }
+
+    vial = "drug:aflibercept_8mg_vial"
+    assert not coverage(vial, date(2024, 9, 30))
+    first = coverage(vial, date(2024, 10, 1))
+    assert first.keys() == {"disease:namd", "disease:dme"}
+    for rule in first.values():
+        assert rule["status"] == "verified"
+        assert {e["artifact_id"] for e in rule["evidence"]} == {
+            "mohw-2024-186",
+            "mohw-186-vial-basis",
+            "mohw-189-notice",
+            "list-2024-189",
+        }
+    assert (
+        coverage(vial, date(2026, 11, 1))["disease:rvo"]["status"] == "unverified_gap"
+    )
+    pfs = "drug:aflibercept_8mg"
+    assert not coverage(pfs, date(2025, 12, 31))
+    listed = coverage(pfs, date(2026, 1, 1))
+    assert listed.keys() == first.keys()
+    assert all(a["status"] == "unverified_gap" for a in listed.values())
 
 
 def test_revisions_and_search(db):

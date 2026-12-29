@@ -41,7 +41,11 @@ def test_vabysmo_pfs_listing_and_criteria(snapshot):
                 "disease:dme",
                 "disease:rvo",
             }
-        rows = [a for a in pfs(date(2026, 4, 1)) if a["track"] == "hira_coverage"]
+        coverage = [a for a in pfs(date(2026, 4, 1)) if a["track"] == "hira_coverage"]
+        (gap,) = [a for a in coverage if a["indication_entity_id"] == "disease:rvo"]
+        assert gap["status"] == "unverified_gap"
+        assert gap["gap_flags"] == ["label_without_reimbursement"]
+        rows = [a for a in coverage if a["status"] == "verified"]
     assert {a["assertion_id"] for a in rows} == {"vabysmo-pfs-namd", "vabysmo-pfs-dme"}
     for rule in rows:
         citations = {e["evidence_id"]: e for e in rule["evidence"]}
