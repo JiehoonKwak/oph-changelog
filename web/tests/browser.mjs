@@ -246,6 +246,9 @@ try {
         await page.fill("#as-of", "2024-03-29");
         assert(await visible("#oct-indications .cases summary"));
         await page.selectOption("#indication", "disease:rpe65_ird");
+        const eligibility = page.locator(".guide article p").filter({ hasText: "장기 추적조사 이행 동의서" });
+        assert.match(await eligibility.innerText(), /6개월.*감염.*황반 수술.*평생 한 번/);
+        assert.equal(await eligibility.locator("a.note").getAttribute("href"), "#file-mohw-2024-20-drugs");
         const appeal = page.locator("p").filter({ hasText: "2025년 2월에 공개된 두 건" });
         assert.equal(await appeal.locator("a.note").getAttribute("href"), "#file-hira-rpe65-20250227");
         const luxturna = page.locator("#rpe65-coverage .cases");
@@ -264,6 +267,10 @@ try {
         assert(!(await visible("#rpe65-response-202609")));
         await page.fill("#as-of", "2026-09-17");
         assert(await visible("#rpe65-response-202609"));
+        const series = page.locator(".crosswalk article[id^=rpe65-response-]:visible");
+        assert.deepEqual(await series.evaluateAll((items) => items.map((node) => node.dataset.from)),
+          ["2024-10-31", "2025-08-29", "2026-03-31", "2026-09-17"]);
+        assert.match(await series.first().locator(".citations").innerText(), /2024-10-31.*성과평가/);
         assert.equal(await decisions.innerText(), "심의 결과 · 승인 8건 · 불승인 3건 · 이의신청 기각 1건");
         await fit();
         await page.uncheck("#known");

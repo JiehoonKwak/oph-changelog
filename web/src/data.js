@@ -221,6 +221,13 @@ export function citationLabel(file) {
     const label = /\.pdf$/i.test(file.filename_raw) ? "AJCC 부위별 판본표" : "ACS 개정 안내";
     return label + " " + file.published_at;
   }
+  if (
+    e.event_type === "hira_case_review" &&
+    Object.values(events).some((other) =>
+      other !== e && other.event_type === e.event_type &&
+      other.lifecycle_dates.issued_at === e.lifecycle_dates.issued_at
+    )
+  ) return eventLabel(e) + " · " + e.title_ko.split(" · ")[0];
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;
