@@ -10,20 +10,24 @@ from oph_changelog import signals
 
 
 def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
-    monkeypatch,
+    monkeypatch, catalog,
 ):
     monkeypatch.setenv("DATA_GO_KR_KEY", "fixture+only")
     paths = set()
+    requested_acts = set()
 
     def get(url, *, timeout):
         parsed = urlsplit(url)
         paths.add(parsed.path.rsplit("/", 1)[-1])
         query = dict(parse_qsl(parsed.query))
+        if "mdfeeCd" in query:
+            requested_acts.add(query["mdfeeCd"])
         rows = ""
         if query.get("mdfeeCd") == "S5070":
             rows = (
                 "<item><mdfeeCd>S5070</mdfeeCd><korNm>유리체내주입술/</korNm>"
-                "<adtStaDd>20260101</adtStaDd><payTpCd>급여</payTpCd></item>"
+                "<adtStaDd>20260101</adtStaDd><payTpCd>급여</payTpCd>"
+                "<cvalPnt>1379.02</cvalPnt><unprc1>131830</unprc1></item>"
                 "<item><mdfeeCd>S5070001</mdfeeCd><korNm>유리체내주입술/제2의수술</korNm></item>"
             )
         if query.get("mdfeeCd") == "S5121":
@@ -34,6 +38,15 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
             rows = (
                 "<item><mcatCd>I0601073</mcatCd><mdivCd>250098</mdivCd>"
                 "<itmNm>ISTENT</itmNm><payTpNm>급여</payTpNm></item>"
+            )
+        if query.get("mdivCd") == "090009":
+            # A suspended product still carries a nonzero unit price in the master.
+            rows = (
+                "<item><mcatCd>I0201073</mcatCd><mdivCd>090009</mdivCd>"
+                "<itmNm>INNOSELF-L</itmNm><payTpNm>급여</payTpNm>"
+                "<mxUnprc>110920</mxUnprc><unit>1EA</unit></item>"
+                "<item><mcatCd>I0201013</mcatCd><mdivCd>090009</mdivCd>"
+                "<payTpNm>급여중지</payTpNm><mxUnprc>97720</mxUnprc><unit>1EA</unit></item>"
             )
         if query.get("itmNm") == "아일리아":
             rows = (
@@ -51,10 +64,22 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
         "getDiagnossMdfeeList",
         "getPaymentNonPaymentList1.2",
     }
+    assert {
+        item.structured_payload.edi_act_code
+        for item in catalog.evidence.values()
+        if item.structured_payload.relative_points and item.structured_payload.edi_act_code
+    } <= requested_acts
     assert "S5121" in result["errors"]["hira_fee_api"]
     rows = {row["code"]: row for row in result["signals"]}
-    assert rows.keys() == {"S5070", "EZ796", "641105770", "I0601073"}
+    assert rows.keys() == {"S5070", "EZ796", "641105770", "I0601073", "I0201073", "I0201013"}
+    assert rows["I0201073"]["listed_ceiling_krw"] == 110920
+    assert rows["I0201073"]["unit"] == "1EA"
+    assert "effective_from" not in rows["I0201073"]
+    assert rows["I0201013"]["pay_type"] == "급여중지"
+    assert "listed_ceiling_krw" not in rows["I0201013"]
     assert rows["S5070"]["effective_from"] == "2026-01-01"
+    assert rows["S5070"]["api_relative_points"] == 1379.02
+    assert "listed_ceiling_krw" not in rows["S5070"]
     assert rows["641105770"]["effective_from"] == "2016-10-01"
     assert rows["641105770"]["pay_type"] == "삭제"
     assert rows["I0601073"]["title"] == "ISTENT"
@@ -95,6 +120,32 @@ def test_hira_drug_master_finds_biosimilars_without_oncology_or_deleted_prices(m
         "665600191": 726,
         "E01631541": None,
     }
+
+
+def test_glaucoma_combination_signals_exclude_unrelated_brand_matches(monkeypatch):
+    monkeypatch.setenv("DATA_GO_KR_KEY", "fixture+only")
+    # The same substring occurs in a single-agent eyedrop and a systemic injection.
+    medicines = (
+        ("651203651", "에스솝점안액_(5mL)", "538300COS"),
+        ("665600181", "트루솝점안액(도르졸라미드염산염)", "148830COS"),
+        ("664001562", "비아트리스이솝틴주5밀리그램", "247630BIJ"),
+        ("643903652", "듀얼콥점안액_(10mL)", "538400COS"),
+        ("670606201", "코도르에스점안액_(0.4mL)", "541900COS"),
+    )
+
+    def get(url, *, timeout):
+        term = dict(parse_qsl(urlsplit(url).query))["itmNm"]
+        rows = "".join(
+            f"<item><mdsCd>{code}</mdsCd><itmNm>{title}</itmNm>"
+            f"<gnlNmCd>{ingredient}</gnlNmCd><payTpNm>급여</payTpNm></item>"
+            for code, title, ingredient in medicines
+            if term in title
+        )
+        return f"<response><resultCode>00</resultCode><items>{rows}</items></response>"
+
+    monkeypatch.setattr(signals, "_http_get", get)
+    report = signals.fetch_signals(only={"hira_drug_price_api"})
+    assert {s["code"] for s in report["signals"]} == {"651203651", "643903652", "670606201"}
 
 
 def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatch):
