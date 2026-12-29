@@ -62,7 +62,7 @@
 {"entity_id":"drug:dorzolamide_timolol_pf","entity_type":"drug_product","names":{"ko":"무보존제 도르졸라미드·티몰롤 복합점안제","en":"Preservative-free dorzolamide/timolol eye drops","aliases_ko":["무방부제 도르졸라미드·티몰롤 복합점안제"]},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:eculizumab","entity_type":"drug_ingredient","names":{"ko":"에쿨리주맙","en":"Eculizumab"},"subspecialties":["neuro_oph"]}
 {"entity_id":"drug:eydenzelt","entity_type":"drug_product","subspecialties":["retina"],"names":{"ko":"아이덴젤트","en":"Eydenzelt","aliases_ko":["아이덴젤트프리필드시린지"]}}
-{"entity_id":"drug:faricimab","entity_type":"drug_ingredient","names":{"ko":"파리시맙","en":"Faricimab"},"subspecialties":["retina"]}
+{"entity_id":"drug:faricimab","entity_type":"drug_ingredient","names":{"ko":"파리시맙","en":"Faricimab","aliases_ko":["바비스모"],"aliases_en":["Vabysmo"]},"subspecialties":["retina"]}
 {"entity_id":"drug:faricimab_pfs","entity_type":"drug_product","names":{"ko":"바비스모프리필드시린지주","en":"Vabysmo prefilled syringe","aliases_ko":["바비스모 PFS"],"aliases_en":["Vabysmo PFS"]},"subspecialties":["retina"]}
 {"entity_id":"drug:faricimab_vial","entity_type":"drug_product","names":{"ko":"바비스모주","en":"Vabysmo vial"},"subspecialties":["retina"]}
 {"entity_id":"drug:latanoprost","entity_type":"drug_ingredient","names":{"ko":"라타노프로스트","en":"Latanoprost"},"subspecialties":["glaucoma"]}
@@ -109,3 +109,4 @@
 {"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:fundus_photography","entity_type":"procedure","names":{"ko":"기본 안저촬영","en":"Fundus photography"},"subspecialties":["retina","glaucoma"]}
 {"entity_id":"disease:ocular_hypertension","entity_type":"disease","names":{"ko":"고안압증","en":"Ocular hypertension"},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:brolucizumab","entity_type":"drug_ingredient","names":{"ko":"브롤루시주맙","en":"Brolucizumab","aliases_ko":["비오뷰","비오뷰프리필드시린지"],"aliases_en":["Beovu"]},"subspecialties":["retina"]}
