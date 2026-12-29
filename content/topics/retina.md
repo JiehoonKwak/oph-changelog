@@ -5,6 +5,7 @@ entity_ids:
   - disease:namd
   - disease:amd
   - disease:dme
+  - disease:cme
   - disease:rvo
   - disease:brvo
   - disease:crvo
@@ -23,6 +24,7 @@ entity_ids:
   - drug:faricimab_pfs
   - drug:faricimab_vial
   - drug:ranibizumab
+  - drug:triamcinolone_acetonide
   - drug:bevacizumab
   - drug:avastin
   - proc:intravitreal_injection
@@ -120,6 +122,8 @@ summary_ko: 아일리아·루센티스·바비스모·비오뷰의 급여 횟수
 **승인** · 2025년 10월 공개 자료에는 망막하액이 지속되거나 중심황반두께가 증가해 시력 상실 위험이 있는 중심장액맥락망막병증에 아일리아주사 2 mg(바이알), 루센티스주, 루센비에스 프리필드시린지를 쓸 수 있도록 승인한 사례가 각각 한 건 있다. {{offlabel-eylea-csc}} {{offlabel-lucentis-csc}} {{offlabel-lucenbs-csc}}
 
 같은 자료에서 제1형 미숙아망막병증에 루센티스를 신청한 네 건과 성인 중심성 망막염 환자의 혈관 누출에 따른 황반부종에 루센비에스를 신청한 한 건도 승인됐다. {{offlabel-lucentis-rop-2020}} {{offlabel-lucentis-rop-2023}} {{offlabel-lucenbs-retinitis}}
+
+2026년 12월 29일 공개된 자료에는 2024년 접수된 마카이드주(트리암시놀론 아세토니드) 신청 2건이 추가됐다. 여러 질환을 묶은 1건은 습성 나이관련황반변성·낭포황반부종·포도막염만 부분승인됐고, 함께 신청한 망막혈관폐쇄질환은 제출 근거에서 확인되지 않아 제외됐다. {{offlabel-triamcinolone-partial-2024}} 반면 안약으로 조절되지 않는 후안부 염증 동반 비감염성 포도막염과 anti-VEGF 치료에 불응성인 망막정맥폐쇄 황반부종에 유리체내 4 mg 또는 테논낭하 20 mg(최소 3개월 간격)을 신청한 다른 1건은 승인됐다. {{offlabel-triamcinolone-refractory-2024}}
 
 ## 병적근시의 맥락막신생혈관
 
