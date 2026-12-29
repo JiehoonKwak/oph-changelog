@@ -170,7 +170,7 @@ const trackShort = {
                             {coverage && (
                               <div class="cases">
                                 <CaseList>
-                                  {groupCases && <summary>검사별 심의 결과</summary>}
+                                  {groupCases && <summary>심의 결과</summary>}
                                   {a.linked_precedent_ids.map((id) => {
                                     const file = fileFor(id);
                                     const facts = evidence[id].structured_payload;
@@ -302,7 +302,7 @@ const trackShort = {
           links.length > denied && "인정 " + (links.length - denied) + "건",
           denied && "불인정 " + denied + "건",
         ];
-        fold.querySelector("summary")!.textContent = "검사별 심의 결과 · " + counts.filter(Boolean).join(" · ");
+        fold.querySelector("summary")!.textContent = "심의 결과 · " + counts.filter(Boolean).join(" · ");
       }
     }
     for (const el of all("[data-from]")) {
