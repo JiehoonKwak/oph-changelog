@@ -1,5 +1,5 @@
 ---
-import { fees, artifacts } from "../data.js";
+import { fees, artifacts, humanUrl } from "../data.js";
 const { rows, assumptions } = fees;
 const base = rows[0];
 const codes = [...new Set(rows.map((r) => r.code))];
@@ -32,9 +32,8 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
 <section class="fee" aria-labelledby="daily-fee">
   <h2 id="daily-fee">입원일수별 포괄수가</h2>
   <p class="meta">
-    <span>{base.effective_from} ~ {base.effective_to}</span> · <span
-      >{base.time_modifier} 시간대 · 본인부담 {base.copay_rate_pct}% 표</span
-    >
+    <span>{base.effective_from} ~ {base.effective_to}</span>,{" "}
+    <span>{base.time_modifier} 시간대, 본인부담 {base.copay_rate_pct}% 표</span>
   </p>
   <p class="outside">선택한 진료일의 일자별 수가표가 없습니다.</p>
   <div
@@ -43,55 +42,60 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
     data-to={base.effective_to}
   >
     <div class="controls">
-      <label
-        >질병군 <select id="code"
-          >{codes.map((code) => <option>{code}</option>)}</select
-        ></label
-      >
-      <label
-        >입원일수 <select id="days"
-          >{days.map((day) => <option value={day}>{day}일</option>)}</select
-        ></label
-      >
+      <label>
+        질병군
+        <select id="code">
+          {codes.map((code) => <option>{code}</option>)}
+        </select>
+      </label>
+      <label>
+        입원일수
+        <select id="days">
+          {days.map((day) => <option value={day}>{day}일</option>)}
+        </select>
+      </label>
     </div>
-    <table id="fee-chart" data-rows={JSON.stringify(chartRows)}>
-      <caption>기관 종별 부담액 비교 (원)</caption>
-      <thead
-        ><tr
-          ><th>종별</th><th class="insurer">보험자</th><th class="patient"
-            >본인</th
-          ><th>총액</th></tr
-        ></thead
-      >
-      <tbody
-        >{
-          rows
-            .filter((r) => r.code === codes[0] && r.stay_days === days[0])
-            .map((r) => (
-              <>
-                <tr class="values">
-                  <th scope="row">{r.facility_tier}</th>
-                  <>
-                    <td>{r.insurer_krw.toLocaleString("ko-KR")}</td>
-                    <td>{r.patient_krw.toLocaleString("ko-KR")}</td>
-                    <td>{r.total_krw.toLocaleString("ko-KR")}</td>
-                  </>
-                </tr>
-                <tr class="bars" aria-hidden="true">
-                  <td colspan="4">
-                    <svg width="100%" height="14">
-                      <>
-                        <rect class="insurer" height="14" />
-                        <rect class="patient" height="14" />
-                      </>
-                    </svg>
-                  </td>
-                </tr>
-              </>
-            ))
-        }</tbody
-      >
-    </table>
+    <div class="table-wrap">
+      <table id="fee-chart" data-rows={JSON.stringify(chartRows)}>
+        <caption>기관 종별 부담액 비교 (원)</caption>
+        <thead>
+          <tr>
+            <th>종별</th>
+            <th class="insurer">보험자</th>
+            <th class="patient">본인</th>
+            <th>총액</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            rows
+              .filter((r) => r.code === codes[0] && r.stay_days === days[0])
+              .map((r) => (
+                <>
+                  <tr class="values">
+                    <th scope="row">{r.facility_tier}</th>
+                    <>
+                      <td>{r.insurer_krw.toLocaleString("ko-KR")}</td>
+                      <td>{r.patient_krw.toLocaleString("ko-KR")}</td>
+                      <td>{r.total_krw.toLocaleString("ko-KR")}</td>
+                    </>
+                  </tr>
+                  <tr class="bars" aria-hidden="true">
+                    <td colspan="4">
+                      <svg width="100%" height="12">
+                        <>
+                          <rect class="insurer" height="12" />
+                          <rect class="patient" height="12" />
+                        </>
+                      </svg>
+                    </td>
+                  </tr>
+                </>
+              ))
+          }
+        </tbody>
+      </table>
+    </div>
     <p class="meta" id="fee-status" role="status"></p>
     {
       comparisons.map((clinic) => (
@@ -100,7 +104,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
           data-code={clinic.code}
           hidden={clinic.code !== base.code}
         >
-          <strong>점수로 계산한 금액과의 차이</strong>　{clinic.code} 의원{" "}
+          <strong>점수로 계산한 금액과의 차이</strong> {clinic.code} 의원{" "}
           {clinic.stay_days}일 기준으로 수가표의 {won(clinic.total_krw)}은
           기준점수 {clinic.base_points.toLocaleString("ko-KR")}점에{" "}
           {clinic.conversion_factor_krw}원을 곱해 반올림한{" "}
@@ -111,12 +115,19 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       ))
     }
     <details>
-      <summary>계산 가정과 원표 위치</summary><p>
+      <summary>계산 가정과 원표 위치</summary>
+      <p>
         {assumptions.formula}
         {assumptions.scope}
         {assumptions.exclusions}
       </p>
-      <a href={artifacts[base.artifact_id].source_url}>심평원 일자별 수가표</a>
+      <a
+        href={humanUrl(artifacts[base.artifact_id])}
+        target="_blank"
+        rel="noopener"
+      >
+        심평원 일자별 수가표 원문 ↗
+      </a>
       <ul id="cells"></ul>
     </details>
   </div>
@@ -159,10 +170,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       cells.append(item);
     });
     document.querySelector("#fee-status")!.textContent =
-      code.value +
-      " · 입원 " +
-      days.value +
-      "일 · 막대 길이는 종별 총액에 비례합니다.";
+      `${code.value}, 입원 ${days.value}일, 막대 길이는 종별 총액에 비례합니다.`;
   }
   code.addEventListener("change", draw);
   days.addEventListener("change", draw);

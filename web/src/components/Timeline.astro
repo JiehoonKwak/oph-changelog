@@ -7,6 +7,7 @@ import {
   keyword,
   topics,
   labels,
+  humanUrl,
 } from "../data.js";
 import Files from "./Files.astro";
 const { compact = false } = Astro.props;
@@ -17,19 +18,41 @@ const latest = grouped
         e.event_type,
       ),
   )
-  .slice(0, 5);
+  .slice(0, 6);
+
+function eventCategory(type) {
+  if (["mohw_notice", "hira_guideline", "law_revision"].includes(type))
+    return "notice";
+  if (["hira_case_review", "court_ruling"].includes(type)) return "case";
+  return "evidence";
+}
+function stageTag(e) {
+  if (e.event_type === "hira_case_review")
+    return { cls: "em-danger", text: "심의사례" };
+  if (e.event_type === "court_ruling")
+    return { cls: "em-warn", text: "판결" };
+  if (e.lifecycle_stage === "proposal_open")
+    return { cls: "em-warn", text: "행정예고" };
+  if (e.hasSubstantive) return { cls: "em-ok", text: "실질 개정" };
+  if (e.carryOnly) return { cls: "muted", text: "단순 이월" };
+  return { cls: "em-ok", text: eventTypes[e.event_type] };
+}
 ---
 
-<ol class:list={["timeline", { compact }]}>
+<ol class:list={["timeline", { compact }]} id={compact ? undefined : "changelog-list"}>
   {
     grouped.map((e) => {
       const { issued_at, effective_from } = e.lifecycle_dates;
       const links = topics.filter((t) => related(e, t));
+      const tag = stageTag(e);
+      const srcUrl = e.primary ? humanUrl(e.primary) : null;
       return (
         <li
           id={e.event_id}
           hidden={compact && !latest.includes(e)}
           data-extra={(compact && !latest.includes(e)) || undefined}
+          data-cat={eventCategory(e.event_type)}
+          data-carry-only={e.carryOnly ? "true" : "false"}
           data-search={
             e.event_id +
             " " +
@@ -43,16 +66,45 @@ const latest = grouped
           }
         >
           <div class="event-date">
-            <time>{issued_at}</time>{" "}
-            {e.notice_number ? eventLabel(e) : eventTypes[e.event_type]}
+            <span class={tag.cls}>{tag.text}</span>
+            <time>{issued_at}</time>
+            {
+              (e.notice_number || eventTypes[e.event_type] !== tag.text) && (
+                <span>
+                  {e.notice_number ? eventLabel(e) : eventTypes[e.event_type]}
+                </span>
+              )
+            }
           </div>
           {compact ? (
-            <a class="short" href={"/changelog/#" + e.event_id}>
-              {e.title}
-            </a>
+            <>
+              <a class="short" href={"/changelog/#" + e.event_id}>
+                {e.title}
+              </a>
+              <div class="compact-links">
+                {srcUrl && (
+                  <a href={srcUrl} target="_blank" rel="noopener">
+                    공식 원문 ↗
+                  </a>
+                )}
+                {links[0] && (
+                  <a href={"/topics/" + links[0].topic_id + "/"}>
+                    {labels[links[0].subspecialty]} 기준서 →
+                  </a>
+                )}
+              </div>
+            </>
           ) : (
             <>
-              <h2>{e.title}</h2>
+              <h2>
+                {srcUrl ? (
+                  <a href={srcUrl} target="_blank" rel="noopener">
+                    {e.title} ↗
+                  </a>
+                ) : (
+                  e.title
+                )}
+              </h2>
               {issued_at !== effective_from && (
                 <p class="meta">시행일 {effective_from}</p>
               )}
@@ -74,9 +126,14 @@ const latest = grouped
                   <summary>원문과 첨부 {e.files.length}건</summary>
                   <Files files={e.files} />
                 </details>
+                {srcUrl && (
+                  <a href={srcUrl} target="_blank" rel="noopener">
+                    대표 원문 ↗
+                  </a>
+                )}
                 {links.map((t) => (
                   <a href={"/topics/" + t.topic_id + "/"}>
-                    {labels[t.subspecialty]}
+                    {labels[t.subspecialty]} →
                   </a>
                 ))}
               </div>

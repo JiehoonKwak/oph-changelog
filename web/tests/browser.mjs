@@ -67,12 +67,50 @@ try {
           });
       }
       if (path === "/") {
+        assert(await visible("#home-matrix"));
+        const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
+        assert(allRows >= 4, "Home matrix should render multiple clinical rows");
+        await page.locator('[data-mgap="gap"]').click();
+        const gapRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
+        assert(gapRows >= 2 && gapRows <= allRows, "Gap filter should keep only gap/trap rows");
+        assert(
+          await page.locator("#home-matrix tr.matrix-row:visible", { hasText: "백내장수술" }).isVisible(),
+          "Court-warning cataract row must remain visible under gap/trap filter",
+        );
+        await page.locator('[data-mgap="all"]').click();
+        await page.locator("#home-matrix tr.matrix-row").nth(1).click();
+        assert.equal(
+          await page.locator("#home-matrix tr.matrix-row").nth(1).getAttribute("aria-expanded"),
+          "true",
+        );
+        const matrixText = await page.locator("#home-matrix").innerText();
+        assert.doesNotMatch(matrixText, /급여 확인/, "Verified HIRA facts must not claim positive reimbursement blindly");
+        const drnoonRow = page.locator("#home-matrix tr.matrix-row", { hasText: "인공지능 기반 안저영상 선별 소프트웨어" });
+        if (await drnoonRow.count()) {
+          assert.match(await drnoonRow.first().innerText(), /비급여 등재/);
+        }
+        const atropineRow = page.locator("#home-matrix tr.matrix-row", { hasText: "저농도 아트로핀" });
+        if (await atropineRow.count()) {
+          assert.match(await atropineRow.first().innerText(), /적응증 외/);
+        }
         await page.fill("#search", "2026-222");
-        assert(await visible('a[href="/topics/retina/"]'));
+        assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));
         await page.fill("#search", "");
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
+        assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
+        await page.fill("#search", "2026-261");
+        assert(await visible("#mohw-notice-2026-261"));
+        await page.locator('[data-cfilter="case"]').click();
+        assert(!(await visible("#mohw-notice-2026-261")));
+        assert.equal(await page.locator("#changelog-list > li:visible").count(), 0);
+        await page.locator('[data-cfilter="notice"]').click();
+        assert(await visible("#mohw-notice-2026-261"));
+        await page.locator('[data-cfilter="all"]').click();
+        await page.fill("#search", "");
+        await page.check("#hide-carry");
+        await page.uncheck("#hide-carry");
         const drg = page.locator("#mohw-notice-2026-261");
         await drg.locator("summary").click();
         for (const n of ["12423", "12448"])
@@ -84,21 +122,26 @@ try {
           );
         await fit();
       } else if (slug === "retina") {
-        await page.fill("#as-of", "2026-10-15");
+        await page.locator('[data-preset="2026-10-31"]').click();
         assert(await visible("#rvo-2024"));
         assert(!(await visible("#rvo-2026")));
-        await page.fill("#as-of", "2026-11-05");
+        await page.locator('[data-preset="2026-11-01"]').click();
         assert(!(await visible("#rvo-2024")));
         assert.match(
           await page.locator("#rvo-2026:visible").innerText(),
           /CRVO/,
         );
         assert(await visible("#hira-8"));
+        await page.check("#topic-hide-carry");
+        assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
+        await page.uncheck("#topic-hide-carry");
         await page.selectOption("#indication", "disease:dme");
         await page.fill("#as-of", "2022-08-19");
         assert(await visible("#dme-2022 .warning"));
         await page.check("#known");
         assert(!(await visible("#dme-2022 .warning")));
+        assert(!(await visible(".changes .denial")), "Future 2024 denial box must hide on 2022 known-at cutoff");
+        assert(!(await visible("#topic-diff-table")), "Future 2026 amendment diff must hide on 2022 known-at cutoff");
         const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();
         assert(await dmeCaseLink.isVisible(), "DME denial paragraph must cite hira-dme case artifact");
         await dmeCaseLink.click();
@@ -118,6 +161,9 @@ try {
         await page.fill("#as-of", "2026-06-01");
         await page.check("#known");
         assert(await visible("#cataract-iol-2026"), "June 2026 cutoff must show 2026 IOL deduction");
+        const brief2026 = await page.locator("#topic-brief").innerText();
+        assert.match(brief2026, /129,300/);
+        assert.doesNotMatch(brief2026, /139,400/);
         await page.uncheck("#known");
         await page.fill("#as-of", "2027-01-01");
         await page.locator(".jump").click();
