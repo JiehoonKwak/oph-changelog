@@ -534,7 +534,8 @@ def recheck_attachments(c: Catalog, artifact_ids: list[str]):
             failures.append(f"{key}: expected a direct attachment")
             continue
         try:
-            raw = fetch_bytes(a.source_url)
+            # Full HIRA workbooks can take longer than the 20s signal probe.
+            raw = fetch_bytes(a.source_url, timeout=120)
             digest = sha256(raw).hexdigest()
         except (RuntimeError, OSError) as exc:
             failures.append(f"{key}: {exc}")
