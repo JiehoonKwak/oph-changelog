@@ -709,6 +709,26 @@ _HIRA_QUERIES = {
 }
 
 
+def _master_amounts(source_id: str, item: ET.Element) -> dict[str, Any]:
+    if source_id == "hira_fee_api":
+        points = float(item.findtext("cvalPnt") or 0)
+        return {"api_relative_points": points} if points > 0 else {}
+
+    drug = source_id == "hira_drug_price_api"
+    ceiling = int(item.findtext("mxCprc" if drug else "mxUnprc") or 0)
+    if ceiling <= 0:
+        return {}
+    amounts: dict[str, Any] = {"listed_ceiling_krw": ceiling}
+    unit = item.findtext("unit")
+    # For a drug, HIRA splits the priced package between nomNm and unit.
+    # Material units are already complete (e.g. 1EA), even for 전규격.
+    if unit and not drug:
+        amounts["unit"] = unit
+    elif unit and (size := item.findtext("nomNm")):
+        amounts["unit"] = size + unit
+    return amounts
+
+
 def _fetch_hira_master(
     spec: SourceSpec, timeout: float, errors: dict[str, str]
 ) -> list[dict[str, Any]]:
@@ -751,16 +771,7 @@ def _fetch_hira_master(
                     row["effective_from"] = date.fromisoformat(start).isoformat()
                 # Suspended materials can retain their former price in the API.
                 if row["pay_type"] == "급여":
-                    if spec.source_id == "hira_fee_api":
-                        points = float(item.findtext("cvalPnt") or 0)
-                        if points > 0:
-                            row["api_relative_points"] = points
-                    else:
-                        ceiling = int(item.findtext("mxCprc") or item.findtext("mxUnprc") or 0)
-                        if ceiling > 0:
-                            row["listed_ceiling_krw"] = ceiling
-                            if unit := item.findtext("unit"):
-                                row["unit"] = unit
+                    row.update(_master_amounts(spec.source_id, item))
                 out.setdefault((code, start), row)
         except (RuntimeError, ET.ParseError, ValueError) as exc:
             failures.append(f"{term} ({exc})")

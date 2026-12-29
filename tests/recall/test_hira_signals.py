@@ -44,7 +44,7 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
             rows = (
                 "<item><mcatCd>I0201073</mcatCd><mdivCd>090009</mdivCd>"
                 "<itmNm>INNOSELF-L</itmNm><payTpNm>급여</payTpNm>"
-                "<mxUnprc>110920</mxUnprc><unit>1EA</unit></item>"
+                "<nomNm>전규격</nomNm><mxUnprc>110920</mxUnprc><unit>1EA</unit></item>"
                 "<item><mcatCd>I0201013</mcatCd><mdivCd>090009</mdivCd>"
                 "<payTpNm>급여중지</payTpNm><mxUnprc>97720</mxUnprc><unit>1EA</unit></item>"
             )
@@ -126,26 +126,37 @@ def test_glaucoma_combination_signals_exclude_unrelated_brand_matches(monkeypatc
     monkeypatch.setenv("DATA_GO_KR_KEY", "fixture+only")
     # The same substring occurs in a single-agent eyedrop and a systemic injection.
     medicines = (
-        ("651203651", "에스솝점안액_(5mL)", "538300COS"),
-        ("665600181", "트루솝점안액(도르졸라미드염산염)", "148830COS"),
-        ("664001562", "비아트리스이솝틴주5밀리그램", "247630BIJ"),
-        ("643903652", "듀얼콥점안액_(10mL)", "538400COS"),
-        ("670606201", "코도르에스점안액_(0.4mL)", "541900COS"),
+        ("651203651", "에스솝점안액_(5mL)", "538300COS", "5", "mL/병", 10615),
+        ("665600181", "트루솝점안액(도르졸라미드염산염)", "148830COS", "5", "mL/병", 0),
+        ("664001562", "비아트리스이솝틴주5밀리그램", "247630BIJ", "5", "mL/관", 0),
+        ("643903652", "듀얼콥점안액_(10mL)", "538400COS", "10", "mL/병", 17685),
+        ("670606201", "코도르에스점안액_(0.4mL)", "541900COS", "0.4", "mL/관", 829),
+        ("655500390", "코솝점안액", "332100COS", "1", "ml", 0),
     )
 
     def get(url, *, timeout):
         term = dict(parse_qsl(urlsplit(url).query))["itmNm"]
         rows = "".join(
             f"<item><mdsCd>{code}</mdsCd><itmNm>{title}</itmNm>"
-            f"<gnlNmCd>{ingredient}</gnlNmCd><payTpNm>급여</payTpNm></item>"
-            for code, title, ingredient in medicines
+            f"<gnlNmCd>{ingredient}</gnlNmCd><payTpNm>{'급여' if price else '삭제'}</payTpNm>"
+            f"<nomNm>{size}</nomNm><unit>{unit}</unit><mxCprc>{price}</mxCprc></item>"
+            for code, title, ingredient, size, unit, price in medicines
             if term in title
         )
         return f"<response><resultCode>00</resultCode><items>{rows}</items></response>"
 
     monkeypatch.setattr(signals, "_http_get", get)
     report = signals.fetch_signals(only={"hira_drug_price_api"})
-    assert {s["code"] for s in report["signals"]} == {"651203651", "643903652", "670606201"}
+    assert not report["errors"]
+    assert {
+        s["code"]: (s.get("listed_ceiling_krw"), s.get("unit"))
+        for s in report["signals"]
+    } == {
+        "651203651": (10615, "5mL/병"),
+        "643903652": (17685, "10mL/병"),
+        "670606201": (829, "0.4mL/관"),
+        "655500390": (None, None),
+    }
 
 
 def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatch):
