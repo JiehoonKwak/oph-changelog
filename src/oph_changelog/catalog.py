@@ -19,6 +19,15 @@ from .models import (
 )
 from .publication import read_topics
 
+_TABLES = {
+    "ontology/entities.jsonl": (Entity, "entity_id"),
+    "events/events.jsonl": (PolicyEvent, "event_id"),
+    "events/artifacts.jsonl": (Artifact, "artifact_id"),
+    "evidence/items.jsonl": (EvidenceItem, "evidence_id"),
+    "assertions/rules.jsonl": (Assertion, "assertion_id"),
+    "events/sources.jsonl": (SourceFreshness, "source_id"),
+}
+
 
 def _index(path, model, key):
     result = {}
@@ -32,6 +41,27 @@ def _index(path, model, key):
             raise ValueError(f"duplicate {key}: {id_}")
         result[id_] = row
     return result
+
+
+def read_hira_fee_codes(data: Path = Path("data")) -> set[str]:
+    """Read the two public code sources independently of topic drafts and DRG schedules."""
+    def rows(path):
+        return _index(data / path, *_TABLES[path]).values()
+
+    codes = {
+        code
+        for item in rows("evidence/items.jsonl")
+        for code in (item.structured_payload.edi_act_code, item.structured_payload.edi_fee_code)
+        if code
+    }
+    codes.update(
+        code
+        for entity in rows("ontology/entities.jsonl")
+        if entity.entity_type == "procedure"
+        for key, code in entity.external_ids.items()
+        if key.startswith("edi_") or key == "hira_procedure_code"
+    )
+    return codes
 
 
 def _fees(path):
@@ -60,23 +90,15 @@ class Catalog:
 
     @classmethod
     def read(cls, data: Path = Path("data")):
-        tables = {
-            "ontology/entities.jsonl": (Entity, "entity_id"),
-            "events/events.jsonl": (PolicyEvent, "event_id"),
-            "events/artifacts.jsonl": (Artifact, "artifact_id"),
-            "evidence/items.jsonl": (EvidenceItem, "evidence_id"),
-            "assertions/rules.jsonl": (Assertion, "assertion_id"),
-            "events/sources.jsonl": (SourceFreshness, "source_id"),
-        }
         unexpected = (
             {p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()}
-            - tables.keys()
+            - _TABLES.keys()
             - {"fees/drg.csv", "fees/assumptions.yaml", "AGENTS.md"}
         )
         if unexpected:
             raise ValueError(f"unvalidated data files: {sorted(unexpected)}")
         result = cls(
-            *(_index(data / path, *config) for path, config in tables.items()),
+            *(_index(data / path, *config) for path, config in _TABLES.items()),
             list(_fees(data / "fees/drg.csv")),
             FormulaNotes.model_validate(
                 yaml.safe_load((data / "fees/assumptions.yaml").read_text())
