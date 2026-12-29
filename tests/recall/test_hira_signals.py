@@ -30,6 +30,13 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
                 "<cvalPnt>1379.02</cvalPnt><unprc1>131830</unprc1></item>"
                 "<item><mdfeeCd>S5070001</mdfeeCd><korNm>유리체내주입술/제2의수술</korNm></item>"
             )
+        if query.get("mdfeeCd") == "D8101":
+            rows = (
+                "<item><mdfeeCd>D8101006</mdfeeCd><payTpCd>급여</payTpCd>"
+                "<cvalPnt>396.99</cvalPnt></item>"
+                "<item><mdfeeCd>D8101006Z</mdfeeCd><payTpCd>급여</payTpCd>"
+                "<cvalPnt>345.38</cvalPnt></item>"
+            )
         if query.get("mdfeeCd") == "S5121":
             raise RuntimeError("HTTP fetch failed (rc=28)")
         if query.get("mdfeeCd") == "EZ796":
@@ -81,7 +88,10 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     assert {"S5038", "S5039"} <= requested_acts
     assert "S5121" in result["errors"]["hira_fee_api"]
     rows = {row["code"]: row for row in result["signals"]}
-    assert rows.keys() == {"S5070", "EZ796", "641105770", "I0601073", "I0201073", "I0201013"}
+    assert rows.keys() == {
+        "S5070", "EZ796", "D8101006", "641105770", "I0601073", "I0201073", "I0201013",
+    }
+    assert rows["D8101006"]["api_relative_points"] == 396.99
     assert rows["I0201073"]["listed_ceiling_krw"] == 110920
     assert rows["I0201073"]["unit"] == "1EA"
     assert "effective_from" not in rows["I0201073"]

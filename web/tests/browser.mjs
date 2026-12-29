@@ -316,6 +316,18 @@ try {
         await strabCaseLink.click();
         assert(await visible("#references li#file-hira-strabismus-20151028:target"));
         await fit();
+      } else if (slug === "neuro-oph") {
+        await page.selectOption("#indication", "disease:nmosd");
+        await page.fill("#as-of", "2017-06-01");
+        await page.check("#known");
+        const fee = page.locator("#fee-c5071006-2017");
+        assert.match(await fee.innerText(), /345.21점/);
+        assert.match(
+          await fee.locator('a[href*="apndBrdBltNo=6406"]').innerText(),
+          /심평원 수가파일/,
+        );
+        assert.doesNotMatch(await fee.innerText(), /연결된 심의사례 없음/);
+        assert.match(await page.locator("#fee-c5071-base-2017").innerText(), /313.83점/);
       } else if (slug === "glaucoma") {
         await page.selectOption("#indication", "disease:ocular_hypertension");
         assert(await visible("#omidenepag-oht"));

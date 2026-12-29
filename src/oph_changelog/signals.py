@@ -151,7 +151,7 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "kogl_1",
         False,
         "DATA_GO_KR_KEY",
-        "망막 수술·레이저·눈물길 수술·OCT/FA·전기생리검사 등 기본 코드의 적용 시작일과 급여 구분. API의 상대가치점수는 고시 및 수가파일과 대조할 후보값",
+        "망막 수술·레이저·눈물길 수술·OCT/FA·전기생리검사 등 기본코드와 항체검사 전문의 판독 수가코드의 적용 시작일과 급여 구분. API의 상대가치점수는 고시 및 수가파일과 대조할 후보값",
     ),
     "hira_material_api": SourceSpec(
         "hira_material_api",
@@ -682,6 +682,20 @@ _DORZOLAMIDE_TIMOLOL = {
     "538300COS", "538400COS", "541500COS", "541600COS", "541700COS", "541900COS",
 }
 
+# HIRA searches by five-character prefix. Keep only the exact priced codes we track,
+# including the specialist reading suffix but excluding other modifiers and referrals.
+_HIRA_FEE_CODES = {
+    "C5071", "C5071006", "C5072", "C5072006",
+    "D8101", "D8101006", "D8102", "D8102006", "D8103", "D8103006", "D8150", "D8150006",
+    "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
+    "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
+    "EX798", "EY792", "EZ795", "EZ796", "S5038", "S5039", "S5070", "S5121",
+    "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
+    "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
+    "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
+    "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
+}
+
 # HIRA master lists are snapshots, not publication feeds. Query ophthalmic
 # subcategories directly: imported products often lack a Korean name.
 _HIRA_QUERIES = {
@@ -694,18 +708,7 @@ _HIRA_QUERIES = {
             "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),
-    "hira_fee_api": tuple(
-        ("mdfeeCd", code)
-        for code in (
-            "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
-            "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
-            "EX798", "EY792", "EZ795", "EZ796", "S5038", "S5039", "S5070", "S5121",
-            "S5122", "S5130", "S5140", "S5145", "S5160", "S5161", "S5164", "S5173",
-            "S5174", "S5175", "S5176", "S5231", "S5346", "S5371", "S5372", "S5373",
-            "S5374", "S5375", "S5525", "S5530", "SS184", "SS185", "SS186", "SS187",
-            "SS200", "SS201", "SS202", "SS203", "SZ668", "SZ669", "SZ670",
-        )
-    ),
+    "hira_fee_api": tuple(("mdfeeCd", code) for code in sorted({c[:5] for c in _HIRA_FEE_CODES})),
     "hira_material_api": (
         ("mdivCd", "250098"),  # 슈렘관 스텐트
         ("mdivCd", "250177"),  # 결막하 스텐트
@@ -752,9 +755,11 @@ def _fetch_hira_master(
     for field, term in _HIRA_QUERIES[spec.source_id]:
         try:
             for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
-                # mdfeeCd is a prefix filter: S5070 also returns S5070001 and other modifiers.
                 match = (item.findtext(field) or "").strip()
-                matches = term in match if field == "itmNm" else term == match
+                if field == "mdfeeCd":
+                    matches = match.startswith(term) and match in _HIRA_FEE_CODES
+                else:
+                    matches = term in match if field == "itmNm" else term == match
                 if not matches:
                     continue
                 # The aflibercept search also returns oncology products (421).
