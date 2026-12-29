@@ -321,6 +321,32 @@ def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(snapshot):
         assert "omidenepag-oht" in oht_ids
 
 
+def test_d1_replays_history_even_when_the_latest_code_sorts_first(tmp_path):
+    previous = tmp_path / "live.db"
+    schema = (
+        "CREATE TABLE evidence(id TEXT PRIMARY KEY, prior TEXT REFERENCES evidence)"
+        " WITHOUT ROWID"
+    )
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute(schema)
+        live.execute(
+            "INSERT INTO evidence VALUES ('start',NULL),('deleted','start'),"
+            "('before','deleted')"
+        )
+        live.commit()
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(schema)
+        current.execute(
+            "INSERT INTO evidence VALUES ('start',NULL),('new','start'),('after','new')"
+        )
+        current.commit()
+        plan = delta(current, previous)
+        with closing(sqlite3.connect(previous)) as live:
+            live.execute("PRAGMA foreign_keys=ON")
+            live.executescript(plan.sql())
+        assert not delta(current, previous).sql()
+
+
 def test_live_indexes_count_when_a_fresh_snapshot_needs_fewer_writes(
     tmp_path, monkeypatch
 ):

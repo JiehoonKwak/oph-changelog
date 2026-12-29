@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from graphlib import TopologicalSorter
 from hashlib import sha256
+from operator import attrgetter, itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -17,17 +18,15 @@ from .verify import budget, validate
 
 DB = Path("build/oph-changelog.db")
 
-# Preserve insertion order for the three self-referencing tables. Their
-# parents must reach D1 before their children, even across separate batches.
-# The other tables can store rows directly in the primary index.
+# Store new tables in their primary index. Existing D1 tables retain their layout.
 SCHEMA = """
 CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT) WITHOUT ROWID;
-CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities);
+CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities) WITHOUT ROWID;
 CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty)) WITHOUT ROWID;
 CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name)) WITHOUT ROWID;
-CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT);
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT) WITHOUT ROWID;
 CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER) WITHOUT ROWID;
-CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
+CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT) WITHOUT ROWID;
 CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id)) WITHOUT ROWID;
 CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal)) WITHOUT ROWID;
 CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
@@ -57,8 +56,8 @@ def _json(value):
 def _dependency_order(records, predecessor):
     graph = TopologicalSorter()
     for key, record in records.items():
-        prior = getattr(record, predecessor)
-        graph.add(key, *([prior] if prior else []))
+        prior = predecessor(record)
+        graph.add(key, *([prior] if prior in records else []))
     for key in graph.static_order():
         yield records[key]
 
@@ -66,7 +65,7 @@ def _dependency_order(records, predecessor):
 def _rows(c):
     for source in c.sources.values():
         yield "sources", source.model_dump(mode="json")
-    for entity in _dependency_order(c.entities, "parent_entity_id"):
+    for entity in _dependency_order(c.entities, attrgetter("parent_entity_id")):
         key = entity.entity_id
         yield (
             "entities",
@@ -90,7 +89,7 @@ def _rows(c):
             for name in names:
                 yield "aliases", {"entity_id": key, "lang": lang, "name": name}
     specialties = event_specialties(c)
-    for event in _dependency_order(c.events, "supersedes_event_id"):
+    for event in _dependency_order(c.events, attrgetter("supersedes_event_id")):
         yield (
             "events",
             event.model_dump(exclude={"lifecycle_dates"})
@@ -99,7 +98,7 @@ def _rows(c):
         )
     for artifact in c.artifacts.values():
         yield "artifacts", artifact.model_dump(mode="json")
-    for item in _dependency_order(c.evidence, "prior_evidence_id"):
+    for item in _dependency_order(c.evidence, attrgetter("prior_evidence_id")):
         row = item.model_dump(mode="json", exclude={"entity_ids", "claim_spans"})
         row["structured_payload"] = item.structured_payload.model_dump(
             mode="json", exclude_none=True
@@ -340,13 +339,37 @@ def _check_failed_source_retention(
         db.execute("DETACH DATABASE retention")
 
 
-def _storage(db, schema, table, keys):
-    """Stable scan order and conservative D1 writes per changed record."""
+def _writes_per_row(db, schema, table):
     clustered = db.execute(f"PRAGMA {schema}.table_list({table})").fetchone()[4]
     indexes = list(db.execute(f"PRAGMA {schema}.index_list({table})"))
     # WITHOUT ROWID stores the table itself in its primary index.
-    writes = 1 + len(indexes) - clustered
-    return (keys if clustered else ["rowid"]), writes
+    return 1 + len(indexes) - clustered
+
+
+def _changes(db, schema, table, keys, columns, where):
+    """Emit changed rows in dependency order, regardless of physical storage."""
+    ref = next(
+        (
+            fk[3]
+            for fk in db.execute(f"PRAGMA {schema}.foreign_key_list({table})")
+            if fk[2] == table
+        ),
+        None,
+    )
+    alias = "n" if schema == "main" else "p"
+    fields = columns + [ref] if ref else columns
+    quoted = ",".join(f"quote({alias}.{k})" for k in fields)
+    rows = db.execute(
+        f"SELECT {quoted} FROM {schema}.{table} {alias} {where} ORDER BY {','.join(keys)}"
+    )
+    if not ref:
+        return rows
+    # Entity, event and evidence histories each reference their own single-column
+    # key. Only changed predecessors need ordering. Delta.sql reverses deletes.
+    (key,) = keys
+    position = columns.index(key)
+    changed = {row[position]: row for row in rows}
+    return (row[:-1] for row in _dependency_order(changed, itemgetter(-1)))
 
 
 def delta(
@@ -367,7 +390,6 @@ def delta(
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
             keys = [r[1] for r in sorted(info, key=lambda col: col[5]) if r[5]]
-            order, writes = _storage(db, "main", table, keys)
             initial_count = result.count
             updates = ",".join(f"{r[1]}=excluded.{r[1]}" for r in info if not r[5])
             conflict = "UPDATE SET " + updates if updates else "NOTHING"
@@ -383,9 +405,7 @@ def delta(
                 result.migrations.append(
                     f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type};"
                 )
-            # The snapshot inserts parents first. EXCEPT would reorder by value,
-            # potentially issuing a dependent row before its predecessor.
-            select = f"SELECT {','.join(f'quote(n.{k})' for k in columns)} FROM main.{table} n"
+            where = ""
             if previous:
                 # ADD COLUMN above leaves NULL on existing rows. Compare that projection
                 # so adding an optional field does not rewrite the entire fee schedule.
@@ -393,28 +413,23 @@ def delta(
                     f"p.{k} IS n.{k}" if k in prior_cols else f"n.{k} IS NULL"
                     for k in columns
                 )
-                select += (
-                    f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
-                )
-            order_by = ",".join(f"n.{k}" for k in order)
-            for values in db.execute(select + f" ORDER BY {order_by}"):
+                where = f"WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+            for values in _changes(db, "main", table, keys, columns, where):
                 result.upserts.append(
                     f"INSERT INTO {table} ({cols}) VALUES ({','.join(values)}) ON CONFLICT({','.join(keys)}) DO {conflict};"
                 )
             if previous:
-                # Adding columns in place leaves each existing index untouched.
-                order, writes = _storage(db, "prior", table, keys)
-                order_by = ",".join(f"p.{k}" for k in order)
                 match = " AND ".join(f"n.{k} IS p.{k}" for k in keys)
-                quoted = ",".join(f"quote(p.{k})" for k in keys)
-                for values in db.execute(
-                    f"SELECT {quoted} FROM prior.{table} p WHERE NOT EXISTS "
-                    f"(SELECT 1 FROM main.{table} n WHERE {match}) ORDER BY {order_by}"
-                ):
+                missing = (
+                    f"WHERE NOT EXISTS (SELECT 1 FROM main.{table} n WHERE {match})"
+                )
+                for values in _changes(db, "prior", table, keys, keys, missing):
                     where = " AND ".join(
                         f"{k}={v}" for k, v in zip(keys, values, strict=True)
                     )
                     result.deletes.append(f"DELETE FROM {table} WHERE {where};")
+            # ADD COLUMN leaves the deployed indexes and physical layout intact.
+            writes = _writes_per_row(db, "prior" if previous else "main", table)
             result.estimated_writes += (result.count - initial_count) * writes
             budget(result.estimated_writes)
     finally:
