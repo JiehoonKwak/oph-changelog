@@ -549,6 +549,7 @@ def test_vitrectomy_fee_uses_the_notice_and_dated_files_not_the_printed_discrepa
     ("entity", "code", "limit", "value", "old", "new"),
     [
         ("proc:fundus_examination", "E6660", "weekly_max", 2, 51.45, 59.17),
+        ("proc:slit_lamp_staining", "EY792", "weekly_max", 2, 40.57, 46.66),
         (
             "proc:fluorescein_angiography",
             "E6682",
