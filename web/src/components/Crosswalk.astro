@@ -9,6 +9,7 @@ import {
   subjects,
   humanUrl,
   datePresetsFor,
+  findingLabel,
 } from "../data.js";
 const { topic, rules } = Astro.props;
 const states = {
@@ -125,6 +126,7 @@ const trackShort = {
                       {cellRules.map((a) => {
                         const coverage = a.track === "hira_coverage";
                         const verified = a.status === "verified";
+                        const finding = findingLabel(a);
                         const files = sourcesFor(a);
                         return (
                           <article
@@ -143,9 +145,9 @@ const trackShort = {
                               a.valid_to < topic.as_of
                             }
                           >
-                            <div class:list={["state", { warning: !verified }]}>
+                            <div class:list={["state", { warning: !verified || !!finding }]}>
                               {g.tracks.length > 1 && `${trackShort[a.track]}, `}
-                              {states[a.status]} (
+                              {finding || states[a.status]} (
                               {verified
                                 ? a.valid_from + "부터"
                                 : a.observed_at + " 확인"}
@@ -320,5 +322,14 @@ const trackShort = {
       date.dispatchEvent(new Event("input"));
     });
   }
+  function openLinkedRule() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target?.dataset.indication) return;
+    indication.value = target.dataset.indication;
+    showDay();
+    if (!target.hidden) target.scrollIntoView({ block: "center" });
+  }
   showDay();
+  openLinkedRule();
+  window.addEventListener("hashchange", openLinkedRule);
 </script>

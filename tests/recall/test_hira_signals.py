@@ -1,5 +1,6 @@
 """Captured HIRA master-list shapes, restricted to fields used by the signal collector."""
 
+from datetime import date
 from subprocess import CompletedProcess
 from urllib.parse import parse_qsl, urlsplit
 
@@ -68,10 +69,29 @@ def test_api_credentials_stay_out_of_curl_arguments_and_error_reports(monkeypatc
 
     def fail(argv, **kwargs):
         commands.append(argv)
-        return CompletedProcess(argv, 22, stderr=f"curl failed for {url}")
+        return CompletedProcess(
+            argv, 22, stdout=f"{url}\n403", stderr=f"curl failed for {url}"
+        )
 
     monkeypatch.setattr(signals.subprocess, "run", fail)
     with pytest.raises(RuntimeError, match="rc=22") as failure:
         signals._http_get(url)
     assert "fixture-only" not in str(commands)
     assert "fixture-only" not in str(failure.value)
+
+
+def test_openfda_empty_window_is_distinct_from_missing_endpoint(monkeypatch):
+    responses = iter(
+        [
+            '{"error":{"code":"NOT_FOUND","message":"No matches found!"}}\n404',
+            "page not found\n404",
+        ]
+    )
+
+    def request(argv, **kwargs):
+        return CompletedProcess(argv, 22, stdout=next(responses))
+
+    monkeypatch.setattr(signals.subprocess, "run", request)
+    assert signals._fetch_openfda_drugs(date.today(), 5) == []
+    with pytest.raises(RuntimeError, match="status=404"):
+        signals._fetch_openfda_drugs(date.today(), 5)

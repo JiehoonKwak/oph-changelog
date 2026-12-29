@@ -259,6 +259,21 @@ class Facts(Record):
         "medical_dispute",
         "guideline",
     ]
+    regulatory_finding: (
+        Literal[
+            "outside_indication",
+            "indication_removed",
+            "permit_withdrawn",
+            "temporary_correction_only",
+            "noncovered_listing",
+            "noncovered_with_exceptions",
+            "delisted",
+            "selective_benefit",
+            "selective_for_excess",
+            "focused_review",
+        ]
+        | None
+    ) = None
     pmid: Annotated[str, Field(pattern=r"^[0-9]+$")] | None = None
     nct_id: Annotated[str, Field(pattern=r"^NCT[0-9]{8}$")] | None = None
     endpoint: Annotated[Text, Field(max_length=64)] | None = None
@@ -395,7 +410,20 @@ class Assertion(Record):
                     self.valid_to or date.max, other.valid_to or date.max
                 ):
                     continue
-                if other.track == "mfds_label" and self.status == "unverified_gap":
+                if (
+                    other.track == "mfds_label"
+                    and self.status == "unverified_gap"
+                    and not any(
+                        evidence[key].structured_payload.regulatory_finding
+                        in {
+                            "outside_indication",
+                            "indication_removed",
+                            "permit_withdrawn",
+                            "temporary_correction_only",
+                        }
+                        for key in other.supporting_evidence_ids
+                    )
+                ):
                     flags.append("label_without_reimbursement")
                 if other.track == "clinical_evidence":
                     for key in other.supporting_evidence_ids:

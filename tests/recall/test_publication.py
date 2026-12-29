@@ -41,7 +41,11 @@ def test_vabysmo_pfs_listing_and_criteria(snapshot):
                 "disease:dme",
                 "disease:rvo",
             }
-        rows = [a for a in pfs(date(2026, 4, 1)) if a["track"] == "hira_coverage"]
+        coverage = [a for a in pfs(date(2026, 4, 1)) if a["track"] == "hira_coverage"]
+        (gap,) = [a for a in coverage if a["indication_entity_id"] == "disease:rvo"]
+        assert gap["status"] == "unverified_gap"
+        assert gap["gap_flags"] == ["label_without_reimbursement"]
+        rows = [a for a in coverage if a["status"] == "verified"]
     assert {a["assertion_id"] for a in rows} == {"vabysmo-pfs-namd", "vabysmo-pfs-dme"}
     for rule in rows:
         citations = {e["evidence_id"]: e for e in rule["evidence"]}
@@ -140,3 +144,16 @@ def test_unrelated_citation_rejected(catalog, tmp_path):
     retina.write_text(retina.read_text() + "\n{{ipl-coverage-gap}}\n")
     with pytest.raises(ValueError, match="invalid topic citations"):
         read_topics(retina.parent, catalog)
+
+def test_contemporaneous_laser_warning_and_glaucoma_oct_scope(snapshot):
+    with closing(readonly(snapshot)) as db:
+        then = date(2010, 1, 1)
+        laser = as_of(db, then, known_at=then, entity_id="disease:retinal_detachment")
+        warning = next(
+            r for r in laser["assertions"] if r["assertion_id"] == "rd-laser-outpatient"
+        )
+        assert "2017-118" not in str(warning["pitfall_warnings"])
+        glaucoma = as_of(db, date(2027, 1, 1), entity_id="disease:glaucoma")
+        assert "oct-glaucoma-duplicates" in {
+            r["assertion_id"] for r in glaucoma["assertions"]
+        }

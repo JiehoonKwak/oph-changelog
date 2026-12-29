@@ -474,6 +474,23 @@ tbody tr + tr {
   gap: 10px 14px;
   margin-bottom: 14px;
 }
+.matrix-pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.matrix-pages button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.detail-grid details {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.detail-grid .detail-v {
+  margin-top: 6px;
+}
 .matrix-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1089,6 +1106,74 @@ rect {
 
 .refno {
   color: var(--muted);
+}
+
+/* Keep the four signals beside the product on small screens. */
+@media (max-width: 740px) {
+  .matrix-table,
+  .matrix-table tbody,
+  .matrix-table tr.detail-row,
+  .matrix-table tr.detail-row td {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .matrix-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .matrix-table tr.matrix-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px 10px;
+    gap: 10px 16px;
+  }
+  .matrix-table tr.matrix-row[aria-expanded="true"] {
+    background: var(--accent-soft);
+  }
+  .matrix-table tr.matrix-row td {
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .matrix-table tr.matrix-row td:first-child {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-right: 70px;
+    font-size: 16px;
+  }
+  .matrix-table tr.matrix-row td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+  }
+  .matrix-table td:last-child a[data-stop-row] {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+  .matrix-table .matrix-status .mobile-label {
+    display: inline;
+    margin-right: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .matrix-table .matrix-status .sub {
+    color: var(--text);
+    margin-top: 0;
+  }
+  .matrix-table .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .matrix-table tr.detail-row td {
+    padding: 14px 12px;
+  }
 }
 
 /* Responsive */
