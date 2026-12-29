@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from .catalog import Catalog
 from .models import Specialty
 from .parsers.hira_html import attachment_version
+from .signals import fetch_bytes
 
 MAX_WRITES = 50_000
 
@@ -28,17 +29,8 @@ def _require(ok, reason):
         raise ValueError(reason)
 
 
-_BINARY = {
-    ".pdf",
-    ".hwp",
-    ".hwpx",
-    ".xlsx",
-    ".xls",
-    ".zip",
-    ".db",
-    ".sqlite",
-    ".parquet",
-}
+_ATTACHMENTS = {".pdf", ".hwp", ".hwpx", ".xlsx", ".xls", ".zip"}
+_BINARY = _ATTACHMENTS | {".db", ".sqlite", ".parquet"}
 _RRN = re.compile(
     r"(?<!\d)\d{2}(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])[- ]?[1-8]\d{6}(?!\d)"
 )
@@ -472,6 +464,30 @@ def validate(c: Catalog):
     _assertions(c)
     _fees(c)
     recall(c)
+
+
+def recheck_attachments(c: Catalog, artifact_ids: list[str]):
+    """Compare explicitly selected downloads with pinned digests, without updating the cache."""
+    failures = []
+    for key in dict.fromkeys(artifact_ids):
+        a = c.artifacts.get(key)
+        if not a:
+            failures.append(f"{key}: unknown artifact")
+            continue
+        if Path(a.filename_raw).suffix.lower() not in _ATTACHMENTS:
+            failures.append(f"{key}: expected a direct attachment")
+            continue
+        try:
+            digest = sha256(fetch_bytes(a.source_url)).hexdigest()
+        except (RuntimeError, OSError) as exc:
+            failures.append(f"{key}: {exc}")
+            continue
+        if digest != a.sha256:
+            failures.append(
+                f"{key}: download digest mismatch (got {digest}, expected {a.sha256})"
+            )
+    if failures:
+        raise ValueError("\n".join(failures))
 
 
 def check_cache(c: Catalog, root: Path):

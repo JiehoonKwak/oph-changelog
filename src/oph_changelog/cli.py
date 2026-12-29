@@ -13,7 +13,7 @@ from .freshness import SOURCES_PATH, check_sources
 from .models import Specialty, Tier
 from .personal_overlay import personal_query
 from .signals import SOURCE_REGISTRY, diff_clauses, fetch_signals, parse_notice
-from .verify import check_cache, scan_tree, verify_snapshot
+from .verify import check_cache, recheck_attachments, scan_tree, verify_snapshot
 
 
 def _parser():
@@ -32,6 +32,13 @@ def _parser():
             type=Path,
             help="Trusted last-published snapshot used to verify failed-source retention without changing d1.sql mode",
         )
+        if name == "verify":
+            cmd.add_argument(
+                "--recheck",
+                metavar="ARTIFACT_ID",
+                nargs="+",
+                help="Download selected public attachments and compare SHA-256 (default: offline)",
+            )
     check = commands.add_parser("check-sources")
     check.set_defaults(func=_check_sources)
     check.add_argument(
@@ -148,6 +155,9 @@ def _compile(args):
 def _verify(args):
     c = _catalog()
     verify_snapshot(DB)
+    if args.recheck:
+        recheck_attachments(c, args.recheck)
+        print("Download SHA-256 verified:", *args.recheck)
     with closing(sqlite3.connect(":memory:", uri=True)) as db:
         populate(db, c)
         baseline = args.baseline or args.previous or (DB if DB.exists() else None)
