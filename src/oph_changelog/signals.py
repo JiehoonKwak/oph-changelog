@@ -26,9 +26,7 @@ from .parsers.hira_html import parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
 from .parsers.hira_hwp import parse_hwp
 
-_USER_AGENT = (
-    "oph-changelog-collector/0.2 (+https://github.com/JiehoonKwak/oph-changelog)"
-)
+COLLECTOR_AGENT = "oph-changelog-collector/0.2"
 
 OPHTHO_KO_KEYWORDS = (
     "안과",
@@ -281,6 +279,14 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         None,
         "안과는 웹 테이블 '기타 진료과'에 혼재하므로 안과 키워드 필터 필수",
     ),
+    "kca_dispute": SourceSpec(
+        "kca_dispute",
+        "한국소비자원 분쟁조정 결정 사례",
+        "kr_dispute",
+        "https://www.kca.go.kr/odr/cm/in/exmplBjItem.do",
+        "proprietary_metadata_only",
+        True,
+    ),
     "openfda_drugs": SourceSpec(
         "openfda_drugs",
         "FDA Drugs@FDA & Labeling (Ophthalmic/Intravitreal)",
@@ -310,6 +316,22 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         False,
         None,
         "유럽 EMA 안과용제(S01) 1일 2회 구조화 JSON (출처표시 필수)",
+    ),
+    "ajcc": SourceSpec(
+        "ajcc",
+        "AJCC 암 병기 체계 개정",
+        "intl_evidence",
+        "https://www.facs.org/quality-programs/cancer-programs/american-joint-committee-on-cancer/version-9/",
+        "proprietary_metadata_only",
+        True,
+    ),
+    "uicc": SourceSpec(
+        "uicc",
+        "UICC TNM 병기 체계 개정",
+        "intl_evidence",
+        "https://www.uicc.org/resources/tnm/publications-resources",
+        "proprietary_metadata_only",
+        True,
     ),
     "pubmed_tier1": SourceSpec(
         "pubmed_tier1",
@@ -350,7 +372,7 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
             "--max-time",
             str(timeout),
             "-A",
-            _USER_AGENT,
+            COLLECTOR_AGENT,
             "-H",
             "Accept-Language: ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
             url,
@@ -367,7 +389,8 @@ def _http_get(url: str, *, timeout: float = 20.0) -> str:
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    low = text.lower()
+    # Adjacent syllables in credentials (e.g. 회계사시험) are not strabismus.
+    low = re.sub(r"사\s*시험", "", text.lower())
     return [kw for kw in keywords if kw.lower() in low]
 
 
@@ -734,6 +757,13 @@ def fetch_signals(
                 )
             elif sid == "law_admrul_api":
                 items = _fetch_law_admrul(timeout)
+            elif sid in {"ajcc", "uicc"}:
+                items = _fetch_html_links(
+                    sid,
+                    spec.url,
+                    timeout,
+                    keywords=("version 9", "tnm", "conjunctiva", "lacrimal", "uveal", "ocular"),
+                )
             elif sid == "moleg_prenotice":
                 items = _fetch_html_links(
                     sid,

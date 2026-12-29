@@ -497,7 +497,16 @@ def as_of(
         row["qualifiers"] = json.loads(row["qualifiers"])
         row["pitfall_warnings"] = json.loads(row.get("pitfall_warnings") or "[]")
         row["gap_flags"] = json.loads(row["gap_flags"])
-        if not any(e["role"] == "precedent" for e in row["evidence"]):
+        # Only the visible cases and supporting thresholds can justify this flag.
+        if not any(
+            case["role"] == "precedent"
+            and case["structured_payload"].get("outcome") == "denied"
+            and rule["role"] == "support"
+            and (cutoff := rule["structured_payload"].get("crt_min_um"))
+            and case["structured_payload"].get("crt_um", 0) >= cutoff
+            for case in row["evidence"]
+            for rule in row["evidence"]
+        ):
             row["gap_flags"] = [
                 f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
             ]

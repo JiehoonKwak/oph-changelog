@@ -126,6 +126,27 @@ def test_dme_knowledge_and_treatment_clocks(db):
         assert precedent["locators"] and len(precedent["sha256"]) == 64
 
 
+def test_visible_approval_does_not_reveal_later_denial(db):
+    # A second, earlier case stays visible when the later denial is unpublished.
+    with closing(sqlite3.connect(":memory:")) as sample:
+        db.backup(sample)
+        sample.execute(
+            """INSERT INTO evidence
+            SELECT 'earlier-case', 'mohw-111', artifact_sha256, layer, clause_path,
+                   change_kind, NULL, json_set(structured_payload, '$.outcome', 'approved')
+            FROM evidence WHERE evidence_id='denial-atrophy'"""
+        )
+        sample.execute(
+            "INSERT INTO assertion_evidence VALUES ('dme-2022','earlier-case','precedent')"
+        )
+        (rule,) = as_of(
+            sample, date(2022, 8, 19), entity_id=A2, indication="disease:dme",
+            known_at=date(2024, 8, 29),
+        )["assertions"]
+        assert [e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"] == ["earlier-case"]
+        assert not rule["gap_flags"]
+
+
 def test_drg_payers_and_effective_dates(db, snapshot):
     def clinic(day, known=None):
         return as_of(db, day, entity_id="drg:c05100", facility="의원", known_at=known)[

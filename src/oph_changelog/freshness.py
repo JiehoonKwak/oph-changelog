@@ -10,10 +10,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import SourceFreshness
+from .signals import COLLECTOR_AGENT, SOURCE_REGISTRY
 
 SOURCES_PATH = Path("data/events/sources.jsonl")
 
 PROBE_URLS: dict[str, str] = {
+    **{k: spec.url for k, spec in SOURCE_REGISTRY.items() if not spec.requires_env},
     "hira": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000000",
     "hira_drg": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12448&brdScnBltNo=4&pgmid=HIRAA020002000100",
     "mfds": "https://nedrug.mfds.go.kr/pbp/CCBAC02/getItem?jdgmnResultInfoSeq=20260000172",
@@ -22,10 +24,6 @@ PROBE_URLS: dict[str, str] = {
     "law_go_kr": "https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq=609435",
     "clinicaltrials": "https://clinicaltrials.gov/api/v2/studies/NCT04423718",
 }
-
-_USER_AGENT = (
-    "oph-changelog-collector/0.1 (+https://github.com/JiehoonKwak/oph-changelog)"
-)
 
 
 def http_status(url: str, *, timeout: float = 20.0) -> int:
@@ -39,7 +37,7 @@ def http_status(url: str, *, timeout: float = 20.0) -> int:
                 "--max-time",
                 str(timeout),
                 "-A",
-                _USER_AGENT,
+                COLLECTOR_AGENT,
                 "-H",
                 "Accept-Language: ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
                 "-o",

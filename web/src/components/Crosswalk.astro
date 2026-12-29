@@ -1,7 +1,7 @@
 ---
 import {
   entities,
-  events,
+  evidence,
   citationLabel,
   fileFor,
   sourcesFor,
@@ -76,9 +76,7 @@ const initial = subjects[topic.subspecialty] || indications[0];
                   const coverage = track === "hira_coverage";
                   const verified = a.status === "verified";
                   const files = sourcesFor(a);
-                  const caseWarning = a.gap_flags.includes(
-                    "precedent_denial_despite_cutoff",
-                  );
+
                   return (
                     <article
                       id={a.assertion_id}
@@ -106,26 +104,42 @@ const initial = subjects[topic.subspecialty] || indications[0];
                         )}
                         {a.summary_ko}
                       </p>
+                      {a.pitfall_warnings.length > 0 && (
+                        <aside class="pitfalls">
+                          <strong class="warning">주의</strong>
+                          {a.pitfall_warnings.map((warning) => (
+                            <p>{warning}</p>
+                          ))}
+                        </aside>
+                      )}
                       {coverage && (
                         <div class="cases">
                           <b>심의사례　</b>
                           {a.linked_precedent_ids.map((id) => {
                             const file = fileFor(id);
+                            const facts = evidence[id].structured_payload;
+                            const meetsThickness =
+                              a.supporting_evidence_ids.some(
+                                (key) =>
+                                  (facts.crt_um ?? 0) >=
+                                  (evidence[key].structured_payload
+                                    .crt_min_um ?? Infinity),
+                              );
+                            const label =
+                              facts.outcome === "approved"
+                                ? "인정 사례"
+                                : meetsThickness
+                                  ? "망막두께 기준 충족에도 불인정"
+                                  : "불인정 사례";
                             return (
                               <a
                                 data-published={file.published_at}
-                                class="warning"
+                                class:list={{
+                                  warning: facts.outcome === "denied",
+                                }}
                                 href={file.source_url}
                               >
-                                {caseWarning
-                                  ? "수치 충족에도 불인정"
-                                  : "불인정 사례"}{" "}
-                                (
-                                {
-                                  events[file.event_id].lifecycle_dates
-                                    .issued_at
-                                }
-                                )
+                                {label} ({file.published_at} 공개)
                               </a>
                             );
                           })}
