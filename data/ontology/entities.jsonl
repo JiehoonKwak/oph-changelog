@@ -62,14 +62,14 @@
 {"entity_id":"drug:dorzolamide_timolol_pf","entity_type":"drug_product","names":{"ko":"무보존제 도르졸라미드·티몰롤 복합점안제","en":"Preservative-free dorzolamide/timolol eye drops","aliases_ko":["무방부제 도르졸라미드·티몰롤 복합점안제"]},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:eculizumab","entity_type":"drug_ingredient","names":{"ko":"에쿨리주맙","en":"Eculizumab"},"subspecialties":["neuro_oph"]}
 {"entity_id":"drug:eydenzelt","entity_type":"drug_product","subspecialties":["retina"],"names":{"ko":"아이덴젤트","en":"Eydenzelt","aliases_ko":["아이덴젤트프리필드시린지"]}}
-{"entity_id":"drug:faricimab","entity_type":"drug_ingredient","names":{"ko":"파리시맙","en":"Faricimab"},"subspecialties":["retina"]}
+{"entity_id":"drug:faricimab","entity_type":"drug_ingredient","names":{"ko":"파리시맙","en":"Faricimab","aliases_ko":["바비스모"],"aliases_en":["Vabysmo"]},"subspecialties":["retina"]}
 {"entity_id":"drug:faricimab_pfs","entity_type":"drug_product","names":{"ko":"바비스모프리필드시린지주","en":"Vabysmo prefilled syringe","aliases_ko":["바비스모 PFS"],"aliases_en":["Vabysmo PFS"]},"subspecialties":["retina"]}
 {"entity_id":"drug:faricimab_vial","entity_type":"drug_product","names":{"ko":"바비스모주","en":"Vabysmo vial"},"subspecialties":["retina"]}
 {"entity_id":"drug:latanoprost","entity_type":"drug_ingredient","names":{"ko":"라타노프로스트","en":"Latanoprost"},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:lifitegrast","entity_type":"drug_ingredient","names":{"ko":"리피테그라스트","en":"Lifitegrast"},"subspecialties":["cornea_external"]}
 {"entity_id":"drug:low_dose_atropine","entity_type":"drug_product","names":{"ko":"저농도 아트로핀 점안제","en":"Low-dose atropine eye drops","aliases_ko":["저용량 아트로핀 점안제"],"aliases_en":["Low-concentration atropine eye drops"]},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"drug:lucentis","entity_type":"drug_product","names":{"ko":"루센티스","en":"Lucentis"},"subspecialties":["retina","pediatric_strabismus"]}
-{"entity_id":"drug:ranibizumab","entity_type":"drug_ingredient","names":{"ko":"라니비주맙","en":"Ranibizumab"},"subspecialties":["retina","pediatric_strabismus"]}
+{"entity_id":"drug:ranibizumab","entity_type":"drug_ingredient","names":{"ko":"라니비주맙","en":"Ranibizumab","aliases_ko":["루센티스주","루센티스프리필드시린지","루센티스"],"aliases_en":["Lucentis"]},"subspecialties":["retina","pediatric_strabismus"]}
 {"entity_id":"drug:rituximab","entity_type":"drug_ingredient","names":{"ko":"리툭시맙","en":"Rituximab"},"subspecialties":["neuro_oph","uveitis"]}
 {"entity_id":"drug:sodium_hyaluronate_eyedrop","entity_type":"drug_product","names":{"ko":"히알루론산 나트륨 점안제","en":"Sodium hyaluronate eye drops","aliases_ko":["히알루론산나트륨 점안액","히알루론산나트륨 점안제"],"aliases_en":["Sodium hyaluronate ophthalmic solution"]},"subspecialties":["cornea_external"]}
 {"entity_id":"drug:teprotumumab","entity_type":"drug_ingredient","names":{"ko":"테프로투무맙","en":"Teprotumumab"},"subspecialties":["oculoplastics_orbit"]}
@@ -109,3 +109,4 @@
 {"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:fundus_photography","entity_type":"procedure","names":{"ko":"기본 안저촬영","en":"Fundus photography"},"subspecialties":["retina","glaucoma"]}
 {"entity_id":"disease:ocular_hypertension","entity_type":"disease","names":{"ko":"고안압증","en":"Ocular hypertension"},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:brolucizumab","entity_type":"drug_ingredient","names":{"ko":"브롤루시주맙","en":"Brolucizumab","aliases_ko":["비오뷰","비오뷰프리필드시린지"],"aliases_en":["Beovu"]},"subspecialties":["retina"]}
