@@ -4,21 +4,20 @@ const rows = homeMatrixRows();
 const pageSize = 12;
 const cats = [
   ["all", "전체"],
-  ["retina", "망막"],
-  ["cataract_refractive", "백내장과 굴절"],
-  ["glaucoma", "녹내장"],
-  ["other", "기타 분과"],
+  ["retina", "Retina"],
+  ["cataract_refractive", "Cataract"],
+  ["glaucoma", "Glaucoma"],
+  ["other", "기타"],
 ];
 const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
 ---
 
-<section class="matrix-section" aria-labelledby="matrix-heading">
+<section class="section-block" aria-labelledby="matrix-heading">
   <div class="sec-row">
-    <h2 id="matrix-heading">처방과 청구 기준 비교</h2>
-    <span class="meta">행을 선택하면 근거와 주의사항을 볼 수 있습니다.</span>
+    <h2 id="matrix-heading" class="serif">Coverage &amp; Approval</h2>
   </div>
-  <div class="matrix-controls">
-    <div class="seg" role="group" aria-label="분과 필터">
+  <div class="filter-row">
+    <div class="tab-strip" role="group" aria-label="분과">
       {
         cats.map(([key, label], i) => (
           <button
@@ -31,20 +30,15 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
         ))
       }
     </div>
-    <div class="seg" role="group" aria-label="괴리 필터">
-      <button type="button" data-mgap="all" aria-pressed="true">모든 항목</button>
-      <button type="button" data-mgap="gap" aria-pressed="false">주의할 항목만</button>
-    </div>
-    <div class="matrix-legend" aria-label="상태 범례">
-      <span><span class="g-ok">●</span> 원문 수록</span>
-      <span><span class="g-warn">△</span> 공백, 비급여, 조건부</span>
-      <span><span class="g-danger">×</span> 적응증 외, 불인정, 주의</span>
-    </div>
+    <label class="chk">
+      <input type="checkbox" id="only-caution" />
+      <span>심사·허가 주의사항만</span>
+    </label>
   </div>
 
   <div class="matrix-pages">
     <span id="matrix-range" class="meta" role="status"></span>
-    <div class="seg" aria-label="비교표 페이지" role="group">
+    <div class="tab-strip" aria-label="비교표 페이지" role="group">
       <button type="button" id="matrix-prev" aria-controls="home-matrix" disabled>이전</button>
       <button type="button" id="matrix-next" aria-controls="home-matrix">다음</button>
     </div>
@@ -53,19 +47,18 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
     <table class="matrix-table" id="home-matrix" data-size={pageSize}>
       <thead>
         <tr>
-          <th scope="col" style="width:24%">약제 또는 행위</th>
-          <th scope="col" style="width:14%">임상 근거</th>
-          <th scope="col" style="width:14%">식약처 허가</th>
-          <th scope="col" style="width:16%">심평원 급여</th>
-          <th scope="col" style="width:18%">삭감과 실손 함정</th>
-          <th scope="col" style="width:14%">원문</th>
+          <th scope="col" style="width:24%">항목</th>
+          <th scope="col" style="width:15%">Evidence</th>
+          <th scope="col" style="width:15%">MFDS</th>
+          <th scope="col" style="width:17%">HIRA</th>
+          <th scope="col" style="width:18%">심사·분쟁</th>
+          <th scope="col" style="width:11%">원문</th>
         </tr>
       </thead>
       <tbody>
         {
           rows.map((r, idx) => {
             const cat = majorSet.has(r.subspecialty) ? r.subspecialty : "other";
-            const expanded = idx === 0;
             return (
               <>
                 <tr
@@ -76,23 +69,23 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                   aria-controls={"detail-" + r.id}
                   data-cat={cat}
                   data-gap={r.isGap ? "true" : "false"}
-                  aria-expanded={expanded ? "true" : "false"}
+                  aria-expanded="false"
                   tabindex="0"
                 >
                   <td>
                     <strong>{r.subjectName}</strong>
-                    <span class="sub">
-                      {r.deptLabel}, {r.indicationName}
-                    </span>
+                    <span class="chev" aria-hidden="true">▾</span>
+                    <span class="sub">{r.indicationName}</span>
                   </td>
                   {[
-                    ["임상 근거", r.ev], ["식약처 허가", r.mfds],
-                    ["심평원 기준", r.hira], ["삭감과 분쟁", r.trap],
-                  ].map(([label, status]) => (
+                    { label: "Evidence", status: r.ev },
+                    { label: "MFDS", status: r.mfds },
+                    { label: "HIRA", status: r.hira },
+                    { label: "심사·분쟁", status: r.trap },
+                  ].map(({label, status}) => (
                     <td class="matrix-status">
                       <span class="mobile-label">{label}</span>
-                      <span class:list={["glyph", status.cls]}>{status.glyph}</span>
-                      <span class="sub">{status.note}</span>
+                      <span class={status.cls}>{status.note}</span>
                     </td>
                   ))}
                   <td>
@@ -106,12 +99,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                     </a>
                   </td>
                 </tr>
-                <tr
-                  class="detail-row"
-                  id={"detail-" + r.id}
-                  data-detail-for={r.id}
-                  hidden={!expanded}
-                >
+                <tr class="detail-row" id={"detail-" + r.id} data-detail-for={r.id} hidden>
                   <td colspan="6">
                     <div class="detail-grid">
                       <div>
@@ -130,7 +118,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                         )}
                       </div>
                       <div>
-                        <div class="detail-k">추가 확인과 주의사항</div>
+                        <div class="detail-k">주의</div>
                         {r.warnings.length ? (
                           r.warnings.map((warning) => <p class="detail-v">{warning}</p>)
                         ) : (
@@ -138,10 +126,10 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                         )}
                       </div>
                       <div>
-                        <div class="detail-k">분과 기준서와 원문</div>
+                        <div class="detail-k">출처</div>
                         <div class="detail-links">
                           <a href={"/topics/" + r.topicId + "/#" + r.items[0].rule.assertion_id}>
-                            {r.deptLabel} 기준서 →
+                            {r.deptLabel} →
                           </a>
                           {r.files.slice(0, 3).map((f) => (
                             <a href={humanUrl(f)} target="_blank" rel="noopener">
@@ -176,7 +164,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
 
 <script>
   let activeCat = "all";
-  let activeGap = "all";
+  const onlyCaution = document.querySelector<HTMLInputElement>("#only-caution");
   const mRows = Array.from(
     document.querySelectorAll<HTMLTableRowElement>("#home-matrix tr.matrix-row"),
   );
@@ -213,7 +201,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
     for (const tr of mRows) {
       const show =
         (activeCat === "all" || tr.dataset.cat === activeCat) &&
-        (activeGap === "all" || tr.dataset.gap === "true");
+        (!onlyCaution?.checked || tr.dataset.gap === "true");
       tr.dataset.filterHidden = show ? "" : "1";
     }
     document.dispatchEvent(new Event("oph:filter-changed"));
@@ -251,12 +239,5 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
       applyMatrixFilter();
     });
   }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-mgap]")) {
-    btn.addEventListener("click", () => {
-      activeGap = btn.dataset.mgap!;
-      for (const b of document.querySelectorAll("[data-mgap]"))
-        b.setAttribute("aria-pressed", String(b === btn));
-      applyMatrixFilter();
-    });
-  }
+  onlyCaution?.addEventListener("change", applyMatrixFilter);
 </script>

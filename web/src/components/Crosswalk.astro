@@ -30,20 +30,20 @@ const presets = [...new Set(Object.values(presetDates).flat())].sort();
 
 const subjectIds = [...new Set(rules.map((a) => a.subject_entity_id))];
 const groups = [
-  { key: "ev", label: "임상 근거와 식약처 허가", tracks: ["clinical_evidence", "mfds_label"] },
-  { key: "hira", label: "심평원 급여와 심의사례", tracks: ["hira_coverage"] },
-  { key: "rwp", label: "현장 관행과 분쟁", tracks: ["real_world_practice"] },
+  { key: "ev", label: "Evidence · MFDS", tracks: ["clinical_evidence", "mfds_label"] },
+  { key: "hira", label: "HIRA 급여 · 심의사례", tracks: ["hira_coverage"] },
+  { key: "rwp", label: "현장 · 분쟁", tracks: ["real_world_practice"] },
 ];
 const trackShort = {
-  clinical_evidence: "임상 근거",
-  mfds_label: "식약처 허가",
-  hira_coverage: "급여 기준",
-  real_world_practice: "현장 관행",
+  clinical_evidence: "Evidence",
+  mfds_label: "MFDS",
+  hira_coverage: "HIRA",
+  real_world_practice: "현장",
 };
 ---
 
 <section aria-labelledby="compare" id="crosswalk">
-  <h2 id="compare">진료일별 기준 대조</h2>
+  <h2 id="compare" class="serif">Coverage &amp; Evidence by Date</h2>
   <div class="controls">
     <label>
       질환 또는 행위

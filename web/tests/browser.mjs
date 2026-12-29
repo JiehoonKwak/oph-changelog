@@ -40,9 +40,12 @@ try {
       ...topics.map((t) => "/topics/" + t.topic_id + "/"),
     ]) {
       assert.equal((await page.goto(path)).status(), 200);
+      const bodyText = await page.locator("body").innerText();
+      assert.doesNotMatch(bodyText, /undefined|NaN|\{\{/);
       assert.doesNotMatch(
-        await page.locator("body").innerText(),
-        /undefined|NaN|\{\{/,
+        bodyText,
+        /4계층 정합 보드|괴리와 함정|종전 유지 숨기기|단순 이월만 있는 기록|행 클릭 시 세부 기준|안과 기준서|기타 분과/,
+        "Rendered page must not contain banned translationese or UI meta-slop",
       );
       const slug = path.split("/").at(-2) || "home";
       const capture = [
@@ -68,16 +71,22 @@ try {
       }
       if (path === "/") {
         assert(await visible("#home-matrix"));
+        assert.match(await page.locator(".lead-title").innerText(), /1,037,190원.*139,400원/);
         const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(allRows >= 4, "Home matrix should render multiple clinical rows");
-        await page.locator('[data-mgap="gap"]').click();
-        const gapRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
-        assert(gapRows >= 2 && gapRows <= allRows, "Gap filter should keep only gap/trap rows");
-        assert(
-          await page.locator("#home-matrix tr.matrix-row:visible", { hasText: "백내장수술" }).isVisible(),
-          "Court-warning cataract row must remain visible under gap/trap filter",
+        assert.equal(
+          await page.locator("#home-matrix tr.detail-row:visible").count(),
+          0,
+          "Home matrix rows should stay collapsed by default (progressive disclosure)",
         );
-        await page.locator('[data-mgap="all"]').click();
+        await page.check("#only-caution");
+        const gapRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
+        assert(gapRows >= 2 && gapRows <= allRows, "Caution filter should keep only gap/denial rows");
+        assert(
+          await page.locator("#home-matrix tr.matrix-row:visible", { hasText: "백내장 DRG" }).isVisible(),
+          "Court-warning cataract row must remain visible under caution filter",
+        );
+        await page.uncheck("#only-caution");
         await page.locator("#home-matrix tr.matrix-row").nth(1).click();
         assert.equal(
           await page.locator("#home-matrix tr.matrix-row").nth(1).getAttribute("aria-expanded"),
@@ -102,15 +111,15 @@ try {
         await page.locator('[data-mcat="all"]').click();
         assert.equal(await visibleRows.count(), 1);
         for (const [term, note] of [
-          ["인공지능 기반 안저영상 선별 소프트웨어", /비급여 등재/],
-          ["저농도 아트로핀", /적응증 외/],
+          ["DrNoon Fundus AI", /비급여 등재/],
+          ["Atropine 0.05%", /적응증 외/],
           ["아달리무맙", /적응증 삭제/],
         ]) {
           await page.fill("#search", term);
           assert.match((await visibleRows.allInnerTexts()).join(" "), note);
         }
         await page.fill("#search", "아일리아프리필드시린지 8 mg");
-        const pfs = visibleRows.filter({ hasText: "망막정맥폐쇄" }).first();
+        const pfs = visibleRows.filter({ hasText: "RVO" }).first();
         assert.match(await pfs.innerText(), /급여 미확인/);
         await pfs.click();
         const detail = page.locator(".detail-row:visible");
@@ -167,6 +176,7 @@ try {
           /CRVO/,
         );
         assert(await visible("#hira-8"));
+        await page.locator("#r-diff-fold summary").click();
         await page.check("#topic-hide-carry");
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");
