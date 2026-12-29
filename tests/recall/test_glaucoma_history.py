@@ -28,12 +28,18 @@ def test_migs_split_and_copay_revisions(snapshot):
         split = codes | {"schlemm-rate-2020", "subconj-rate-2020"}
         reviewed = codes | {"stent-review-2025", "subconj-review-2025"}
         current = codes | {"schlemm-copay", "subconj-copay"}
-        assert routes("2020-01-31") == routes("2020-02-01", "2020-01-06") == initial
-        assert routes("2020-02-01", "2020-01-07") == routes("2025-03-31") == split
-        assert routes("2025-04-01", "2025-03-30") == split
-        assert routes("2025-04-01", "2025-03-31") == routes("2026-12-23") == reviewed
+        jan = initial | {"act-s5039-2020-jan"}
+        prices_2020 = {"act-s5038-2020", "act-s5039-2020"}
+        prices_2025 = {"act-s5038-2025", "act-s5039-2025"}
+        prices_2026 = {"act-s5038-2026", "act-s5039-2026"}
+        assert routes("2020-01-31") == routes("2020-02-01", "2020-01-06") == jan
+        assert routes("2020-02-01", "2020-01-07") == split | prices_2020
+        assert routes("2025-03-31") == routes("2025-04-01", "2025-03-30") == split | prices_2025
+        assert routes("2025-04-01", "2025-03-31") == reviewed | prices_2025
+        assert routes("2026-12-23") == reviewed | prices_2026
         assert routes("2027-01-01", "2026-12-22") == reviewed
-        assert routes("2026-12-24", "2026-12-23") == routes("2027-01-01") == current
+        assert routes("2026-12-24", "2026-12-23") == current | prices_2026
+        assert routes("2027-01-01") == current
 
 
 def test_istent_price_uses_both_publication_and_effective_dates(snapshot):
@@ -81,3 +87,25 @@ def test_glazol_s_revision_and_delisting_stay_on_the_same_single_use_tube(snapsh
         assert history("2026-11-01", "2026-10-26") == revised
         assert history("2026-10-31", "2026-10-27") == revised
         assert history("2026-11-01", "2026-10-27") == {"list-2026-219": "delisted"}
+
+
+def test_new_stent_route_does_not_backdate_the_code_or_reprice_schlemm(snapshot):
+    with closing(readonly(snapshot)) as db:
+        def stents(day, known):
+            return {
+                r["qualifiers"]["edi_act_code"]: (
+                    r["qualifiers"]["classification"],
+                    r["evidence"][0]["structured_payload"]["relative_points"],
+                )
+                for r in as_of(db, day, known_at=known, entity_id="proc:migs")["assertions"]
+                if r["qualifiers"].get("edi_act_code") in {"S5038", "S5039"}
+            }
+
+        jan, feb = date(2020, 1, 31), date(2020, 2, 1)
+        before = {"S5039": ("자504차", 2869.97)}
+        assert stents(jan, jan) == before
+        assert stents(feb, date(2020, 1, 6)) == before
+        assert stents(feb, date(2020, 1, 7)) == {
+            "S5038": ("자504차(2)", 2869.97),
+            "S5039": ("자504차(1)", 2869.97),
+        }
