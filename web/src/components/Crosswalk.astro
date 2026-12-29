@@ -2,6 +2,7 @@
 import {
   entities,
   evidence,
+  events,
   citationLabel,
   fileFor,
   sourcesFor,
@@ -140,6 +141,8 @@ const initial = subjects[topic.subspecialty] || indications[0];
                                 href={file.source_url}
                               >
                                 {label} ({file.published_at} 공개)
+                                {!meetsThickness &&
+                                  " · " + events[file.event_id].title_ko}
                               </a>
                             );
                           })}
