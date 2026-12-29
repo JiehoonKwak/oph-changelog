@@ -10,6 +10,7 @@ mohw-notice-2026-222: 애플리버셉트의 중심망막정맥폐쇄 급여 확�
 mohw-notice-2026-219: 아일리아 등재 내역과 녹내장 복합점안제 삭제
 mohw-notice-2026-182: 혈장교환술 기준의 기존 별첨 삭제
 mohw-notice-2026-176: 비감염성 포도막염의 아달리무맙 평가 주기
+kmedi-multifocal-consent: 다초점 인공수정체를 결정하기 전 설명과 숙고 시간
 mohw-notice-2026-145: 안와골절 환자의 안구돌출 측정 AI 평가 유예
 mohw-notice-2026-133: 건성안 점안제의 기전별 병용 기준
 mfds-202601304: 갑상선안병증 치료제 테페자주 허가
@@ -28,18 +29,24 @@ court-612965: 백내장 수술 후 실손보험 입원 필요성 판단
 court-609435: 백내장 수술과 보험사의 손해배상 청구
 mohw-notice-2024-235: 히알루론산 점안제 처방 한도와 예외
 mohw-notice-2024-186: 애플리버셉트와 파리시맙 투여 기준
+fss-multifocal-iol: 다초점 인공수정체와 실손보험의 시력교정술 면책
 hira-case-2024-08-30-dme-aflibercept: 심한 황반 위축에 따른 애플리버셉트 불인정
 mohw-notice-2024-177: 코솝 점안제의 품목별 등재 내역
 mohw-notice-2024-130: 당뇨황반부종과 포도막염의 유리체내 주사 기준
 mohw-notice-2024-72: 애플리버셉트 바이오시밀러 적용 근거
 mohw-notice-2024-55: 당뇨황반부종의 투여 횟수 합산 기준
 trial-38199528: TAGS · 진행 녹내장의 섬유주절제술
+kca-ptosis-reoperation: 안검하수 교정 시 대칭 확인과 재수술 가능성 설명
 mohw-notice-2023-184: 당뇨황반부종 치료의 합산 약제 범위
 study-36822570: 시신경염의 혈장교환술 후 시력 예후
+mohw-notice-2022-283: 사시수술 중 조정봉합을 마쳤을 때의 수술료
+kca-cataract-relief-2022: 백내장 수술 피해구제 51건 중 설명의무 책임 30건
 mohw-notice-2022-111: 당뇨황반부종의 망막두께 기준과 제외 조건
+kmedi-postoperative-strabismus: 부비동 수술 뒤 외사시와 복시가 발생한 조정 사례
 trial-35218867: HORIZON · 백내장 수술과 녹내장 스텐트 병용
 pubmed-34779843: EyeArt의 당뇨망막병증 선별 성능
 hira-case-45641: 황반변성의 아바스틴 허가 초과 사용 사례
+kca-multifocal-consent: 다초점 렌즈 수술 후 안경 사용과 야간 빛 번짐 설명
 trial-32452923: 마이봄샘 기능장애의 IPL 치료
 study-32629363: MOGAD 환자의 리툭시맙 투여 후 재발
 study-32199095: RIN-1 · NMOSD의 리툭시맙 치료
@@ -49,7 +56,9 @@ study-31050279: PREVENT · NMOSD의 에쿨리주맙 치료
 pubmed-30689621: 개방성 안구손상 후 유리체절제술 시점
 pubmed-30514630: LAMP · 저농도 아트로핀과 소아 근시 진행
 study-27602665: VISUAL I · 활동성 비감염성 포도막염 치료
+hira-ptosis-20160229: 안검하수 근절제술 중 쌍꺼풀 고정 비용의 별도 징수 불인정
 hira-strabismus-20151028: 이상두위와 사시의 관련성 입증 부족 사례
+hira-ptosis-20131129: 퇴행성 안검하수 교정 범위에 따른 수가와 쌍꺼풀 비용 별도 징수 불인정
 trial-pmid-24070808: 다초점 렌즈와 모노비전의 안경 의존도 비교
 pubmed-22969068: ROMIO · 각막굴절교정렌즈와 안축장 변화
 study-21220619: HURON · 포도막염의 덱사메타손 삽입제
@@ -61,3 +70,27 @@ mohw-notice-2017-215: 습성 황반변성의 아일리아·루센티스 투여 �
 mohw-notice-2018-253: 루센티스 프리필드시린지의 급여 기준
 mohw-notice-2021-101: 습성 황반변성의 비오뷰 급여 기준과 교체 투여
 mohw-notice-2022-312: 라니비주맙 제제별 허가 범위와 투여 횟수
+mohw-notice-2017-145: 슈렘관 스텐트 삽입술의 선별급여 지정
+mohw-notice-2017-150: 슈렘관 스텐트 iStent의 치료재료 등재
+mohw-notice-2017-151: 슈렘관 스텐트 삽입술의 행위코드 신설
+mohw-notice-2020-4: 스텐트 삽입술의 슈렘관·결막하 행위코드 구분
+mohw-notice-2020-5: 결막하 스텐트 삽입술의 선별급여 지정
+mohw-notice-2020-18: 결막하 스텐트 XEN의 치료재료 등재
+mohw-notice-2020-251: 녹내장 방수유출관삽입술의 급여 전환
+mohw-notice-2020-252: EX-PRESS의 비급여 코드 삭제와 급여 등재
+mohw-notice-2025-55: 녹내장 스텐트 두 술식의 선별급여 평가주기 변경
+mfds-201908209-label-2024: 에이베리스 0.002%의 일회용 제형과 투여 금기
+mfds-201004551-label-2024: 코솝-에스 일회용 점안액의 허가 범위와 개봉 후 사용
+mohw-notice-2024-234: 에이베리스 일회용 0.3 mL의 급여 목록 등재
+mohw-notice-2026-175: 에이베리스 다회용·일회용 상한금액 인하
+mohw-notice-2018-61: iStent 상한금액 인하
+mohw-notice-2019-53: iStent 상한금액 인상
+mohw-notice-2020-212: 슈렘관용 iStent inject 등재와 기존 스텐트 상한금액 변경
+mohw-notice-2021-92: 녹내장 스텐트·방수유출관 상한금액 인하
+mohw-notice-2022-223: 녹내장 스텐트·방수유출관 상한금액 인상
+mohw-notice-2023-54: 녹내장 스텐트·방수유출관 상한금액 인상
+mohw-notice-2025-53: 녹내장 스텐트·방수유출관 상한금액 인상
+mohw-material-fx-2026-04: 별도산정 녹내장 치료재료 4개 품목의 상한금액 인상
+mohw-notice-2026-240: FCI 녹내장 밸브 급여중지 적용일
+mohw-notice-2024-10: 녹내장 방수유출관 ASTREAM 등재
+mohw-notice-2026-193: 녹내장 방수유출관 A-STREAM GLAUCOMA SHUNT 등재

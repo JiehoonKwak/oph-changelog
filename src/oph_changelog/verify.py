@@ -255,7 +255,12 @@ def _assertions(c):
                     or (a.track == "hira_coverage" and e.layer == "fee_schedule")
                     or (
                         a.track == "real_world_practice"
-                        and e.layer in {"legal", "clinical_evidence"}
+                        and e.layer in {
+                            "legal",
+                            "clinical_evidence",
+                            "indemnity_dispute",
+                            "medical_dispute",
+                        }
                     ),
                     "incorrect support layer",
                 )

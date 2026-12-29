@@ -23,6 +23,16 @@ export const labels = {
   oncology_trauma: "안종양과 외상",
 };
 export const eventTypes = {
+  administrative_prenotice: "행정예고",
+  hira_drug_committee: "약제급여평가위원회",
+  mohw_health_policy_committee: "건강보험정책심의위원회",
+  hira_fee_material: "심평원 수가 자료",
+  mohw_material_guidance: "보건복지부 치료재료 안내",
+  rare_disease_copay: "희귀질환 산정특례",
+  fss_indemnity_dispute: "금감원 실손보험 분쟁",
+  kmedi_dispute: "의료분쟁조정중재원 분쟁",
+  kca_dispute: "한국소비자원 분쟁",
+  fda_ema_regulatory: "해외 규제 정보",
   mohw_notice: "보건복지부 고시",
   hira_case_review: "심평원 심의사례",
   hira_guideline: "심평원 기준",
@@ -81,7 +91,7 @@ export const grouped = Object.values(events)
     const carryOnly =
       items.length > 0 &&
       items.every((i) => i.change_kind === "carry_forward");
-    const summary = Object.values(assertions)
+    const summary = e.before_vs_after_ko || Object.values(assertions)
       .filter(
         (a) =>
           a.status === "verified" &&
@@ -156,6 +166,8 @@ export function citationLabel(file) {
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
   if (file.artifact_role === "trial_registry") return file.artifact_id;
+  if (file.artifact_role === "dispute_case")
+    return eventTypes[e.event_type] + " " + file.published_at;
   if (!e.notice_number) return eventLabel(e);
   const name =
     file.artifact_role === "qa_doc"

@@ -21,9 +21,19 @@ const latest = grouped
   .slice(0, 6);
 
 function eventCategory(type) {
-  if (["mohw_notice", "hira_guideline", "law_revision"].includes(type))
-    return "notice";
-  if (["hira_case_review", "court_ruling"].includes(type)) return "case";
+  if (type.endsWith("_dispute") || ["hira_case_review", "court_ruling"].includes(type))
+    return "case";
+  if ([
+    "mohw_notice",
+    "mohw_material_guidance",
+    "hira_fee_material",
+    "hira_guideline",
+    "hira_drug_committee",
+    "mohw_health_policy_committee",
+    "rare_disease_copay",
+    "law_revision",
+    "administrative_prenotice",
+  ].includes(type)) return "notice";
   return "evidence";
 }
 function stageTag(e) {
@@ -33,6 +43,12 @@ function stageTag(e) {
     return { cls: "em-warn", text: "판결" };
   if (e.lifecycle_stage === "proposal_open")
     return { cls: "em-warn", text: "행정예고" };
+  if (e.lifecycle_stage === "withdrawn")
+    return { cls: "em-warn", text: "철회" };
+  if (e.lifecycle_stage === "superseded")
+    return { cls: "muted", text: "이전 기준" };
+  if (e.lifecycle_stage === "approved_pending_effective")
+    return { cls: "em-warn", text: "시행 예정" };
   if (e.hasSubstantive) return { cls: "em-ok", text: "실질 개정" };
   if (e.carryOnly) return { cls: "muted", text: "단순 이월" };
   return { cls: "em-ok", text: eventTypes[e.event_type] };
@@ -42,7 +58,7 @@ function stageTag(e) {
 <ol class:list={["timeline", { compact }]} id={compact ? undefined : "changelog-list"}>
   {
     grouped.map((e) => {
-      const { issued_at, effective_from } = e.lifecycle_dates;
+      const { issued_at, effective_from, effective_to } = e.lifecycle_dates;
       const links = topics.filter((t) => related(e, t));
       const tag = stageTag(e);
       const srcUrl = e.primary ? humanUrl(e.primary) : null;
@@ -105,8 +121,12 @@ function stageTag(e) {
                   e.title
                 )}
               </h2>
-              {issued_at !== effective_from && (
-                <p class="meta">시행일 {effective_from}</p>
+              {effective_to ? (
+                <p class="meta">적용 기간 {effective_from} ~ {effective_to}</p>
+              ) : issued_at !== effective_from && (
+                <p class="meta">
+                  {e.lifecycle_stage === "proposal_open" ? "예고안의 시행 예정일" : "시행일"} {effective_from}
+                </p>
               )}
               {e.summary && <p>{e.summary}</p>}
               {e.files.some((f) => f.published_at > issued_at) && (

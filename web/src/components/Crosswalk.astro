@@ -2,6 +2,7 @@
 import {
   entities,
   evidence,
+  events,
   citationLabel,
   fileFor,
   sourcesFor,
@@ -176,7 +177,10 @@ const trackShort = {
                                       rel="noopener"
                                     >
                                       {denied ? "× " : "● "}
-                                      {label} ({file.published_at} 공개) ↗
+                                      {label} ({file.published_at} 공개)
+                                      {!meetsThickness &&
+                                        " · " + events[file.event_id].title_ko}
+                                      {" ↗"}
                                     </a>
                                   );
                                 })}
