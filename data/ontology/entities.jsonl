@@ -270,3 +270,6 @@
 {"entity_id":"proc:glaucoma_implant_surgery","entity_type":"procedure","names":{"ko":"녹내장임플란트삽입술","en":"Glaucoma implant surgery"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:bleb_needling","entity_type":"procedure","names":{"ko":"주사침 여과포복원술","en":"Bleb needling","aliases_ko":["여과포 니들링"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:laser_trabeculoplasty","entity_type":"procedure","names":{"ko":"레이저를 이용한 섬유주성형술","en":"Laser trabeculoplasty","aliases_ko":["레이저 섬유주성형술"]},"subspecialties":["glaucoma"]}
+{"entity_id": "drug:tocilizumab", "entity_type": "drug_ingredient", "names": {"ko": "토실리주맙", "en": "Tocilizumab", "aliases_ko": ["악템라", "악템라주"], "aliases_en": ["Actemra"]}, "subspecialties": ["neuro_oph", "uveitis"]}
+{"entity_id": "drug:triamcinolone_acetonide", "entity_type": "drug_ingredient", "names": {"ko": "트리암시놀론 아세토니드", "en": "Triamcinolone acetonide", "aliases_ko": ["마카이드", "마카이드주"], "aliases_en": ["Maqaid"]}, "subspecialties": ["retina", "uveitis"]}
+{"entity_id": "disease:cme", "entity_type": "disease", "names": {"ko": "낭포황반부종", "en": "Cystoid macular edema", "aliases_ko": ["낭포성 황반부종"], "aliases_en": ["CME"]}, "subspecialties": ["retina", "uveitis"]}
