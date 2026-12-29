@@ -70,10 +70,9 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
 ---
 
 <section class="fee" aria-labelledby="daily-fee">
-  <h2 id="daily-fee">입원일수별 포괄수가</h2>
+  <h2 id="daily-fee">입원일수별 DRG 수가</h2>
   <p class="meta">
-    위에서 선택한 진료일을 입원개시일로 봅니다. 환자에게 적용되는 본인부담
-    구분을 먼저 확인하세요.
+    선택한 진료일은 입원개시일 기준. 본인부담 구분은 환자별 적용 조건 확인.
   </p>
   <div class="controls" id="fee-options">
     <label
@@ -132,8 +131,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
     }
   </div>
   <p class="outside" role="status" hidden={initial.length > 0}>
-    선택한 입원일과 조건에 맞는 일자별 수가표가 없습니다. 적용 대상과 수가표
-    공개일을 확인하세요.
+    해당 조건의 일자별 수가표 미확인. 입원일·본인부담 구분·공개일 확인 필요.
   </p>
   <div id="daily" hidden={!initial.length}>
     <p class="meta">
@@ -145,7 +143,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       data-schedules={JSON.stringify([...schedules.values()])}
       data-sources={JSON.stringify(sources)}
     >
-      <caption>기관 종별 부담액 비교 (원)</caption>
+      <caption>종별 부담액 (원)</caption>
       <thead>
         <tr
           ><th>종별</th><th class="insurer">보험자</th><th class="patient"
@@ -178,7 +176,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
     </table>
     <p class="meta" id="fee-status" role="status"></p>
     <div class="controls">
-      <h3 id="history-title">연도별 포괄수가 총액</h3>
+      <h3 id="history-title">연도별 DRG 총액</h3>
       <label
         >종별 <select id="fee-tier" aria-label="포괄수가 종별">
           {
@@ -203,8 +201,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       <tbody></tbody>
     </table>
     <p class="meta">
-      같은 입원일수·시간대·본인부담 구분의 전년도 수가와 비교합니다. 시행일을
-      누르면 해당 심평원 수가표를 내려받을 수 있습니다.
+      동일 조건의 전년 대비 증감. 시행일은 심평원 원표와 연결됨.
     </p>
     {
       comparisons.map((clinic) => (
@@ -215,20 +212,16 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
           data-days={clinic.stay_days}
           hidden
         >
-          <strong>의원 기준점수 환산액</strong>　{clinic.code} 입원{" "}
-          {clinic.stay_days}일의 기준점수{" "}
-          {clinic.base_points.toLocaleString("ko-KR")}점에{" "}
-          {clinic.conversion_factor_krw}원을 곱해 반올림하면{" "}
-          {won(clinic.nominal_krw)}입니다. 심평원 수가표의 총액은{" "}
-          {won(clinic.total_krw)}으로 환산액과의 차이는{" "}
-          {won(clinic.difference_krw)}입니다.
+          <strong>의원 기준점수 환산액</strong>　{clinic.base_points.toLocaleString("ko-KR")}점
+          × {clinic.conversion_factor_krw}원 ≈ {won(clinic.nominal_krw)} (10원 단위 반올림).
+          심평원 일자별 수가표 {won(clinic.total_krw)}로 환산액 대비 {won(clinic.difference_krw)}.
         </p>
       ))
     }
     <details>
       <summary>계산 가정과 원표 위치</summary>
       <p>{assumptions.formula} {assumptions.scope} {assumptions.exclusions}</p>
-      <a id="schedule-source">심평원 일자별 수가표</a>
+      <a id="schedule-source">심평원 일자별 수가표 ↗</a>
       <ul id="cells"></ul>
     </details>
   </div>
@@ -400,7 +393,7 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
       code.value +
       " · 입원 " +
       days.value +
-      "일 · 막대 길이는 종별 총액에 비례합니다.";
+      "일 · 막대 길이는 종별 총액에 비례함";
   }
   for (const input of [code, days, date, known, tier, time, rate])
     input.addEventListener("input", draw);
