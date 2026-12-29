@@ -193,6 +193,18 @@ try {
         await page.check("#topic-hide-carry");
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");
+        await page.selectOption("#indication", "proc:oct");
+        await page.fill("#as-of", "2023-08-31");
+        const outcomes = page.locator("#oct-indications .cases");
+        assert.match(await outcomes.innerText(), /인정 [1-9].*불인정 [1-9]/);
+        await outcomes.locator("summary").click();
+        assert(await outcomes.locator("a.warning").filter({ hasText: "사례 6" }).isVisible());
+        await page.check("#known");
+        assert(!(await visible("#oct-indications .cases details")));
+        assert.match(await outcomes.innerText(), /연결된 심의사례 없음/);
+        await page.fill("#as-of", "2024-03-29");
+        assert(await visible("#oct-indications .cases summary"));
+        await page.uncheck("#known");
         await page.selectOption("#indication", "disease:dme");
         await page.locator('[data-preset="2022-08-19"]').click();
         assert.doesNotMatch(await page.locator("#topic-brief").innerText(), /망막정맥폐쇄|CRVO/);

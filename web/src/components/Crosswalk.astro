@@ -128,6 +128,8 @@ const trackShort = {
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
                         const files = sourcesFor(a);
+                        const groupCases = a.linked_precedent_ids.length > 2;
+                        const CaseList = groupCases ? "details" : "div";
                         const snapshot = a.supporting_evidence_ids.some(
                           (id) => evidence[id].structured_payload.scope === "device_use_snapshot",
                         );
@@ -167,41 +169,44 @@ const trackShort = {
                             )}
                             {coverage && (
                               <div class="cases">
-                                {a.linked_precedent_ids.map((id) => {
-                                  const file = fileFor(id);
-                                  const facts = evidence[id].structured_payload;
-                                  const meetsThickness =
-                                    a.supporting_evidence_ids.some(
-                                      (key) =>
-                                        (facts.crt_um ?? 0) >=
-                                        (evidence[key].structured_payload
-                                          .crt_min_um ?? Infinity),
+                                <CaseList>
+                                  {groupCases && <summary>심의 결과</summary>}
+                                  {a.linked_precedent_ids.map((id) => {
+                                    const file = fileFor(id);
+                                    const facts = evidence[id].structured_payload;
+                                    const meetsThickness =
+                                      a.supporting_evidence_ids.some(
+                                        (key) =>
+                                          (facts.crt_um ?? 0) >=
+                                          (evidence[key].structured_payload
+                                            .crt_min_um ?? Infinity),
+                                      );
+                                    const denied = facts.outcome !== "approved";
+                                    const label =
+                                      facts.outcome === "approved"
+                                        ? "인정 사례"
+                                        : meetsThickness
+                                          ? "망막두께 기준 충족에도 불인정"
+                                          : "불인정 사례";
+                                    return (
+                                      <a
+                                        data-published={file.published_at}
+                                        class:list={{ warning: denied }}
+                                        href={humanUrl(file)}
+                                        target="_blank"
+                                        rel="noopener"
+                                      >
+                                        {denied ? "× " : "● "}
+                                        {label} ({file.published_at} 공개)
+                                        {facts.review_date
+                                          ? ` · ${facts.review_date} 심의 · ${evidence[id].clause_path}`
+                                          : !meetsThickness &&
+                                            " · " + events[file.event_id].title_ko}
+                                        {" ↗"}
+                                      </a>
                                     );
-                                  const denied = facts.outcome !== "approved";
-                                  const label =
-                                    facts.outcome === "approved"
-                                      ? "인정 사례"
-                                      : meetsThickness
-                                        ? "망막두께 기준 충족에도 불인정"
-                                        : "불인정 사례";
-                                  return (
-                                    <a
-                                      data-published={file.published_at}
-                                      class:list={{ warning: denied }}
-                                      href={humanUrl(file)}
-                                      target="_blank"
-                                      rel="noopener"
-                                    >
-                                      {denied ? "× " : "● "}
-                                      {label} ({file.published_at} 공개)
-                                      {facts.review_date
-                                        ? ` · ${facts.review_date} 심의 · ${evidence[id].clause_path}`
-                                        : !meetsThickness &&
-                                          " · " + events[file.event_id].title_ko}
-                                      {" ↗"}
-                                    </a>
-                                  );
-                                })}
+                                  })}
+                                </CaseList>
                                 <span hidden={!!a.linked_precedent_ids.length}>
                                   연결된 심의사례 없음
                                 </span>
@@ -286,8 +291,20 @@ const trackShort = {
     }
     for (const el of all("[data-published]"))
       el.hidden = el.dataset.published! > cutoff;
-    for (const el of all(".cases span"))
-      el.hidden = !!el.parentNode!.querySelector("a:not([hidden])");
+    for (const group of all(".cases")) {
+      const links = group.querySelectorAll("a:not([hidden])");
+      group.querySelector("span")!.hidden = links.length > 0;
+      const fold = group.querySelector("details");
+      if (fold) {
+        fold.hidden = links.length === 0;
+        const denied = group.querySelectorAll("a.warning:not([hidden])").length;
+        const counts = [
+          links.length > denied && "인정 " + (links.length - denied) + "건",
+          denied && "불인정 " + denied + "건",
+        ];
+        fold.querySelector("summary")!.textContent = "심의 결과 · " + counts.filter(Boolean).join(" · ");
+      }
+    }
     for (const el of all("[data-from]")) {
       const { from, to, observed, end, indication: id } = el.dataset;
       el.hidden =

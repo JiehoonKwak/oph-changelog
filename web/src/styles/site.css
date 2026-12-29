@@ -907,6 +907,15 @@ tr.matrix-row[aria-expanded="true"] .chev {
   display: inline-block;
   margin: 2px 5px;
 }
+.cases details summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cases details a {
+  display: block;
+  margin: 8px 0;
+}
 .mobile-label,
 article:not([hidden]) ~ .empty,
 .outside:has(+ div:not([hidden])) {

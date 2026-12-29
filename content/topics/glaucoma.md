@@ -4,6 +4,9 @@ topic_id: glaucoma
 entity_ids:
   - disease:glaucoma
   - proc:oct
+  - proc:oct_angiography
+  - disease:glaucoma_suspect
+  - proc:rnfl_photography
   - disease:poag
   - disease:ocular_hypertension
   - proc:migs
@@ -111,5 +114,11 @@ EAGLE에는 백내장이 없는 50세 이상 환자 419명이 참여했다. 원�
 ## 녹내장 검사와 OCT 중복 산정
 
 녹내장의 진단과 치료 효과 판정에 안구광학단층촬영(OCT)을 사용할 수 있다. 녹내장 진단·경과 관찰 때 OCT와 함께 시행한 시신경유두입체검사(나667-1)와 시신경유두 및 섬유층 분석(나797)은 중복검사로 인정하지 않는다. {{oct-indications}} {{oct-glaucoma-duplicates}}
+
+시신경섬유층사진(나667-3)은 녹내장·녹내장 의심·고안압증 환자가 급여 대상이다. 심평원이 2024년 3월 공개한 시기능검사 사례 2에서는 녹내장 경과 관찰을 위한 OCT와 시신경섬유층사진을 모두 인정했다. 검사명이 비슷한 나667-1, 나797과 구분한다. {{rnfl-photo-criteria}} {{oct-indications}} {{oct-glaucoma-duplicates}}
+
+광간섭단층혈관영상(OCTA, 나668-3)은 망막·맥락막 질환이나 그 의심에 해당하는지 먼저 확인한다. 이 범위 밖에서 녹내장 환자는 연 2회, 녹내장 의심 환자는 연 1회까지 본인부담률 80%의 선별급여를 적용한다. 이 횟수는 OCT(나796)에 적용하지 않는다. {{octa-retinal-criteria}} {{octa-glaucoma}} {{octa-suspect}}
+
+같은 날 시행한 검사도 각각의 근거가 필요하다. 사례 4에서는 망막앞막과 녹내장성 시야결손 의심 소견을 추적한 OCT와 시신경섬유층사진은 인정했다. OCTA는 추가 검사가 필요한 소견이 기록에서 확인되지 않아 불인정했다. {{oct-indications}} {{rnfl-photo-criteria}} {{octa-retinal-criteria}}
 
 2027년에는 병원과 의원의 OCT가 심평원 선별집중심사 대상이다. 상급종합병원과 종합병원은 이 항목의 대상이 아니다. {{oct-selective-review-2027}}
