@@ -171,7 +171,15 @@ def test_drg_payers_and_effective_dates(db, snapshot):
             "fees"
         ]
 
-    assert not clinic(date(2026, 12, 31)) and not clinic(date(2028, 1, 1))
+    assert not clinic(date(2028, 1, 1))
+    assert not clinic(date(2026, 1, 1), date(2025, 12, 23))
+    (current,) = clinic(date(2026, 12, 31), date(2025, 12, 24))
+    assert (current["total_krw"], current["insurer_krw"], current["patient_krw"]) == (
+        1140970,
+        913520,
+        227450,
+    )
+    assert current["event_id"] == "mohw-notice-2025-208"
     assert not clinic(date(2027, 1, 1), date(2026, 12, 27))
     (f,) = clinic(date(2027, 1, 1))
     assert (
@@ -185,11 +193,28 @@ def test_drg_payers_and_effective_dates(db, snapshot):
     assert f["sheet_cell_locator"].endswith("의원!G3:G5")
     with duckdb.connect() as con:
         rows = con.execute(
-            """SELECT code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
-           FROM read_parquet(?) GROUP BY code ORDER BY code""",
+            """SELECT effective_from,code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
+           FROM read_parquet(?) GROUP BY effective_from,code ORDER BY effective_from,code""",
             [str(snapshot.parent / "parquet/fees.parquet")],
         ).fetchall()
-        assert rows == [("C05100", 1500, 1, 30, 0), ("C05101", 1500, 1, 30, 0)]
+        assert rows == [
+            (start, code, 1500, 1, 30, 0)
+            for start in ("2026-01-01", "2027-01-01")
+            for code in ("C05100", "C05101")
+        ]
+
+
+def test_rare_disease_drg_uses_admission_day_for_copay_cut(db):
+    def admission(day, rate):
+        return as_of(
+            db, day, entity_id="drg:c05100", facility="의원", stay_days=2, copay=rate
+        )["fees"]
+
+    # MOHW 2026-243 Q17 overrides the end date printed in the January workbook.
+    assert admission(date(2026, 11, 30), 10)
+    assert not admission(date(2026, 12, 1), 10)
+    assert not admission(date(2026, 12, 31), 7)
+    assert admission(date(2027, 1, 1), 7)
 
 
 def test_d1_preserves_predecessor_order_when_syncing_to_existing_schema(

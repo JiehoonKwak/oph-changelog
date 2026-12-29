@@ -119,7 +119,11 @@ def test_all_ophthalmology_schedules(drg_zip, catalog):
         for r in fees
     }
     if drg_zip == PROBE:
-        rows = {f.sheet_cell_locator: f for f in catalog.fees}
+        rows = {
+            f.sheet_cell_locator: f
+            for f in catalog.fees
+            if f.artifact_id == "hira-bbs-12448-drg-zip"
+        }
         points = parse_drg_points(drg_zip)
         for f in fees:
             if f.code in {"C05100", "C05101"}:
