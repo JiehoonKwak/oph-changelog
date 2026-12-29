@@ -1,0 +1,213 @@
+---
+import { homeMatrixRows, humanUrl, citationLabel } from "../data.js";
+const rows = homeMatrixRows();
+const cats = [
+  ["all", "전체"],
+  ["retina", "망막"],
+  ["cataract_refractive", "백내장과 굴절"],
+  ["glaucoma", "녹내장"],
+  ["other", "기타 분과"],
+];
+const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
+---
+
+<section class="matrix-section" aria-labelledby="matrix-heading">
+  <div class="sec-row">
+    <h2 id="matrix-heading">처방과 청구 4계층 정합 보드</h2>
+    <span class="meta">행 클릭 시 세부 기준과 원문 확장</span>
+  </div>
+  <div class="matrix-controls">
+    <div class="seg" role="group" aria-label="분과 필터">
+      {
+        cats.map(([key, label], i) => (
+          <button
+            type="button"
+            data-mcat={key}
+            aria-pressed={i === 0 ? "true" : "false"}
+          >
+            {label}
+          </button>
+        ))
+      }
+    </div>
+    <div class="seg" role="group" aria-label="괴리 필터">
+      <button type="button" data-mgap="all" aria-pressed="true">모든 항목</button>
+      <button type="button" data-mgap="gap" aria-pressed="false">괴리와 함정만</button>
+    </div>
+    <div class="matrix-legend" aria-label="상태 범례">
+      <span><span class="g-ok">●</span> 원문 수록</span>
+      <span><span class="g-warn">△</span> 공백, 비급여, 조건부</span>
+      <span><span class="g-danger">×</span> 적응증 외, 불인정, 주의</span>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="matrix-table" id="home-matrix">
+      <thead>
+        <tr>
+          <th scope="col" style="width:24%">약제 또는 행위</th>
+          <th scope="col" style="width:14%">임상 근거</th>
+          <th scope="col" style="width:14%">식약처 허가</th>
+          <th scope="col" style="width:16%">심평원 급여</th>
+          <th scope="col" style="width:18%">삭감과 실손 함정</th>
+          <th scope="col" style="width:14%">원문</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((r, idx) => {
+            const cat = majorSet.has(r.subspecialty) ? r.subspecialty : "other";
+            const expanded = idx === 0;
+            return (
+              <>
+                <tr
+                  class="matrix-row"
+                  data-mid={r.id}
+                  data-cat={cat}
+                  data-gap={r.isGap ? "true" : "false"}
+                  aria-expanded={expanded ? "true" : "false"}
+                  tabindex="0"
+                >
+                  <td>
+                    <strong>{r.subjectName}</strong>
+                    <span class="sub">
+                      {r.deptLabel}, {r.indicationName}
+                    </span>
+                  </td>
+                  <td>
+                    <span class:list={["glyph", r.ev.cls]}>{r.ev.glyph}</span>
+                    <span class="sub">{r.ev.note}</span>
+                  </td>
+                  <td>
+                    <span class:list={["glyph", r.mfds.cls]}>{r.mfds.glyph}</span>
+                    <span class="sub">{r.mfds.note}</span>
+                  </td>
+                  <td>
+                    <span class:list={["glyph", r.hira.cls]}>{r.hira.glyph}</span>
+                    <span class="sub">{r.hira.note}</span>
+                  </td>
+                  <td>
+                    <span class:list={["glyph", r.trap.cls]}>{r.trap.glyph}</span>
+                    <span class="sub">{r.trap.note}</span>
+                  </td>
+                  <td>
+                    <a
+                      href={r.mainUrl}
+                      target="_blank"
+                      rel="noopener"
+                      data-stop-row
+                    >
+                      원문 ↗
+                    </a>
+                  </td>
+                </tr>
+                <tr
+                  class="detail-row"
+                  data-detail-for={r.id}
+                  hidden={!expanded}
+                >
+                  <td colspan="6">
+                    <div class="detail-grid">
+                      <div>
+                        <div class="detail-k">핵심 기준</div>
+                        <div class="detail-v">{r.summaries[0]}</div>
+                      </div>
+                      <div>
+                        <div class="detail-k">추가 확인과 함정</div>
+                        <div class="detail-v">
+                          {r.summaries[1] || r.trap.note}
+                        </div>
+                      </div>
+                      <div>
+                        <div class="detail-k">분과 기준서와 원문</div>
+                        <div class="detail-links">
+                          <a href={"/topics/" + r.topicId + "/"}>
+                            {r.deptLabel} 기준서 →
+                          </a>
+                          {r.files.map((f) => (
+                            <a
+                              href={humanUrl(f)}
+                              target="_blank"
+                              rel="noopener"
+                            >
+                              {citationLabel(f)} ↗
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </>
+            );
+          })
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  let activeCat = "all";
+  let activeGap = "all";
+  const mRows = Array.from(
+    document.querySelectorAll<HTMLTableRowElement>("#home-matrix tr.matrix-row"),
+  );
+  function applyMatrixFilter() {
+    for (const tr of mRows) {
+      const show =
+        (activeCat === "all" || tr.dataset.cat === activeCat) &&
+        (activeGap === "all" || tr.dataset.gap === "true");
+      tr.hidden = !show;
+      const detail = document.querySelector<HTMLTableRowElement>(
+        `tr[data-detail-for="${tr.dataset.mid}"]`,
+      );
+      if (detail) {
+        if (!show) {
+          detail.hidden = true;
+          tr.setAttribute("aria-expanded", "false");
+        }
+      }
+    }
+  }
+  function toggleRow(tr: HTMLTableRowElement) {
+    const open = tr.getAttribute("aria-expanded") !== "true";
+    for (const other of mRows) {
+      const isTarget = other === tr && open;
+      other.setAttribute("aria-expanded", String(isTarget));
+      const detail = document.querySelector<HTMLTableRowElement>(
+        `tr[data-detail-for="${other.dataset.mid}"]`,
+      );
+      if (detail) detail.hidden = !isTarget;
+    }
+  }
+  for (const tr of mRows) {
+    tr.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("[data-stop-row]")) return;
+      toggleRow(tr);
+    });
+    tr.addEventListener("keydown", (e) => {
+      if ((e.target as HTMLElement).closest("[data-stop-row]")) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleRow(tr);
+      }
+    });
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-mcat]")) {
+    btn.addEventListener("click", () => {
+      activeCat = btn.dataset.mcat!;
+      for (const b of document.querySelectorAll("[data-mcat]"))
+        b.setAttribute("aria-pressed", String(b === btn));
+      applyMatrixFilter();
+    });
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-mgap]")) {
+    btn.addEventListener("click", () => {
+      activeGap = btn.dataset.mgap!;
+      for (const b of document.querySelectorAll("[data-mgap]"))
+        b.setAttribute("aria-pressed", String(b === btn));
+      applyMatrixFilter();
+    });
+  }
+</script>
