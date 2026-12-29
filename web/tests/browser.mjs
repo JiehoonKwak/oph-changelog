@@ -146,10 +146,12 @@ try {
         assert(!(await visible("#topic-diff-table tr[data-carry='true']")));
         await page.uncheck("#topic-hide-carry");
         await page.selectOption("#indication", "disease:dme");
-        await page.fill("#as-of", "2022-08-19");
+        await page.locator('[data-preset="2022-08-19"]').click();
+        assert.doesNotMatch(await page.locator("#topic-brief").innerText(), /망막정맥폐쇄|CRVO/);
         assert(await visible("#dme-2022 .warning"));
         await page.check("#known");
         assert(!(await visible("#dme-2022 .warning")));
+        assert.equal(await page.locator("#topic-brief .em-danger").count(), 0);
         assert(!(await visible(".changes .denial")), "Future 2024 denial box must hide on 2022 known-at cutoff");
         assert(!(await visible("#topic-diff-table")), "Future 2026 amendment diff must hide on 2022 known-at cutoff");
         const dmeCaseLink = page.locator('article p:has-text("725 μm") a.note[href="#file-hira-dme"]').first();

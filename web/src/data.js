@@ -197,7 +197,7 @@ export function datePresetsFor(rules, baseline) {
     ...new Set(
       rules
         .map((a) => a.valid_to)
-        .filter((d) => d && d < baseline && d >= "2022-01-01"),
+        .filter((d) => d && d < baseline),
     ),
   ].sort();
   if (ended.length) {
@@ -210,7 +210,7 @@ export function datePresetsFor(rules, baseline) {
       ...new Set(
         rules
           .map((a) => a.valid_from)
-          .filter((d) => d && d < baseline && d >= "2022-01-01"),
+          .filter((d) => d && d < baseline),
       ),
     ].sort();
     if (starts.length) set.add(starts.at(-1));
