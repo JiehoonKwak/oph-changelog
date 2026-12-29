@@ -495,6 +495,19 @@ try {
         await page.locator('.preset-btn[data-preset="2027-01-01"]:visible').click();
         assert.match(await page.locator("#fee-chart").innerText(), /1,037,190/);
         assert.match(await page.locator("#points-chart").innerText(), /2027-01-01/);
+        // Following a dated assertion after the charts load must move both ways in time.
+        for (const [day, total] of [["2025-12-31", "1,126,810"], ["2026-01-01", "1,140,970"]]) {
+          const year = day.slice(0, 4);
+          const target = "#cataract-base-points-" + year;
+          await page.evaluate((hash) => { location.hash = hash; }, target);
+          await page.locator(target).waitFor({ state: "visible" });
+          assert.equal(await page.inputValue("#as-of"), day);
+          assert((await page.locator("#fee-chart").innerText()).includes(total));
+          for (const id of ["#fee-history", "#points-chart"]) {
+            const dates = (await page.locator(id).innerText()).match(/20\d\d-01-01/g);
+            assert.equal(dates?.at(-1), year + "-01-01");
+          }
+        }
         await page.selectOption("#fee-rate", "7");
         assert(!(await visible(".difference:visible")));
         await page.fill("#as-of", "2026-12-01");
