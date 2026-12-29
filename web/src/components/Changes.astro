@@ -24,99 +24,96 @@ const files = Object.values(artifacts).filter(
 {
   retina ? (
     <section class="changes" aria-labelledby="diff-heading">
-      <div data-published={rvoFile.published_at}>
-        <div class="sec-row">
-          <div>
-            <h2 id="diff-heading">애플리버셉트 2 mg 개정 전후 대조</h2>
-            <p class="meta">
-              <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
-                {eventLabel(events[rvoFile.event_id])} ↗
-              </a>{" "}
-              ({assertions["rvo-2026"].valid_from} 시행)
-            </p>
+      <details class="fold" id="r-diff-fold" data-published={rvoFile.published_at}>
+        <summary id="diff-heading">
+          {eventLabel(events[rvoFile.event_id])} 개정 전후 대조 ({assertions["rvo-2026"].valid_from} 시행)
+        </summary>
+        <div class="fold-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap;">
+            <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
+              {eventLabel(events[rvoFile.event_id])} 원문 ↗
+            </a>
+            <label class="chk">
+              <input type="checkbox" id="topic-hide-carry" />
+              <span>개정 항목만</span>
+            </label>
           </div>
-          <label class="chk">
-            <input type="checkbox" id="topic-hide-carry" />
-            <span>단순 이월 조항 숨기기</span>
-          </label>
+          <div class="table-wrap">
+            <table id="topic-diff-table">
+              <thead>
+                <tr>
+                  <th scope="col" style="width:18%">구분</th>
+                  <th scope="col" style="width:36%">개정 전</th>
+                  <th scope="col" style="width:36%">개정 후</th>
+                  <th scope="col" style="width:10%">원문</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-carry="false">
+                  <td>
+                    <span class="strong">개정</span>
+                    <span class="sub">RVO</span>
+                  </td>
+                  <td>
+                    <del>{original.structured_payload.scope.toUpperCase()} 단독</del>
+                  </td>
+                  <td>
+                    <ins>
+                      {rvo.structured_payload.scope.toUpperCase()} 통합 (BRVO·CRVO)
+                    </ins>
+                    <span class="sub">
+                      안당 {rvo.structured_payload.per_eye_max}회 유지
+                    </span>
+                  </td>
+                  <td>
+                    <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
+                      원문 ↗
+                    </a>
+                  </td>
+                </tr>
+                <tr data-carry="true">
+                  <td>
+                    <span class="muted">유지</span>
+                    <span class="sub">nAMD</span>
+                  </td>
+                  <td>
+                    초기 {namd.structured_payload.initial_doses}회 무반응 시 교체{" "}
+                    {namd.structured_payload.switch_limit_nonresponders}회
+                  </td>
+                  <td>동일</td>
+                  <td>
+                    <a href={humanUrl(priorFile)} target="_blank" rel="noopener">
+                      원문 ↗
+                    </a>
+                  </td>
+                </tr>
+                <tr data-carry="false">
+                  <td>
+                    <span class="alert">미확인</span>
+                    <span class="sub">Eylea 8 mg</span>
+                  </td>
+                  <td>MFDS RVO 허가 (2026-02-26)</td>
+                  <td>급여 고시 미수록, 2 mg 준용 불가</td>
+                  <td>
+                    <a href={humanUrl(mfds8File)} target="_blank" rel="noopener">
+                      원문 ↗
+                    </a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table id="topic-diff-table">
-            <thead>
-              <tr>
-                <th scope="col" style="width:19%">구분</th>
-                <th scope="col" style="width:35%">개정 전</th>
-                <th scope="col" style="width:36%">개정 후</th>
-                <th scope="col" style="width:10%">원문</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr data-carry="false">
-                <td>
-                  <span class="em-ok">실질 개정</span>
-                  <span class="sub">망막정맥폐쇄</span>
-                </td>
-                <td>
-                  <del>{original.structured_payload.scope.toUpperCase()} 단독</del>
-                </td>
-                <td>
-                  <ins>
-                    {rvo.structured_payload.scope.toUpperCase()} 통합 (BRVO, CRVO)
-                  </ins>
-                  <span class="sub">
-                    라니비주맙 포함 한 눈당 {rvo.structured_payload.per_eye_max}회
-                    유지
-                  </span>
-                </td>
-                <td>
-                  <a href={humanUrl(rvoFile)} target="_blank" rel="noopener">
-                    원문 ↗
-                  </a>
-                </td>
-              </tr>
-              <tr data-carry="true">
-                <td>
-                  <span class="muted">단순 이월</span>
-                  <span class="sub">습성 황반변성</span>
-                </td>
-                <td>
-                  초기 {namd.structured_payload.initial_doses}회 무반응 시 교체{" "}
-                  {namd.structured_payload.switch_limit_nonresponders}회
-                </td>
-                <td>동일 문구 이월 (신규 제한 아님)</td>
-                <td>
-                  <a href={humanUrl(priorFile)} target="_blank" rel="noopener">
-                    원문 ↗
-                  </a>
-                </td>
-              </tr>
-              <tr data-carry="false">
-                <td>
-                  <span class="em-warn">미확인 공백</span>
-                  <span class="sub">아일리아 8 mg</span>
-                </td>
-                <td>식약처 RVO 허가 확인 (2026-02-26)</td>
-                <td>급여 고시 미확인, 2 mg 기준 준용 불가</td>
-                <td>
-                  <a href={humanUrl(mfds8File)} target="_blank" rel="noopener">
-                    원문 ↗
-                  </a>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      </details>
       <aside class="denial" data-published={caseFile.published_at}>
-        <h3>× 당뇨황반부종 불인정 심의사례</h3>
+        <h3>DME 불인정 심의사례 ({caseFile.published_at} 공개)</h3>
         <p>
-          중심망막두께가 {evidence["denial-atrophy"].structured_payload.crt_um}{" "}
-          μm로 두께 기준({evidence["dme-2026"].structured_payload.crt_min_um} μm
-          이상)을 충족했지만 심한 황반 위축으로 치료 효과를 기대하기 어렵다고
-          판단해 불인정한 사례입니다.
+          CRT {evidence["denial-atrophy"].structured_payload.crt_um} μm로 기준(≥{" "}
+          {evidence["dme-2026"].structured_payload.crt_min_um} μm) 충족했으나
+          심한 황반 위축으로 Eylea 불인정.
         </p>
         <a href={humanUrl(caseFile)} target="_blank" rel="noopener">
-          심평원 {caseFile.published_at} 심의사례 원문 ↗
+          심평원 원문 ↗
         </a>
       </aside>
       <script>
@@ -130,36 +127,38 @@ const files = Object.values(artifacts).filter(
       </script>
     </section>
   ) : (
-    <section class="changes">
-      <h2>{eventLabel(events[files[0].event_id])} 첨부 이력</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">첨부 자료</th>
-              <th scope="col">공개일</th>
-              <th scope="col">첨부 버전</th>
-              <th scope="col">SHA-256</th>
-            </tr>
-          </thead>
-          <tbody>
-            {files.map((f) => (
+    <details class="fold">
+      <summary>{eventLabel(events[files[0].event_id])} 첨부 이력 ({files.length}건)</summary>
+      <div class="fold-body">
+        <div class="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <td>
-                  <a href={humanUrl(f)} target="_blank" rel="noopener">
-                    {f.filename_raw} ↗
-                  </a>
-                </td>
-                <td>{f.published_at}</td>
-                <td>{f.attachment_version}</td>
-                <td>
-                  <code>{f.sha256.slice(0, 12)}</code>
-                </td>
+                <th scope="col">첨부 자료</th>
+                <th scope="col">공개일</th>
+                <th scope="col">버전</th>
+                <th scope="col">SHA-256</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {files.map((f) => (
+                <tr>
+                  <td>
+                    <a href={humanUrl(f)} target="_blank" rel="noopener">
+                      {f.filename_raw} ↗
+                    </a>
+                  </td>
+                  <td>{f.published_at}</td>
+                  <td>{f.attachment_version}</td>
+                  <td>
+                    <code>{f.sha256.slice(0, 12)}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </section>
+    </details>
   )
 }
