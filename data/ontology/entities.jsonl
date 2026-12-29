@@ -270,3 +270,5 @@
 {"entity_id":"proc:glaucoma_implant_surgery","entity_type":"procedure","names":{"ko":"녹내장임플란트삽입술","en":"Glaucoma implant surgery"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:bleb_needling","entity_type":"procedure","names":{"ko":"주사침 여과포복원술","en":"Bleb needling","aliases_ko":["여과포 니들링"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:laser_trabeculoplasty","entity_type":"procedure","names":{"ko":"레이저를 이용한 섬유주성형술","en":"Laser trabeculoplasty","aliases_ko":["레이저 섬유주성형술"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:ophthalmic_ultrasound","entity_type":"procedure","names":{"ko":"안구·안와 초음파","en":"Ophthalmic ultrasonography","aliases_ko":["안 초음파","안구 초음파","안와 초음파","초음파생체현미경"],"aliases_en":["UBM","Ultrasound biomicroscopy"]},"subspecialties":["oculoplastics_orbit","retina","glaucoma"]}
+{"entity_id":"proc:ultrasound_pachymetry","entity_type":"procedure","names":{"ko":"초음파각막두께측정검사","en":"Ultrasound corneal pachymetry","aliases_ko":["초음파 각막두께측정검사","초음파 각막두께측정"]},"subspecialties":["cornea_external","glaucoma"]}

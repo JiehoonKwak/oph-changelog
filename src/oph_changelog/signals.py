@@ -683,12 +683,13 @@ _DORZOLAMIDE_TIMOLOL = {
 }
 
 # HIRA searches by five-character prefix. Keep only the exact priced codes we track,
-# including the specialist reading suffix but excluding other modifiers and referrals.
+# including specialist readings and limited ultrasound, excluding untracked modifiers.
 _HIRA_FEE_CODES = {
     "C5071", "C5071006", "C5072", "C5072006",
     "D8101", "D8101006", "D8102", "D8102006", "D8103", "D8103006", "D8150", "D8150006",
     "C8506", "C8532", "E0791", "E6660", "E6672", "E6673", "E6681", "E6682",
     "E6683", "E6685", "E6686", "E6761", "E6831", "E6870", "E7800", "E7801",
+    "E7810", "EB401", "EB402", "EB411", "EB411001", "EB412", "EB412001", "EB413",
     "EX798", "EY792", "EZ795", "EZ796",
     "S5033", "S5038", "S5039", "S5040", "S5041", "S5042", "S5043", "S5044",
     "S5045", "S5047", "S5048", "S5049", "S5053", "S5054", "S5070", "S5121",

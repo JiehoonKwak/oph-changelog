@@ -333,6 +333,13 @@ try {
         await page.fill("#as-of", "2013-06-01");
         assert(!(await visible("#lacrimal-i0201046-2013-04")));
         assert(await visible("#lacrimal-i0201046-2013-06"));
+        await page.selectOption("#indication", "proc:ophthalmic_ultrasound");
+        const episode = page.locator("#eye-us-diagnostic-episode .citations");
+        await page.fill("#as-of", "2026-11-04");
+        assert.match(await episode.innerText(), /제2021-104호/);
+        assert.doesNotMatch(await episode.innerText(), /제2026-230호/);
+        await page.fill("#as-of", "2026-11-05");
+        assert.match(await episode.locator('a[href*="list_no=1492447"]').innerText(), /제2026-230호/);
       } else if (slug === "pediatric-strabismus") {
         const strabCaseLink = page.locator('article p:has-text("고개를 기울인다는 기록") a.note[href="#file-hira-strabismus-20151028"]').first();
         assert(await strabCaseLink.isVisible(), "Strabismus denial paragraph must cite case artifact");
