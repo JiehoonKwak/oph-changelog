@@ -26,6 +26,9 @@ entity_ids:
   - drug:prednisone
   - drug:satralizumab
   - endpoint:vep_p100_latency
+  - proc:ice_test
+  - disease:blepharoptosis
+  - disease:ocular_motility_disorder
 as_of: 2027-01-01
 title_ko: 시신경염의 감별과 NMOSD·MOGAD 치료
 summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 구분한다. 약제 급여 요건은 질환과 선행 치료에 따라 달라진다.
@@ -42,6 +45,12 @@ summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 
 2019년 5월부터 두경부 MRI 기준에 시신경염이 명시됐다. 시력저하나 색각이상 등으로 시신경염을 의심하고 진료의가 촬영이 필요하다고 판단했다면 검사 결과가 음성이어도 급여 대상이 될 수 있다. 11월 개정에서도 이 기준을 유지했다. {{orbit-mri-optic-neuritis-77}} {{orbit-mri-optic-neuritis-229}}
 
 시신경병증은 급성·만성 시력저하나 시야이상 등으로 허혈성·자가면역성·영양결핍성·중독성·유전성 시신경병증이 의심될 때 촬영 필요성을 인정한다. 진단 시 1회가 원칙이며, 정확한 진단에 다른 촬영기법이 필요하면 날짜를 달리해 1회 추가할 수 있다. {{orbit-mri-optic-neuropathy-77}} {{orbit-mri-optic-neuropathy-229}}
+
+## 얼음검사의 30분과 5분은 각각 무엇을 뜻하나
+
+안검하수나 안구운동장애 환자에서 신경근접합부 질환을 진단하거나 감별할 때, 2017년 6월부터 적용된 급여기준은 얼음검사를 30분 이상 시행한 경우로 정했다. {{ice-test-ptosis}} {{ice-test-motility}}
+
+심평원 2026년 1월판 별첨 3에서 약 5분은 눈을 감고 얼음주머니를 올려두는 시간이다. 검사 전후 사진으로 눈꺼풀 틈새 길이의 변화를 측정한다. {{ice-test-method-ptosis}} {{ice-test-method-motility}} {{act-e0791-2026}} {{ice-test-motility-2026}}
 
 ## 시유발전위를 추가한 두 연구의 차이
 

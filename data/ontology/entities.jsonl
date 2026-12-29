@@ -8,7 +8,7 @@
 {"entity_id":"disease:amblyopia","entity_type":"disease","names":{"ko":"약시","en":"Amblyopia"},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"disease:amd","entity_type":"disease","names":{"ko":"나이관련황반변성","en":"Age-related macular degeneration","aliases_ko":["연령관련 황반변성"],"aliases_en":["AMD"]},"subspecialties":["retina"]}
 {"entity_id":"disease:anterior_uveitis","entity_type":"disease","names":{"ko":"앞포도막염","en":"Anterior uveitis","aliases_ko":["전부포도막염"]},"subspecialties":["uveitis"]}
-{"entity_id":"disease:blepharoptosis","entity_type":"disease","names":{"ko":"안검하수","en":"Blepharoptosis","aliases_ko":["눈꺼풀처짐"],"aliases_en":["Eyelid ptosis"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"disease:blepharoptosis","entity_type":"disease","names":{"ko":"안검하수","en":"Blepharoptosis","aliases_ko":["눈꺼풀처짐"],"aliases_en":["Eyelid ptosis"]},"subspecialties":["oculoplastics_orbit","neuro_oph"]}
 {"entity_id":"disease:brvo","entity_type":"disease","names":{"ko":"망막분지정맥폐쇄","en":"Branch retinal vein occlusion","aliases_ko":["망막분지정맥폐쇄증","망막정맥분지폐쇄"],"aliases_en":["BRVO"]},"subspecialties":["retina"]}
 {"entity_id":"disease:cataract","entity_type":"disease","names":{"ko":"백내장","en":"Cataract"},"subspecialties":["cataract_refractive"]}
 {"entity_id":"disease:crvo","entity_type":"disease","names":{"ko":"망막중심정맥폐쇄","en":"Central retinal vein occlusion","aliases_ko":["망막중심정맥폐쇄증"],"aliases_en":["CRVO"]},"subspecialties":["retina"]}
@@ -199,7 +199,7 @@
 {"entity_id":"proc:orbital_mri","entity_type":"procedure","names":{"ko":"안와 MRI","en":"Orbital MRI","aliases_ko":["안와 자기공명영상","두경부 MRI"]},"subspecialties":["neuro_oph","oculoplastics_orbit","pediatric_strabismus","oncology_trauma"]}
 {"entity_id":"disease:optic_neuropathy","entity_type":"disease","names":{"ko":"시신경병증","en":"Optic neuropathy"},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:orbital_trauma","entity_type":"disease","names":{"ko":"안와외상","en":"Orbital trauma"},"subspecialties":["oncology_trauma"]}
-{"entity_id":"disease:orbital_tumor","entity_type":"disease","names":{"ko":"안와종양","en":"Orbital tumor"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"disease:orbital_tumor","entity_type":"disease","names":{"ko":"안와종양","en":"Orbital tumor"},"subspecialties":["oncology_trauma","oculoplastics_orbit"]}
 {"entity_id":"disease:conjunctivochalasis","entity_type":"disease","names":{"ko":"결막이완증","en":"Conjunctivochalasis","aliases_ko":["결막이완"]},"subspecialties":["cornea_external"]}
 {"entity_id":"proc:rf_conjunctivochalasis","entity_type":"procedure","names":{"ko":"고주파 결막이완증 수술","en":"High-frequency radio-wave electrosurgery for conjunctivochalasis","aliases_ko":["고주파를 이용한 결막이완증 수술","결막성형술","자534-2"]},"subspecialties":["cornea_external"]}
 {"entity_id":"device:ocurf_needle","entity_type":"device","names":{"ko":"결막이완증 수술용 전극","en":"OCURF NEEDLE","aliases_ko":["고주파를 이용한 결막이완증 수술용 전극"]},"subspecialties":["cornea_external"],"external_ids":{"hira_material_code":"I0810001"}}
@@ -209,3 +209,6 @@
 {"entity_id":"proc:slit_lamp_staining","entity_type":"procedure","names":{"ko":"각막생체염색하 세극등현미경검사","en":"Slit-lamp biomicroscopy with corneal vital staining","aliases_ko":["각막염색검사","너791"]},"subspecialties":["cornea_external"]}
 {"entity_id":"proc:tear_breakup_test","entity_type":"procedure","names":{"ko":"눈물막파괴시간검사","en":"Tear film break-up time test","aliases_ko":["비침습적 눈물막파괴시간검사","눈물막파괴검사","눈물분비기능검사"],"aliases_en":["TBUT","NIBUT","NIKBUT"]},"subspecialties":["cornea_external"]}
 {"entity_id":"proc:meibography","entity_type":"procedure","names":{"ko":"마이봄샘 촬영","en":"Meibography","aliases_ko":["마이봄선 촬영","전안부촬영"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:ice_test","entity_type":"procedure","names":{"ko":"얼음검사","en":"Ice test","aliases_ko":["안검하수검사"],"aliases_en":["Ice pack test"]},"subspecialties":["oculoplastics_orbit","neuro_oph"]}
+{"entity_id":"disease:ocular_motility_disorder","entity_type":"disease","names":{"ko":"안구운동장애","en":"Ocular motility disorder","aliases_ko":["안구운동 장애"]},"subspecialties":["oculoplastics_orbit","neuro_oph"]}
+{"entity_id":"proc:orbital_tumor_biopsy","entity_type":"procedure","names":{"ko":"안와종양 생검","en":"Orbital tumor biopsy","aliases_ko":["안와종양 절제생검","안와종양 진단적 생검"]},"subspecialties":["oncology_trauma","oculoplastics_orbit"]}

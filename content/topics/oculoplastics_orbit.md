@@ -13,6 +13,10 @@ entity_ids:
   - drug:mycophenolate
   - endpoint:ted_cas
   - drug:methylprednisolone
+  - proc:ice_test
+  - disease:ocular_motility_disorder
+  - proc:orbital_tumor_biopsy
+  - disease:orbital_tumor
 as_of: 2027-01-01
 title_ko: 갑상선안병증 치료 선택과 안검하수 수술 기준
 summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테페자주의 국내 허가 범위와 대조한다. 안검하수 수술은 원인별로 시야장애를 입증해야 하는 경우를 구분한다.
@@ -41,6 +45,16 @@ summary_ko: 안구돌출과 복시에 따라 달라지는 국제 권고를 테�
 안와 MRI는 진단 시 1회가 원칙이다. 감별을 위해 다른 기법이 필요해 날짜를 달리해 시행하는 확산강조 MRI는 진단 목적의 추가 1회에 해당할 수 있다. {{orbit-mri-ted-77}} {{orbit-mri-ted-229}}
 
 갑상선안병증은 추적검사와 장기추적검사 횟수가 따로 정해져 있지 않아 추적 촬영에 선별급여 본인부담률 80%를 적용한다. 환자 상태가 달라지거나 새 병변이 생겨 진료상 추가 촬영이 필요한 경우는 별도로 인정한다. {{orbit-mri-ted-followup-77}} {{orbit-mri-ted-followup-229}}
+
+## 안와종양을 절제했는지 일부만 채취했는지
+
+안와종양을 절제해 생검했다면 안와종양제거술 중 단순 수술(자523가)을 준용한다. 진단을 위한 침생검이나 절개생검은 각각 표재성 기타부위 항목인 나850가(3), 나853가(3)을 적용한다. {{orbital-biopsy-excision}} {{orbital-biopsy-diagnosis}} {{act-s5231-2026}} {{act-c8506-2026}} {{act-c8532-2026}}
+
+안와 MRI의 진단 기준에는 눈물샘·외안근·시신경을 포함한 안와종양이 들어간다. 안와 림프증식성 질환도 여기에 포함한다. {{orbit-mri-tumor-77}} {{orbit-mri-tumor-229}}
+
+## 신경근접합부 질환 감별을 위한 얼음검사
+
+안검하수나 안구운동장애 환자에서 신경근접합부 질환을 진단·감별하려고 시행하는 얼음검사의 급여 요건은 30분 이상이다. 심평원 2026년 1월판의 검사 방법에서 얼음주머니를 올려두는 시간은 약 5분이다. {{ice-test-ptosis}} {{ice-test-motility}} {{ice-test-method-ptosis}} {{ice-test-method-motility}} {{act-e0791-2026}} {{ice-test-motility-2026}}
 
 ## 안검하수의 원인과 정면 주시 사진
 
