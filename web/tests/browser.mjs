@@ -366,7 +366,16 @@ try {
         ).allTextContents();
         assert.equal(corrections.length, 2);
         for (const label of corrections) assert.match(label, /제2018-256호/);
+        await page.fill("#as-of", "2026-12-01");
         assert.match(await page.locator("#iol-bi0200eb .state").innerText(), /비급여 목록 \(2026-12-01 기준\)/);
+        await page.fill("#as-of", "2027-01-01");
+        assert(await visible("#iol-bi0200eb-2027"));
+        assert(!(await visible("#iol-bi0200eb")));
+        const listLabel = (n) => page.locator(
+          `#cataract-iol-products-2027 .citations a[href*="apndBrdBltNo=53265"][href*="apndNo=${n}"]`,
+        ).innerText();
+        assert.match(await listLabel(1), /심평원 목록표/);
+        assert.match(await listLabel(2), /심평원 급여중지·삭제 목록/);
         await page.fill("#as-of", "2018-12-01");
         assert.match(await page.locator("#iol-bi0200eb-start .state").innerText(), /비급여 등재 \(2018-12-01부터\)/);
         await page.fill("#as-of", "2026-06-01");

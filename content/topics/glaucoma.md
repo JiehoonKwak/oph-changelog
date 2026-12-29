@@ -111,9 +111,9 @@ EX-PRESS(수허08-1271호)는 2008년 12월 허가를 받았다. {{permit-200800
 - iStent는 1,049,400원에서 1,070,380원으로, iStent inject는 1,364,220원에서 1,391,500원으로 올랐다. {{material-i0601073-2026}} {{material-i0601173-2026}}
 - XEN GEL IMPLANT는 1,272,000원에서 1,297,440원으로, EX-PRESS는 583,000원에서 594,660원으로 올랐다. {{material-i0602093-2026}} {{material-i0603009-2026}}
 
-심평원 2026년 4월 27일과 12월 1일 기준 목록에서 iStent·iStent inject·XEN은 모두 본인부담률 50% 칸에만 표시돼 있다. 세 품목에 80%를 적용하지 않는다. 실제 청구 시에는 진료일에 적용되는 고시를 확인한다. {{stent-product-copay}} {{schlemm-copay}} {{subconj-copay}}
+심평원 2026년 4월 27일, 12월 1일 및 2027년 1월 1일 기준 목록에서 iStent·iStent inject·XEN은 모두 본인부담률 50% 칸에만 표시돼 있다. 세 품목에 80%를 적용하지 않는다. 실제 청구 시에는 진료일에 적용되는 고시를 확인한다. {{stent-product-copay}} {{stent-product-copay-2027}} {{schlemm-copay}} {{subconj-copay}}
 
-두 목록에서 PRESERFLO MicroShunt와 Hydrus의 개별 품목코드는 확인하지 못했다. 이 결과만으로 비급여라고 단정할 수 없다. {{preserflo-product-gap}} {{hydrus-product-gap}}
+세 시점의 목록에서 PRESERFLO MicroShunt와 Hydrus의 개별 품목코드는 확인하지 못했다. 이 결과만으로 비급여라고 단정할 수 없다. {{preserflo-product-gap}} {{hydrus-product-gap}} {{preserflo-product-gap-2027}} {{hydrus-product-gap-2027}}
 
 ## 이름이 비슷한 방수유출관의 재료코드
 
