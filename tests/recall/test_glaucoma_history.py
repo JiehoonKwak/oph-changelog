@@ -1,0 +1,58 @@
+"""Keep surgical classification, copay and product prices on separate timelines."""
+
+from contextlib import closing
+from datetime import date
+
+from oph_changelog.compile_db import as_of, readonly
+
+
+def test_migs_split_and_copay_revisions(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def routes(day, known=None):
+            rows = as_of(
+                db,
+                date.fromisoformat(day),
+                entity_id="proc:migs",
+                known_at=date.fromisoformat(known) if known else None,
+            )["assertions"]
+            return {
+                row["assertion_id"]
+                for row in rows
+                if row["track"] == "hira_coverage"
+                and "material_classes" not in row["qualifiers"]
+            }
+
+        initial = {"schlemm-2017", "schlemm-rate-2017"}
+        codes = {"stent-routes-2020", "subconj-code-2020"}
+        split = codes | {"schlemm-rate-2020", "subconj-rate-2020"}
+        reviewed = codes | {"stent-review-2025", "subconj-review-2025"}
+        current = codes | {"schlemm-copay", "subconj-copay"}
+        assert routes("2020-01-31") == routes("2020-02-01", "2020-01-06") == initial
+        assert routes("2020-02-01", "2020-01-07") == routes("2025-03-31") == split
+        assert routes("2025-04-01", "2025-03-30") == split
+        assert routes("2025-04-01", "2025-03-31") == routes("2026-12-23") == reviewed
+        assert routes("2027-01-01", "2026-12-22") == reviewed
+        assert routes("2026-12-24", "2026-12-23") == routes("2027-01-01") == current
+
+
+def test_istent_price_uses_both_publication_and_effective_dates(snapshot):
+    with closing(readonly(snapshot)) as db:
+
+        def ceiling(day, known):
+            rows = as_of(db, day, entity_id="device:istent", known_at=known)[
+                "assertions"
+            ]
+            [price] = [
+                row
+                for row in rows
+                if row["qualifiers"].get("material_code") == "I0601073"
+            ]
+            [citation] = price["evidence"]
+            return citation["structured_payload"]["listed_ceiling_krw"]
+
+        published = date(2026, 4, 23)
+        effective = date(2026, 4, 27)
+        assert ceiling(effective, date(2026, 4, 22)) == 1_049_400
+        assert ceiling(date(2026, 4, 26), published) == 1_049_400
+        assert ceiling(effective, published) == 1_070_380

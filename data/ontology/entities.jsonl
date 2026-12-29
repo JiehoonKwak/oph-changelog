@@ -117,6 +117,9 @@
 {"entity_id":"device:istent_inject","entity_type":"device","names":{"ko":"아이스텐트 인젝트","en":"iStent inject"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601173"}}
 {"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt"},"subspecialties":["glaucoma"]}
 {"entity_id":"endpoint:diplopia","entity_type":"endpoint","names":{"ko":"복시","en":"Diplopia","aliases_en":["Double vision"]},"subspecialties":["pediatric_strabismus","oculoplastics_orbit","neuro_oph"]}
+{"entity_id":"device:fci_glaucoma_valve","entity_type":"device","names":{"ko":"FCI 녹내장 밸브","en":"FCI Glaucoma Valve"},"external_ids":{"hira_material_code":"I0601001"},"subspecialties":["glaucoma"]}
+{"entity_id":"device:astream","entity_type":"device","names":{"ko":"ASTREAM 녹내장 방수유출관","en":"ASTREAM"},"external_ids":{"hira_material_code":"I0603010"},"subspecialties":["glaucoma"]}
+{"entity_id":"device:a_stream_glaucoma_shunt","entity_type":"device","names":{"ko":"A-STREAM 녹내장 션트","en":"A-STREAM GLAUCOMA SHUNT"},"external_ids":{"hira_material_code":"I0603110"},"subspecialties":["glaucoma"]}
 {"entity_id":"guideline:nhis_copay","entity_type":"guideline","subspecialties":["retina","cornea_external","neuro_oph","oncology_trauma","cataract_refractive"],"names":{"ko":"산정특례","en":"NHIS special copayment scheme","aliases_ko":["본인일부부담금 산정특례에 관한 기준","희귀질환 산정특례","중증난치질환 산정특례","희귀안질환"],"aliases_en":[]},"external_ids":{}}
 {"entity_id":"disease:ocular_burn","entity_type":"disease","subspecialties":["oncology_trauma"],"names":{"ko":"안구화상","en":"Ocular burn","aliases_ko":["눈 및 부속기의 화상","중증화상","각막화상","V305","V306"],"aliases_en":[]},"external_ids":{"kcd":"T26.0–T26.4"}}
 {"entity_id":"disease:choroideremia","entity_type":"disease","subspecialties":["retina"],"names":{"ko":"맥락막결손","en":"Choroideremia","aliases_ko":["H31.2","V295"],"aliases_en":["CHM"]},"external_ids":{"kcd":"H31.2","nhis_code":"V295","nhis_serial":"01"}}

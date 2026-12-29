@@ -147,6 +147,7 @@ class PolicyEvent(Record):
         "hira_drug_committee",
         "mohw_health_policy_committee",
         "hira_fee_material",
+        "mohw_material_guidance",
         "mfds_approval",
         "mfds_safety",
         "neca_hta",

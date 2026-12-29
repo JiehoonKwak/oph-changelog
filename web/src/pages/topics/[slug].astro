@@ -8,11 +8,14 @@ import Changes from "../../components/Changes.astro";
 import {
   topics,
   labels,
+  entities,
   assertions,
   sourcesFor,
   inlineSourcesFor,
   fileFor,
   artifacts,
+  humanUrl,
+  primaryFile,
 } from "../../data.js";
 export const getStaticPaths = () =>
   topics.map((topic) => ({
@@ -51,13 +54,73 @@ const body = marked.parse(
   }),
 );
 const specialty = topic.subspecialty;
+const briefRules = [...rules].sort(
+  (a, b) =>
+    b.gap_flags.length * 3 +
+    b.linked_precedent_ids.length * 2 +
+    (b.status !== "verified" ? 1 : 0) -
+    (a.gap_flags.length * 3 +
+      a.linked_precedent_ids.length * 2 +
+      (a.status !== "verified" ? 1 : 0)),
+);
 ---
 
 <Layout title={topic.title_ko} description={topic.summary_ko}>
-  <header class="intro read">
-    <p class="date"><a href="/">분야별 기준</a>　/　{labels[specialty]}</p>
-    <h1>{topic.title_ko}</h1><p>{topic.summary_ko}</p>
+  <header class="intro">
+    <p class="date"><a href="/">세부분과 기준서</a> / {labels[specialty]}</p>
+    <h1>{topic.title_ko}</h1>
+    <p>{topic.summary_ko}</p>
   </header>
+
+  {
+    briefRules.length > 0 && (
+      <ul class="topic-brief" id="topic-brief" aria-label="선택 진료일 핵심 요약">
+        {briefRules.map((a) => {
+          const src = primaryFile(inlineSourcesFor(a));
+          const hasDenied = a.linked_precedent_ids.some(
+            (id) => fileFor(id) && a.gap_flags.includes("precedent_denial_despite_cutoff"),
+          );
+          const cls = hasDenied
+            ? "em-danger"
+            : a.status !== "verified"
+              ? "em-warn"
+              : "em-ok";
+          return (
+            <li
+              data-brief-item
+              data-from={a.valid_from}
+              data-to={a.valid_to}
+              data-end={a.end_observed_at}
+              data-observed={a.observed_at}
+              hidden={
+                a.valid_from > topic.as_of ||
+                (!!a.valid_to && a.valid_to < topic.as_of)
+              }
+            >
+              <span class={cls}>
+                {entities[a.subject_entity_id].names.ko}
+              </span>{" "}
+              — {a.summary_ko}
+              {src && (
+                <>
+                  {" "}
+                  <a
+                    data-published={src.published_at}
+                    href={humanUrl(src)}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    원문 ↗
+                  </a>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )
+  }
+
   {
     specialty === "cataract_refractive" && (
       <a class="jump" href="#daily-fee">
@@ -68,11 +131,10 @@ const specialty = topic.subspecialty;
   <Crosswalk {rules} {topic} />
   {specialty === "cataract_refractive" && <Fees />}
   <div class="read guide">
-    <p class="date">분야 해설 · {topic.as_of} 기준</p>
+    <p class="date">분야 해설 ({topic.as_of} 기준)</p>
     <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
-      아래 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
+      아래 개정 대조, 해설과 원문 목록은 위에서 선택한 진료일과 별개로 {topic.as_of} 기준입니다.
     </p>
-
     {
       ["retina", "cornea_external"].includes(specialty) && (
         <Changes retina={specialty === "retina"} />
@@ -80,7 +142,8 @@ const specialty = topic.subspecialty;
     }
     <article set:html={body} />
     <details id="references">
-      <summary>출처와 첨부 원본 {files.length}건</summary><Files {files} />
+      <summary>원문 출처와 첨부 원본 ({files.length}건)</summary>
+      <Files {files} />
     </details>
   </div>
   <script>

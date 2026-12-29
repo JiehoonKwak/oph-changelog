@@ -1,6 +1,7 @@
 ---
 import Layout from "../components/Layout.astro";
 import Search from "../components/Search.astro";
+import MatrixBoard from "../components/MatrixBoard.astro";
 import Timeline from "../components/Timeline.astro";
 import {
   labels,
@@ -16,21 +17,22 @@ const size = (o) => Object.keys(o).length;
 ---
 
 <Layout title="분야별 진료 기준">
-  <section class="intro">
-    <p class="date">{topics[0].as_of} 기준</p>
-    <h1>안과 진료 기준과 변경 이력</h1>
-    <p>
-      진료일에 맞춰 임상 근거와 허가사항, 급여 기준과 심의사례를 대조하세요.
-    </p>
+  <section class="intro home-intro">
+    <div class="home-head-row">
+      <h1>안과 기준서</h1>
+      <span class="meta">
+        기준일 {topics[0].as_of}, 기준과 근거 {size(assertions)}건, 기록{" "}
+        {size(events)}건, 용어 {size(entities)}개
+      </span>
+    </div>
     <Search placeholder="질환, 약제, 수술명 또는 고시 번호 검색" />
-    <p class="meta">
-      용어 {size(entities)}개 · 기준과 근거 {size(assertions)}건 · 변경 및 연구
-      기록 {size(events)}건
-    </p>
   </section>
+
+  <MatrixBoard />
+
   <div class="columns">
     <section data-group>
-      <h2>분야별 기준</h2>
+      <h2>세부분과 기준서</h2>
       <ul class="directory">
         {
           topics.map((t) => (
@@ -61,9 +63,8 @@ const size = (o) => Object.keys(o).length;
       </ul>
     </section>
     <section data-group>
-      <h2>최근 변경 <a href="/changelog/">전체 이력 →</a></h2><Timeline
-        compact
-      />
+      <h2>최근 변경 이력 <a href="/changelog/">전체 타임라인 →</a></h2>
+      <Timeline compact />
     </section>
-  </div></Layout
->
+  </div>
+</Layout>
