@@ -156,10 +156,11 @@ def test_visible_approval_does_not_reveal_later_denial(db):
         sample.execute(
             "INSERT INTO assertion_evidence VALUES ('dme-2022','earlier-case','precedent')"
         )
-        (rule,) = as_of(
+        rows = as_of(
             sample, date(2022, 8, 19), entity_id=A2, indication="disease:dme",
             known_at=date(2024, 8, 29),
         )["assertions"]
+        rule = a2_coverage(rows)
         assert [e["evidence_id"] for e in rule["evidence"] if e["role"] == "precedent"] == ["earlier-case"]
         assert not rule["gap_flags"]
 
