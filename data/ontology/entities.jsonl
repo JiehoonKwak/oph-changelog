@@ -200,3 +200,9 @@
 {"entity_id":"disease:optic_neuropathy","entity_type":"disease","names":{"ko":"시신경병증","en":"Optic neuropathy"},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:orbital_trauma","entity_type":"disease","names":{"ko":"안와외상","en":"Orbital trauma"},"subspecialties":["oncology_trauma"]}
 {"entity_id":"disease:orbital_tumor","entity_type":"disease","names":{"ko":"안와종양","en":"Orbital tumor"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:ophthalmic_biometry","entity_type":"procedure","names":{"ko":"눈의 계측검사","en":"Ophthalmic biometry","aliases_ko":["안구생체계측","안구계측","눈의 생체계측","나780","레이저 간섭계"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"proc:keratometry","entity_type":"procedure","names":{"ko":"각막곡률측정","en":"Keratometry","aliases_ko":["각막곡율측정","각막곡률검사","나687"]},"subspecialties":["cataract_refractive","cornea_external"]}
+{"entity_id":"proc:slit_lamp","entity_type":"procedure","names":{"ko":"세극등현미경검사","en":"Slit-lamp biomicroscopy","aliases_ko":["세극등검사","나681"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:slit_lamp_staining","entity_type":"procedure","names":{"ko":"각막생체염색하 세극등현미경검사","en":"Slit-lamp biomicroscopy with corneal vital staining","aliases_ko":["각막염색검사","너791"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:tear_breakup_test","entity_type":"procedure","names":{"ko":"눈물막파괴시간검사","en":"Tear film break-up time test","aliases_ko":["비침습적 눈물막파괴시간검사","눈물막파괴검사","눈물분비기능검사"],"aliases_en":["TBUT","NIBUT","NIKBUT"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:meibography","entity_type":"procedure","names":{"ko":"마이봄샘 촬영","en":"Meibography","aliases_ko":["마이봄선 촬영","전안부촬영"]},"subspecialties":["cornea_external"]}
