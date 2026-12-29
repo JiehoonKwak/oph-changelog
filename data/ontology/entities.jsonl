@@ -200,3 +200,6 @@
 {"entity_id":"disease:optic_neuropathy","entity_type":"disease","names":{"ko":"시신경병증","en":"Optic neuropathy"},"subspecialties":["neuro_oph"]}
 {"entity_id":"disease:orbital_trauma","entity_type":"disease","names":{"ko":"안와외상","en":"Orbital trauma"},"subspecialties":["oncology_trauma"]}
 {"entity_id":"disease:orbital_tumor","entity_type":"disease","names":{"ko":"안와종양","en":"Orbital tumor"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"disease:conjunctivochalasis","entity_type":"disease","names":{"ko":"결막이완증","en":"Conjunctivochalasis","aliases_ko":["결막이완"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:rf_conjunctivochalasis","entity_type":"procedure","names":{"ko":"고주파 결막이완증 수술","en":"High-frequency radio-wave electrosurgery for conjunctivochalasis","aliases_ko":["고주파를 이용한 결막이완증 수술","결막성형술","자534-2"]},"subspecialties":["cornea_external"]}
+{"entity_id":"device:ocurf_needle","entity_type":"device","names":{"ko":"결막이완증 수술용 전극","en":"OCURF NEEDLE","aliases_ko":["고주파를 이용한 결막이완증 수술용 전극"]},"subspecialties":["cornea_external"],"external_ids":{"hira_material_code":"I0810001"}}
