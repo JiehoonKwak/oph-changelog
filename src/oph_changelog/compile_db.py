@@ -17,20 +17,23 @@ from .verify import budget, validate
 
 DB = Path("build/oph-changelog.db")
 
+# Preserve insertion order for the three self-referencing tables. Their
+# parents must reach D1 before their children, even across separate batches.
+# The other tables can store rows directly in the primary index.
 SCHEMA = """
-CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT);
+CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT) WITHOUT ROWID;
 CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities);
-CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
-CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
+CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty)) WITHOUT ROWID;
+CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name)) WITHOUT ROWID;
 CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT);
-CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER);
+CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER) WITHOUT ROWID;
 CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
 CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id)) WITHOUT ROWID;
 CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal)) WITHOUT ROWID;
-CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT);
+CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role)) WITHOUT ROWID;
-CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
-CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
+CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id)) WITHOUT ROWID;
+CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT) WITHOUT ROWID;
 CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,insurer_calculation TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
 PRIMARY KEY(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from,facility_tier)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
@@ -44,7 +47,6 @@ CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name COLLATE NOCASE,entit
 CREATE INDEX IF NOT EXISTS idx_entities_ko ON entities(ko COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_entities_en ON entities(en COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_specialties_subspecialty ON specialties(subspecialty,entity_id);
-CREATE INDEX IF NOT EXISTS idx_assertion_evidence_evidence_id ON assertion_evidence(evidence_id);
 """
 
 
