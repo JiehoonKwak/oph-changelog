@@ -1,5 +1,5 @@
 ---
-import { rights, eventLabel, events } from "../data.js";
+import { rights, eventLabel, events, humanUrl } from "../data.js";
 const { files } = Astro.props;
 ---
 
@@ -9,14 +9,16 @@ const { files } = Astro.props;
       <li id={"file-" + a.artifact_id}>
         <>
           <span class="refno">[{files.indexOf(a) + 1}] </span>
-          <a href={a.source_url}>{a.filename_raw}</a>
+          <a href={humanUrl(a)} target="_blank" rel="noopener">
+            {a.filename_raw} ↗
+          </a>
         </>
         <div>
-          {eventLabel(events[a.event_id])} · {a.attribution} · {a.published_at}{" "}
-          {a.attachment_version > 1 && " · 첨부 버전 " + a.attachment_version}
+          {eventLabel(events[a.event_id])}, {a.attribution}, {a.published_at}
+          {a.attachment_version > 1 && `, 첨부 버전 ${a.attachment_version}`}
         </div>
         <div>
-          {rights[a.license_class]} ·{" "}
+          {rights[a.license_class]},{" "}
           <code title={a.sha256}>SHA-256 {a.sha256.slice(0, 16)}</code>
         </div>
       </li>
