@@ -79,6 +79,16 @@ try {
           await page.locator("#home-matrix tr.matrix-row").nth(1).getAttribute("aria-expanded"),
           "true",
         );
+        const matrixText = await page.locator("#home-matrix").innerText();
+        assert.doesNotMatch(matrixText, /급여 확인/, "Verified HIRA facts must not claim positive reimbursement blindly");
+        const drnoonRow = page.locator("#home-matrix tr.matrix-row", { hasText: "인공지능 기반 안저영상 선별 소프트웨어" });
+        if (await drnoonRow.count()) {
+          assert.match(await drnoonRow.first().innerText(), /비급여 등재/);
+        }
+        const atropineRow = page.locator("#home-matrix tr.matrix-row", { hasText: "저농도 아트로핀" });
+        if (await atropineRow.count()) {
+          assert.match(await atropineRow.first().innerText(), /적응증 외/);
+        }
         await page.fill("#search", "2026-222");
         assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));
@@ -86,6 +96,15 @@ try {
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
         assert((await page.locator(".rail-node").count()) >= 4, "Timeline rail should show milestones");
+        await page.fill("#search", "2026-261");
+        assert(await visible("#mohw-notice-2026-261"));
+        await page.locator('[data-cfilter="case"]').click();
+        assert(!(await visible("#mohw-notice-2026-261")));
+        assert.equal(await page.locator("#changelog-list > li:visible").count(), 0);
+        await page.locator('[data-cfilter="notice"]').click();
+        assert(await visible("#mohw-notice-2026-261"));
+        await page.locator('[data-cfilter="all"]').click();
+        await page.fill("#search", "");
         await page.check("#hide-carry");
         await page.uncheck("#hide-carry");
         const drg = page.locator("#mohw-notice-2026-261");

@@ -257,23 +257,38 @@ export function homeMatrixRows() {
 
       const cellFor = (a, kind) => {
         if (!a) return { glyph: "—", cls: "g-none", note: "별도 수록 없음" };
-        if (a.status === "verified") {
-          if (kind === "hira" && a.linked_precedent_ids.length) {
-            return { glyph: "●", cls: "g-ok", note: "기준 확인" };
-          }
-          if (kind === "rwp") {
-            return { glyph: "×", cls: "g-danger", note: "판례·주의" };
-          }
-          return {
-            glyph: "●",
-            cls: "g-ok",
-            note: kind === "ev" ? "근거 확인" : kind === "mfds" ? "허가 확인" : "급여 확인",
-          };
+        if (a.status === "unverified_gap") {
+          return { glyph: "△", cls: "g-warn", note: "미확인 공백" };
         }
         if (a.status === "institution_specific") {
           return { glyph: "△", cls: "g-warn", note: "기관별 판단" };
         }
-        return { glyph: "△", cls: "g-warn", note: "미확인 공백" };
+        if (a.status === "disputed") {
+          return { glyph: "△", cls: "g-warn", note: "이견 있음" };
+        }
+        const text = a.summary_ko || "";
+        if (kind === "ev") {
+          return { glyph: "●", cls: "g-ok", note: "근거 수록" };
+        }
+        if (kind === "mfds") {
+          if (/포함되지\s*않|허가\s*외|미허가/.test(text)) {
+            return { glyph: "×", cls: "g-danger", note: "적응증 외" };
+          }
+          return { glyph: "●", cls: "g-ok", note: "허가 수록" };
+        }
+        if (kind === "hira") {
+          if (/비급여\s*목록|비급여로|비급여\s*대상/.test(text)) {
+            return { glyph: "△", cls: "g-warn", note: "비급여 등재" };
+          }
+          if (/선별급여/.test(text)) {
+            return { glyph: "△", cls: "g-warn", note: "선별급여" };
+          }
+          if (/선별집중심사/.test(text)) {
+            return { glyph: "△", cls: "g-warn", note: "집중심사 대상" };
+          }
+          return { glyph: "●", cls: "g-ok", note: "기준 수록" };
+        }
+        return { glyph: "△", cls: "g-warn", note: "현장 기록" };
       };
 
       const hasCourt = list.some((a) =>

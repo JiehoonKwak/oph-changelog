@@ -59,8 +59,10 @@ const milestones = milestoneEvents();
     for (const li of items) {
       const catOk = activeCat === "all" || li.dataset.cat === activeCat;
       const carryOk = !noCarry || li.dataset.carryOnly !== "true";
-      li.hidden = !(catOk && carryOk);
+      li.dataset.filterHidden = catOk && carryOk ? "" : "1";
+      li.hidden = Boolean(li.dataset.searchHidden || li.dataset.filterHidden);
     }
+    document.dispatchEvent(new CustomEvent("oph:filter-changed"));
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-cfilter]")) {
     btn.addEventListener("click", () => {
