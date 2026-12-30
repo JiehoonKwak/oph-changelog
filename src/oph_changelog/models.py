@@ -288,6 +288,7 @@ class Facts(Record):
         dict[Annotated[str, Field(pattern=r"^C05\d{3}$")], dict[Tier, PositiveFloat]]
         | None
     ) = None
+    dur_combination_number: PositiveInt | None = None
     iol_exclusion_krw: PositiveInt | None = None
     copay_rate_pct: Annotated[int, Field(ge=0, le=100)] | None = None
     per_eye_max: PositiveInt | None = None

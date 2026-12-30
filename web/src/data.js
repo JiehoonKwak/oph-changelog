@@ -259,6 +259,7 @@ export function citationLabel(file) {
   const url = new URL(file.source_url);
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
+    if (file.artifact_role === "notice_text") return file.attribution;
     const type = url.searchParams.get("docType");
     const history = { EE: "효능·효과 이력", UD: "용법·용량 이력", NB: "사용상 주의사항 이력" };
     const kind = history[type] || (name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서");
