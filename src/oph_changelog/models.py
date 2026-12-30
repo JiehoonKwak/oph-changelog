@@ -305,6 +305,8 @@ class Facts(Record):
     excludes_severe_macular_damage: bool | None = None
     hba1c_pct: float | None = None
     per_patient_max: PositiveInt | None = None
+    inadequate_or_unusable_therapies_min: PositiveInt | None = None
+    full_drug_cost_outside_criteria: bool | None = None
     tubes_per_day: PositiveInt | None = None
     initial_doses: PositiveInt | None = None
     switch_limit_nonresponders: PositiveInt | None = None

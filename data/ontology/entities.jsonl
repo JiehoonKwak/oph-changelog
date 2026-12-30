@@ -275,3 +275,4 @@
 {"entity_id": "disease:cme", "entity_type": "disease", "names": {"ko": "낭포황반부종", "en": "Cystoid macular edema", "aliases_ko": ["낭포성 황반부종"], "aliases_en": ["CME"]}, "subspecialties": ["retina", "uveitis"]}
 {"entity_id":"proc:ophthalmic_ultrasound","entity_type":"procedure","names":{"ko":"안구·안와 초음파","en":"Ophthalmic ultrasonography","aliases_ko":["안 초음파","안구 초음파","안와 초음파","초음파생체현미경"],"aliases_en":["UBM","Ultrasound biomicroscopy"]},"subspecialties":["oculoplastics_orbit","retina","glaucoma"]}
 {"entity_id":"proc:ultrasound_pachymetry","entity_type":"procedure","names":{"ko":"초음파각막두께측정검사","en":"Ultrasound corneal pachymetry","aliases_ko":["초음파 각막두께측정검사","초음파 각막두께측정"]},"subspecialties":["cornea_external","glaucoma"]}
+{"entity_id":"drug:netarsudil_mesylate","entity_type":"drug_ingredient","names":{"ko":"네타르수딜메실산염","en":"Netarsudil mesylate","aliases_ko":["네타르수딜","로프레사","로프레사점안액0.02%"],"aliases_en":["Netarsudil","Rhopressa"]},"subspecialties":["glaucoma"]}
