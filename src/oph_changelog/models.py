@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PositiveFloat,
     PositiveInt,
     computed_field,
     model_validator,
@@ -182,6 +183,7 @@ class Artifact(Record):
         "prenotice_draft",
         "amendment_table",
         "operational_fee_table",
+        "drg_fee_lookup",
         "price_master",
         "material_list",
         "committee_minutes",
@@ -282,6 +284,10 @@ class Facts(Record):
     nct_id: Annotated[str, Field(pattern=r"^NCT[0-9]{8}$")] | None = None
     endpoint: Annotated[Text, Field(max_length=64)] | None = None
     population_n: PositiveInt | None = None
+    drg_base_points: (
+        dict[Annotated[str, Field(pattern=r"^C05\d{3}$")], dict[Tier, PositiveFloat]]
+        | None
+    ) = None
     iol_exclusion_krw: PositiveInt | None = None
     copay_rate_pct: Annotated[int, Field(ge=0, le=100)] | None = None
     per_eye_max: PositiveInt | None = None
@@ -338,6 +344,9 @@ class Facts(Record):
     minimum_duration_minutes: PositiveInt | None = None
     minimum_field_degrees: Annotated[int, Field(gt=0, le=360)] | None = None
     initial_diagnostic_max: PositiveInt | None = None
+    limited_followup_max: PositiveInt | None = None
+    same_episode_days: PositiveInt | None = None
+    excludes_latent_tb_from_priority: bool | None = None
     standard_fee_max: PositiveInt | None = None
     repeat_copay_pct: Annotated[int, Field(ge=0, le=100)] | None = None
 
@@ -486,6 +495,8 @@ class FeeRecord(Record):
     base_points: Annotated[Decimal, Field(gt=0)] | None = None
     conversion_factor_krw: Annotated[Decimal, Field(gt=0)] | None = None
     points_locator: Text | None = None
+    scheduled_to: date | None = None
+    end_observed_at: date | None = None
     artifact_id: Text
     sheet_cell_locator: Text
 
@@ -493,6 +504,14 @@ class FeeRecord(Record):
     def reconcile(self) -> Self:
         if self.effective_to and self.effective_from > self.effective_to:
             raise ValueError("inverted fee dates")
+        if (self.scheduled_to or self.end_observed_at) and not (
+            self.effective_to
+            and self.scheduled_to
+            and self.end_observed_at
+            and self.effective_to < self.scheduled_to
+            and self.observed_at <= self.end_observed_at
+        ):
+            raise ValueError("invalid fee end revision")
         if self.total_krw != self.insurer_krw + self.patient_krw:
             raise ValueError("payer split mismatch")
         fields = (self.base_points, self.conversion_factor_krw, self.points_locator)

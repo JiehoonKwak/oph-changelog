@@ -1,0 +1,139 @@
+---
+import { fees, artifacts } from "../data.js";
+const { asOf } = Astro.props;
+const points = [...fees.points].sort((a, b) =>
+  a.effective_from.localeCompare(b.effective_from),
+);
+const codes = [...new Set(points.map((r) => r.code))];
+const tiers = [...new Set(points.map((r) => r.facility_tier))];
+const initialTier = "의원";
+const score = new Intl.NumberFormat("ko-KR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+---
+
+<section class="fee" aria-labelledby="annual-points">
+  <h2 id="annual-points">연도별 DRG 기준점수</h2>
+  <p class="meta">
+    선택한 진료일까지 시행된 고시 기준. 청구 시 입원일수별 수가표 확인 필요.
+  </p>
+  <div class="controls">
+    <label
+      >질병군 <select id="points-code" aria-label="기준점수 질병군"
+        >{codes.map((code) => <option>{code}</option>)}</select
+      ></label
+    >
+    <label
+      >종별 <select id="points-tier"
+        >{
+          tiers.map((tier) => (
+            <option selected={tier === initialTier}>{tier}</option>
+          ))
+        }</select
+      ></label
+    >
+  </div>
+  <p id="points-status" role="status" class="meta"></p>
+  <table id="points-chart">
+    <colgroup><col /><col /><col /><col /></colgroup>
+    <thead>
+      <tr>
+        <th scope="col">시행일</th>
+        <th scope="col">기준점수</th>
+        <th scope="col" colspan="2">전년 대비</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        points.map((r) => (
+          <tr
+            data-code={r.code}
+            data-tier={r.facility_tier}
+            data-date={r.effective_from}
+            data-published-at={r.observed_at}
+            data-score={r.base_points}
+            hidden={
+              r.code !== codes[0] ||
+              r.facility_tier !== initialTier ||
+              r.effective_from > asOf
+            }
+          >
+            <th scope="row">
+              <a
+                href={artifacts[r.artifact_id].source_url}
+                title={r.points_locator}
+              >
+                {r.effective_from}
+              </a>
+            </th>
+            <td>{score.format(r.base_points)}</td>
+            <td aria-hidden="true">
+              <div class="delta">
+                <span />
+              </div>
+            </td>
+            <td>—</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</section>
+<script>
+  const table = document.querySelector<HTMLTableElement>("#points-chart")!;
+  const code = document.querySelector<HTMLSelectElement>("#points-code")!;
+  const tier = document.querySelector<HTMLSelectElement>("#points-tier")!;
+  const date = document.querySelector<HTMLInputElement>("#as-of")!;
+  const known = document.querySelector<HTMLInputElement>("#known")!;
+  const percent = new Intl.NumberFormat("ko-KR", {
+    style: "percent",
+    signDisplay: "exceptZero",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  function compare() {
+    const visible = Array.from(table.tBodies[0].rows).filter((row) => {
+      const d = row.dataset;
+      row.hidden =
+        d.code !== code.value ||
+        d.tier !== tier.value ||
+        d.date! > date.value ||
+        (known.checked && d.publishedAt! > date.value);
+      return !row.hidden;
+    });
+    table.hidden = !visible.length;
+    document.querySelector("#points-status")!.textContent = visible.length
+      ? code.value +
+        " " +
+        tier.value +
+        " 기준점수 · 시행일은 고시 원문과 연결됨"
+      : "해당 진료일과 공개 범위의 기준점수 미확인";
+    const deltas = visible.map((row, i) => {
+      const prior = visible[i - 1];
+      if (
+        !prior ||
+        Number(row.dataset.date!.slice(0, 4)) !==
+          Number(prior.dataset.date!.slice(0, 4)) + 1
+      )
+        return null;
+      return Number(row.dataset.score) / Number(prior.dataset.score) - 1;
+    });
+    const changes = deltas.map((d) => d ?? 0);
+    const low = Math.min(0, ...changes);
+    const range = Math.max(0, ...changes) - low || 1;
+    table.style.setProperty("--zero", (-100 * low) / range + "%");
+    visible.forEach((row, i) => {
+      const delta = deltas[i];
+      row.cells[3].textContent = delta === null ? "—" : percent.format(delta);
+      const track = row.querySelector<HTMLElement>(".delta")!;
+      track.hidden = delta === null;
+      const bar = track.querySelector("span")!;
+      bar.style.width = (delta ? (Math.abs(delta) / range) * 100 : 0) + "%";
+      bar.classList.toggle("negative", delta !== null && delta < 0);
+    });
+  }
+  for (const el of [code, tier, date, known])
+    el.addEventListener("input", compare);
+  compare();
+</script>
