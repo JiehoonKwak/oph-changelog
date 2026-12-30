@@ -108,6 +108,8 @@ export function humanUrl(file) {
     const m = file.filename_raw.match(/^(\d+)\.xml$/);
     if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
   }
+  if (file.source_id === "clinicaltrials" && /^NCT\d{8}$/.test(file.artifact_id))
+    return `https://clinicaltrials.gov/study/${file.artifact_id}`;
   if (file.source_id === "pmc") {
     const id = new URL(file.source_url).searchParams.get("id")?.replace(/^PMC/i, "");
     if (id) return `https://pmc.ncbi.nlm.nih.gov/articles/PMC${id}/`;

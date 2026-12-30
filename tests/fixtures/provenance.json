@@ -593,5 +593,10 @@
   "product-history/drops/hira-gl-criterion-20130901-0408.html": "hira-mitomycin-0408",
   "product-history/drops/hira-gl-criterion-20171101-0042.html": "hira-fluorouracil-0042",
   "product-history/drops/hira-gl-criterion-20071026-0044.html": "hira-lavage-0044",
-  "acts/hira-lavage-201711.pdf": "hira-claim-errors-2009"
+  "acts/hira-lavage-201711.pdf": "hira-claim-errors-2009",
+  "migs/34051211.xml": "pubmed-34051211",
+  "migs/34329772.xml": "pubmed-34329772",
+  "migs/verified/NCT01881425.json": "NCT01881425",
+  "migs/37769852.xml": "pubmed-37769852",
+  "migs/40912402.xml": "pubmed-40912402"
 }
