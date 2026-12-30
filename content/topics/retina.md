@@ -51,6 +51,7 @@ entity_ids:
   - disease:stargardt_disease
   - disease:leber_congenital_amaurosis
   - disease:unspecified_retinal_dystrophy
+  - disease:usher_syndrome
   - disease:pdr
   - drug:aflibercept_8mg_vial
   - disease:rop
@@ -183,6 +184,8 @@ PULSAR와 PHOTON의 1차 평가 시점은 48주다. 아래 수치는 96주째 �
 H35.59는 특정기호도 V209로 같아 상병일련번호까지 확인한다. 신규 등록 때 레버 선천성 흑암시(01)는 영상검사·임상진단·시각전기생리검사가 필요하며 유전학 검사를 추가할 수 있다. 상세불명의 유전성 망막디스트로피(02)는 영상검사·임상진단·망막전위도검사를 요구한다. {{register-v209-01}} {{register-v209-02}} {{copay-v209-01-243}} {{copay-v209-02-243}}
 
 위 네 가지 V209 질환은 5년 후 의사가 필요하다고 판단하면 임상소견만으로 재등록을 신청할 수 있다. 등록 질환이 남아 계속 치료 중인지 확인하고, 종료 3개월 전부터 종료일까지 신청한다. 기한이 지나거나 세부상병이 달라지면 신규 등록 기준을 적용한다. {{register-v209-retinitis}} {{register-v209-stargardt}} {{register-v209-01}} {{register-v209-02}} {{copay-v209-01-243}}
+
+**2027년 1월 1일**부터 어셔 증후군(Usher syndrome, V900, 일련번호 545)이 극희귀질환 산정특례 대상에 신설된다. 신규 등록에는 원인 유전자 확인(MYO7A·USH2A 등), 감각신경성난청 또는 망막색소변성증 임상진단, 해당 질환으로 인한 심한 장애정도(신청일 기준 만 3세 미만은 불필요)가 모두 필요하다. 재등록은 임상진단과 심한 장애정도를 확인하며, 극희귀질환(V900)은 공단에 등록된 진단요양기관에서만 등록할 수 있다. {{register-v900-545-usher}}
 
 ## RPE65 관련 망막질환과 럭스터나주 사전승인
 
