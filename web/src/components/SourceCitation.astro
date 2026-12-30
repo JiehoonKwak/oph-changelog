@@ -1,0 +1,34 @@
+---
+const { file, label, targets } = Astro.props.source;
+---
+
+<span class="source-citation">
+  {
+    targets.map(({ href, page }, index) => {
+      const title = page ? `${label} · PDF ${page}쪽` : label;
+      return (
+        <a
+          data-published={file.published_at}
+          title={file.filename_raw}
+          href={href}
+          aria-label={index ? title : undefined}
+          target="_blank"
+          rel="noopener"
+        >
+          {index ? `${page}쪽` : title} ↗
+        </a>
+      );
+    })
+  }
+</span>
+
+<style>
+  .source-citation {
+    display: inline-block;
+    max-width: 100%;
+  }
+  a + a {
+    margin-inline-start: 0.65em;
+    white-space: nowrap;
+  }
+</style>
