@@ -402,6 +402,38 @@ def test_d1_budget_includes_schema_even_without_row_changes(tmp_path, monkeypatc
             delta(current)
 
 
+def test_d1_daily_budget_prevents_two_small_deploys_exceeding_the_limit(tmp_path):
+    # Each deployment fits alone. A second sync on the same UTC day must fail
+    # before changing content, including when the limit is reached exactly.
+    previous = tmp_path / "live.db"
+    table = "CREATE TABLE fees(code TEXT PRIMARY KEY) WITHOUT ROWID"
+    with (
+        closing(sqlite3.connect(previous)) as live,
+        closing(sqlite3.connect(":memory:", uri=True, isolation_level=None)) as current,
+    ):
+        live.execute(table)
+        current.execute(table)
+        current.execute("INSERT INTO fees VALUES ('A')")
+        plan = delta(current, previous)
+        live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute("SELECT writes FROM oph_sync_budget").fetchone() == (4,)
+        assert delta(current, previous).reservation_sql() == ""
+
+        current.execute("INSERT INTO fees VALUES ('B')")
+        plan = delta(current, previous)
+        live.execute("UPDATE oph_sync_budget SET writes=49998")
+        with pytest.raises(sqlite3.IntegrityError, match="daily_write_limit"):
+            live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute("SELECT code FROM fees").fetchall() == [("A",)]
+
+        live.execute("UPDATE oph_sync_budget SET utc_day=date('now','-1 day')")
+        live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute(
+            "SELECT writes FROM oph_sync_budget ORDER BY utc_day"
+        ).fetchall() == [(49998,), (2,)]
+        assert not delta(current, previous).sql()
+
+
 def test_abort_actual_oversize_plan():
     budget(50_000)
     with closing(sqlite3.connect(":memory:")) as db:

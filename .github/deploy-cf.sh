@@ -31,7 +31,7 @@ tables=$("$wrangler" d1 execute DB --config "$config" --remote --json \
   jq -er '.[0] | select(.success) | .results[0].n | numbers')
 if [[ "$tables" == 0 ]]; then
   uv run --no-sync oph compile "${baseline_args[@]}"
-  cat build/d1-schema.sql build/d1.sql > "$RUNNER_TEMP/sync.sql"
+  cat build/d1-reserve.sql build/d1-schema.sql build/d1.sql > "$RUNNER_TEMP/sync.sql"
 else
   "$wrangler" d1 export DB --config "$config" --remote --skip-confirmation --output "$RUNNER_TEMP/live.sql"
   # D1 exports rows in table order. Check all references once the restore is complete.
@@ -46,7 +46,7 @@ else
     exit 1
   fi
   uv run --no-sync oph compile --previous "$RUNNER_TEMP/live.db" "${baseline_args[@]}"
-  cp build/d1.sql "$RUNNER_TEMP/sync.sql"
+  cat build/d1-reserve.sql build/d1.sql > "$RUNNER_TEMP/sync.sql"
 fi
 
 if [[ -s "$RUNNER_TEMP/sync.sql" ]]; then

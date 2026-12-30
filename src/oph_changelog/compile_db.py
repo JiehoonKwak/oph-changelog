@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from .catalog import Catalog
 from .parsers.hira_drg_xlsx import DrgPoints
 from .publication import event_specialties, export_web
-from .verify import budget, validate
+from .verify import MAX_WRITES, budget, validate
 
 DB = Path("build/oph-changelog.db")
 
@@ -219,6 +219,20 @@ class Delta:
 
     def sql(self):
         return "\n".join(self.migrations + self.upserts + list(reversed(self.deletes)))
+
+    def reservation_sql(self) -> str:
+        """Charge each nonempty deployment to its UTC day before any content writes."""
+        if not self.total_writes:
+            return ""
+        # One row per day in D1 only. First use also pays for the table and schema.
+        return f"""CREATE TABLE IF NOT EXISTS oph_sync_budget(
+    utc_day TEXT PRIMARY KEY,
+    writes INTEGER NOT NULL CONSTRAINT daily_write_limit CHECK(writes < {MAX_WRITES})
+) WITHOUT ROWID;
+INSERT INTO oph_sync_budget(utc_day,writes)
+VALUES(date('now'), {self.total_writes + 1} + CASE WHEN EXISTS(SELECT 1 FROM oph_sync_budget) THEN 0 ELSE 2 END)
+ON CONFLICT(utc_day) DO UPDATE SET writes=writes+excluded.writes;
+"""
 
 
 def _check_failed_source_retention(
@@ -487,6 +501,7 @@ def compile_db(
             sha256(path.read_bytes()).hexdigest() + "\n"
         )
         (staging / "d1-schema.sql").write_text(SCHEMA)
+        (staging / "d1-reserve.sql").write_text(plan.reservation_sql())
         (staging / "d1.sql").write_text(plan.sql())
         (folder / "parquet").mkdir(exist_ok=True)
         (folder / "web").mkdir(exist_ok=True)

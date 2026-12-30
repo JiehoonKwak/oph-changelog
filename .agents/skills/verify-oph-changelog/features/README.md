@@ -17,6 +17,7 @@ For `material_list` XLSX files, `uv run oph verify --recheck mohw-2020-252-glauc
 - Tier: script
 - Positive control: `uv run oph compile && (cd worker && npm run typecheck && npm test)` passes all MCP handshake, bi-temporal cutoff, specialty-filter, source-freshness, and Anthropic/Claude HTTP 403 blocking tests.
 - Negative control: Sending `User-Agent: ClaudeBot/1.0` or MCP `clientInfo.name: "claude-desktop"` must return HTTP `403`; leaking shared endpoint studies into `neuro_oph` or failing to emit `ALTER TABLE ... ADD COLUMN` against an older schema DB must fail tests.
+- Deployment guard: Run `uv run pytest -q tests/invariants/test_contract.py -k d1_daily_budget`. Prepend `build/d1-reserve.sql` to the deployed SQL. A no-op has no reservation. Crossing the UTC-day limit must fail before content changes. The next day starts a new tally.
 
 ## 3. Living Reference Web UI & Failure Transparency
 

@@ -66,7 +66,7 @@ Astro 미리보기는 정적 페이지만 제공합니다. 배포 환경에서�
 
 - `build/oph-changelog.db` (SQLite FTS5)
 - `build/parquet/`
-- `build/d1-schema.sql`, `build/d1.sql`
+- `build/d1-schema.sql`, `build/d1.sql`, `build/d1-reserve.sql`
 - `build/web/reference.json`, `build/web/fees.json`
 
 처음 빌드할 때는 빈 DB를 기준으로 전체 SQL을 만듭니다. 이후에는 직전에 동기화한 SQLite 사본을 `--previous <경로>`로 넘기면 기본 키 기준으로 바뀐 행만 계산합니다. 변경 건수는 SQL이 갱신할 데이터 행 수입니다. 쓰기량은 각 행을 테이블과 해당 인덱스에 모두 기록한다고 가정해 보수적으로 계산합니다. 기존 D1은 실제로 배포된 인덱스 구성과 새로 추가할 열을 기준으로 계산합니다. 빈 DB는 테이블과 인덱스를 만드는 비용까지 포함합니다.
@@ -86,7 +86,7 @@ uv run oph verify --recheck mohw-2020-252-glaucoma
 
 PR에서는 Python 검증과 빌드, 웹 빌드, Worker 테스트를 실행합니다. `main` 브랜치에 머지하면 검증을 통과한 SQLite와 Parquet 묶음을 GitHub Releases에 게시합니다. `CLOUDFLARE_API_TOKEN`과 `CLOUDFLARE_ACCOUNT_ID` 시크릿이 모두 설정돼 있으면 이어서 Cloudflare에 배포하며, 이때 이름이 `oph-changelog`인 D1 데이터베이스와 Pages 프로젝트가 미리 준비되어 있어야 합니다.
 
-배포 시에는 현재 D1 상태를 내려받아 변경분만 반영합니다. 이 과정에서 잠시 DB 응답이 지연될 수 있습니다. 쓰기량 추정치는 한 번의 동기화에만 적용됩니다. 스키마 작업과 당일 누적 쓰기량은 배포 결과에서 별도로 확인하세요. 로컬 빌드와 테스트는 외부에 게시하지 않습니다.
+배포 시에는 현재 D1 상태를 내려받아 변경분만 반영합니다. 이 과정에서 잠시 DB 응답이 지연될 수 있습니다. 변경이 있을 때만 `d1-reserve.sql`을 데이터보다 먼저 실행합니다. D1 전용 `oph_sync_budget`에 인덱스·스키마·집계 비용을 포함한 배포별 예상 쓰기량을 UTC 날짜별로 더합니다. 합계가 5만 행에 이르면 `daily_write_limit`에서 중단합니다. 다음 UTC 날짜에 최신 배포 작업을 다시 실행하면 됩니다. [Cloudflare 일일 한도](https://developers.cloudflare.com/d1/platform/pricing/)는 한국 시간 오전 9시에 갱신됩니다. 이 집계에는 배포 절차 밖에서 직접 쓴 행이나 계정의 다른 데이터베이스는 포함되지 않습니다. 로컬 빌드와 테스트는 외부에 게시하지 않습니다.
 
 ## 저장소 구조
 
