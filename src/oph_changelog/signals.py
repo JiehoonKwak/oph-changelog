@@ -484,8 +484,8 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    # Adjacent syllables in credentials (회계사시험) and policy nouns (사안과, 법안과) are not ophthalmic terms.
-    low = re.sub(r"사\s*시험|(?:사|법|방|제|초|대|현|개정|수정)안과", "", text.lower())
+    # Adjacent syllables in credentials (회계사시험) and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
+    low = re.sub(r"사\s*시험|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과", "", text.lower())
     return [kw for kw in keywords if kw.lower() in low]
 
 
@@ -859,6 +859,7 @@ _COURT_PREC_QUERIES = (
     "안내염",
     "라식",
     "라섹",
+    "시력교정",
     "안검하수",
     "사시수술",
     "각막이식",
@@ -870,6 +871,9 @@ _COURT_PREC_QUERIES = (
     "안과병원",
 )
 
+# law.go.kr tokenizes compound queries containing 안과, so hits matched only via these terms need body verification.
+_AMBIGUOUS_COURT_QUERIES = frozenset({"안과의사", "안과의원", "안과병원"})
+
 _SCOURT_MAJOR_QUERIES = (
     "백내장",
     "인공수정체",
@@ -878,6 +882,7 @@ _SCOURT_MAJOR_QUERIES = (
     "안내염",
     "라식",
     "라섹",
+    "시력교정",
     "안검하수",
     "각막",
     "사시수술",
@@ -952,7 +957,6 @@ _COURT_IN_TEXT_RE = re.compile(
     r"(대법원|[가-힣]+(?:고등법원|지방법원|행정법원|가정법원|고법|지법)(?:\([가-힣]+\))?)"
 )
 _SCOURT_VIEW_RE = re.compile(r"fn_view\(\s*'([^']+)'\s*,\s*'([^']*)'\s*\)")
-_COURT_SOURCE_PRIORITY = {"law_prec_api": 0, "scourt_major_rulings": 1}
 
 
 def _parse_kr_date(raw: str) -> date | None:
@@ -997,7 +1001,7 @@ def normalize_case_key(court: str, case_number_or_text: str) -> str | None:
     if not norm_court:
         m = _COURT_IN_TEXT_RE.search(case_number_or_text or "")
         norm_court = _normalize_court_name(m.group(1)) if m else ""
-    return f"{norm_court}:{docket}" if norm_court else docket
+    return f"{norm_court}:{docket}" if norm_court else None
 
 
 def _is_relevant_court_case(
@@ -1012,6 +1016,18 @@ def _is_relevant_court_case(
     return any(term in title for term in _COURT_INCLUDE_TITLE_TERMS)
 
 
+def _verify_law_prec_ophthalmic(oc: str, prec_seq: str, timeout: float) -> bool:
+    url = "https://www.law.go.kr/DRF/lawService.do?" + urllib.parse.urlencode(
+        {"OC": oc, "target": "prec", "type": "XML", "ID": prec_seq}
+    )
+    root = ET.fromstring(_http_get(url, timeout=timeout))
+    blob = " ".join(
+        (root.findtext(tag) or "")
+        for tag in ("사건명", "판시사항", "판결요지", "판례내용")
+    )
+    return bool(_matches(blob, _COURT_PREC_QUERIES + OPHTHO_KO_KEYWORDS))
+
+
 def _fetch_law_prec(
     since: date, timeout: float, errors: dict[str, str]
 ) -> list[dict[str, Any]]:
@@ -1020,63 +1036,90 @@ def _fetch_law_prec(
         raise RuntimeError("MOLEG_OC not set in environment or ~/.env")
     by_key: dict[str, dict[str, Any]] = {}
     failures: list[str] = []
+    page_size = 100
     for term in _COURT_PREC_QUERIES:
-        url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
-            {
-                "OC": oc,
-                "target": "prec",
-                "type": "XML",
-                "search": 2,
-                "query": term,
-                "display": 20,
-                "sort": "ddes",
-            }
-        )
-        try:
-            root = ET.fromstring(_http_get(url, timeout=timeout))
-        except (RuntimeError, ET.ParseError) as exc:
-            failures.append(f"{term} ({exc})")
-            continue
-        for item in root.findall(".//prec"):
-            seq = (item.findtext("판례일련번호") or "").strip()
-            court = _normalize_court_name(item.findtext("법원명") or "")
-            raw_docket = (item.findtext("사건번호") or "").strip()
-            kind = (item.findtext("사건종류명") or "").strip()
-            title = " ".join((item.findtext("사건명") or "").split())
-            decided = _parse_kr_date(item.findtext("선고일자") or "")
-            if not seq or not decided or decided < since:
-                continue
-            if not _is_relevant_court_case(kind, title, require_legal_title_term=True):
-                continue
-            docket = extract_docket_number(raw_docket) or raw_docket
-            case_key = normalize_case_key(court, docket) or f"law_prec:{seq}"
-            candidate = {
-                "source_id": "law_prec_api",
-                "case_key": case_key,
-                "court": court,
-                "case_number": docket,
-                "case_kind": kind,
-                "prec_seq": seq,
-                "title": f"{court} {docket} {title}".strip(),
-                "published_at": decided.isoformat(),
-                "url": f"https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq={seq}",
-                "matched_keywords": [term],
-            }
-            existing = by_key.get(case_key)
-            if existing is None:
-                by_key[case_key] = candidate
-            else:
-                # law.go.kr can return duplicate precSeq rows for one case (e.g. 612965 and 614529).
-                if seq.isdigit() and existing["prec_seq"].isdigit() and int(seq) < int(existing["prec_seq"]):
-                    merged_kw = sorted(set(existing["matched_keywords"]) | {term})
-                    candidate["matched_keywords"] = merged_kw
+        for page in count(1):
+            url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
+                {
+                    "OC": oc,
+                    "target": "prec",
+                    "type": "XML",
+                    "search": 2,
+                    "query": term,
+                    "display": page_size,
+                    "page": page,
+                    "sort": "ddes",
+                }
+            )
+            try:
+                root = ET.fromstring(_http_get(url, timeout=timeout))
+            except (RuntimeError, ET.ParseError) as exc:
+                failures.append(f"{term}:p{page} ({exc})")
+                break
+            items = root.findall(".//prec")
+            if not items:
+                break
+            oldest_valid: date | None = None
+            for item in items:
+                seq = (item.findtext("판례일련번호") or "").strip()
+                court = _normalize_court_name(item.findtext("법원명") or "")
+                raw_docket = (item.findtext("사건번호") or "").strip()
+                kind = (item.findtext("사건종류명") or "").strip()
+                title = " ".join((item.findtext("사건명") or "").split())
+                decided = _parse_kr_date(item.findtext("선고일자") or "")
+                if decided and (oldest_valid is None or decided < oldest_valid):
+                    oldest_valid = decided
+                if not seq or not decided or decided < since:
+                    continue
+                if not _is_relevant_court_case(kind, title, require_legal_title_term=True):
+                    continue
+                docket = extract_docket_number(raw_docket) or raw_docket
+                case_key = normalize_case_key(court, docket) or f"law_prec:{seq}"
+                candidate = {
+                    "source_id": "law_prec_api",
+                    "case_key": case_key,
+                    "court": court,
+                    "case_number": docket,
+                    "case_kind": kind,
+                    "prec_seq": seq,
+                    "title": f"{court} {docket} {title}".strip(),
+                    "published_at": decided.isoformat(),
+                    "url": f"https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq={seq}",
+                    "matched_keywords": [term],
+                }
+                existing = by_key.get(case_key)
+                if existing is None:
                     by_key[case_key] = candidate
-                elif term not in existing["matched_keywords"]:
-                    existing["matched_keywords"].append(term)
+                else:
+                    # law.go.kr can return duplicate precSeq rows for one case (e.g. 612965 and 614529).
+                    if seq.isdigit() and existing["prec_seq"].isdigit() and int(seq) < int(existing["prec_seq"]):
+                        merged_kw = sorted(set(existing["matched_keywords"]) | {term})
+                        candidate["matched_keywords"] = merged_kw
+                        by_key[case_key] = candidate
+                    elif term not in existing["matched_keywords"]:
+                        existing["matched_keywords"].append(term)
+            total_text = (root.findtext("totalCnt") or "").strip()
+            reached_cutoff = oldest_valid is not None and oldest_valid < since
+            reached_end = len(items) < page_size or (
+                total_text.isdigit() and page * page_size >= int(total_text)
+            )
+            if reached_cutoff or reached_end:
+                break
+
+    verified: list[dict[str, Any]] = []
+    for record in by_key.values():
+        if set(record["matched_keywords"]) <= _AMBIGUOUS_COURT_QUERIES:
+            try:
+                if not _verify_law_prec_ophthalmic(oc, record["prec_seq"], timeout):
+                    continue
+            except (RuntimeError, ET.ParseError) as exc:
+                failures.append(f"detail:{record['prec_seq']} ({exc})")
+                continue
+        verified.append(record)
     if failures:
         errors["law_prec_api"] = ", ".join(failures)
     return sorted(
-        by_key.values(),
+        verified,
         key=lambda r: (r["published_at"], r["case_key"]),
         reverse=True,
     )
@@ -1093,12 +1136,23 @@ def _parse_scourt_detail(html: str) -> dict[str, str]:
     return fields
 
 
+def _parse_scourt_court_codes(soup: BeautifulSoup) -> dict[str, str]:
+    codes: dict[str, str] = {}
+    for opt in soup.select("select[name=searchOption] option"):
+        code = str(opt.get("value") or "").strip()
+        name = _normalize_court_name(opt.get_text(" ", strip=True))
+        if code and name:
+            codes[code] = name
+    return codes
+
+
 def _fetch_scourt_major_rulings(
     since: date, timeout: float, errors: dict[str, str]
 ) -> list[dict[str, Any]]:
     base_list = "https://www.scourt.go.kr/portal/dcboard/DcNewsListAction.work"
     base_view = "https://www.scourt.go.kr/portal/dcboard/DcNewsViewAction.work"
     candidates: dict[tuple[str, str], dict[str, Any]] = {}
+    court_codes: dict[str, str] = {}
     failures: list[str] = []
     for term in _SCOURT_MAJOR_QUERIES:
         encoded = urllib.parse.quote(term.encode("euc-kr"))
@@ -1109,6 +1163,8 @@ def _fetch_scourt_major_rulings(
             failures.append(f"{term} ({exc})")
             continue
         soup = BeautifulSoup(html, "html.parser")
+        if not court_codes:
+            court_codes = _parse_scourt_court_codes(soup)
         for tr in soup.select("table tbody tr"):
             a = tr.find("a")
             if a is None:
@@ -1120,7 +1176,9 @@ def _fetch_scourt_major_rulings(
             seqnum, cbub_code = m.group(1), m.group(2)
             tds = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
             summary_title = tds[1] if len(tds) > 1 else a.get_text(" ", strip=True)
-            court = _normalize_court_name(tds[2] if len(tds) > 2 else "")
+            court = _normalize_court_name(
+                (tds[2] if len(tds) > 2 else "") or court_codes.get(cbub_code, "")
+            )
             if not _is_relevant_court_case("", summary_title, require_legal_title_term=False):
                 continue
             row = candidates.setdefault(
@@ -1148,7 +1206,9 @@ def _fetch_scourt_major_rulings(
             continue
         full_title = fields.get("제목") or item["summary_title"]
         attachment = fields.get("첨부파일") or ""
-        court = _normalize_court_name(fields.get("작성자") or item["court"])
+        court = _normalize_court_name(
+            fields.get("작성자") or item["court"] or court_codes.get(cbub_code, "")
+        )
         posted = _parse_kr_date(fields.get("작성일") or "")
         if posted and posted < since:
             continue
@@ -1186,40 +1246,27 @@ def _fetch_scourt_major_rulings(
 
 
 def _deduplicate_court_signals(signals: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Collapse cross-source duplicates (e.g. scourt summary + law.go.kr full text) by canonical case_key."""
+    """Merge scourt summaries into canonical law_prec_api rows sharing the same case_key."""
     out: list[dict[str, Any]] = []
-    court_index: dict[str, int] = {}
+    law_by_key: dict[str, dict[str, Any]] = {}
     for item in signals:
+        sid = item.get("source_id")
         key = item.get("case_key")
-        if not key or item.get("source_id") not in _COURT_SOURCE_PRIORITY:
-            out.append(item)
+        if sid == "law_prec_api" and key:
+            row = dict(item)
+            law_by_key[key] = row
+            out.append(row)
             continue
-        prev_idx = court_index.get(key)
-        if prev_idx is None:
-            court_index[key] = len(out)
-            out.append(dict(item))
+        if sid == "scourt_major_rulings" and key and key in law_by_key:
+            primary = law_by_key[key]
+            primary["matched_keywords"] = sorted(
+                set(primary.get("matched_keywords") or [])
+                | set(item.get("matched_keywords") or [])
+            )
+            primary["alternate_urls"] = [item["url"]]
+            primary["also_seen_in"] = ["scourt_major_rulings"]
             continue
-        prev = out[prev_idx]
-        prev_rank = _COURT_SOURCE_PRIORITY[prev["source_id"]]
-        curr_rank = _COURT_SOURCE_PRIORITY[item["source_id"]]
-        primary, secondary = (dict(item), prev) if curr_rank < prev_rank else (prev, item)
-        primary["matched_keywords"] = sorted(
-            set(primary.get("matched_keywords") or [])
-            | set(secondary.get("matched_keywords") or [])
-        )
-        alt_urls = list(primary.get("alternate_urls") or [])
-        for u in [secondary.get("url"), *(secondary.get("alternate_urls") or [])]:
-            if u and u != primary.get("url") and u not in alt_urls:
-                alt_urls.append(u)
-        if alt_urls:
-            primary["alternate_urls"] = alt_urls
-        also = list(primary.get("also_seen_in") or [])
-        for src in [secondary.get("source_id"), *(secondary.get("also_seen_in") or [])]:
-            if src and src != primary.get("source_id") and src not in also:
-                also.append(src)
-        if also:
-            primary["also_seen_in"] = also
-        out[prev_idx] = primary
+        out.append(item)
     return out
 
 
