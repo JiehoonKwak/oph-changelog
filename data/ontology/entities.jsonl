@@ -285,3 +285,22 @@
 {"entity_id":"device:pulse_capsulotomy_handpiece","entity_type":"device","names":{"ko":"펄스에너지 수정체전낭원형절개술용 재료","en":"Pulsed energy capsulotomy handpiece","aliases_ko":["펄스에너지를 이용한 수정체전낭원형절개술용"],"aliases_en":["ZEPTO","ZEPTO disposable handpiece with fluid isolator"]},"subspecialties":["cataract_refractive"]}
 {"entity_id":"device:illuminated_chopper","entity_type":"device","names":{"ko":"백내장용 조명 초퍼","en":"Illuminated chopper for cataract surgery","aliases_ko":["백내장용 ILLUMINATED CHOPPER"],"aliases_en":["Illuminated chopper","NAM illumination probe with chopper"]},"subspecialties":["cataract_refractive"]}
 {"entity_id":"disease:lens_subluxation","entity_type":"disease","names":{"ko":"수정체아탈구","en":"Lens subluxation","aliases_ko":["수정체 아탈구"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"proc:evisceration","entity_type":"procedure","names":{"ko":"안구내용제거술","en":"Evisceration of the eye","aliases_ko":["안구내용물제거술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:iofb_removal","entity_type":"procedure","names":{"ko":"안구내이물제거술","en":"Intraocular foreign body removal","aliases_ko":["안내이물제거술"],"aliases_en":["IOFB removal"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:secondary_ocular_implant","entity_type":"procedure","names":{"ko":"이차 안구충전물 삽입술","en":"Secondary ocular implant placement","aliases_ko":["안구충전물 삽입술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:scleral_suture","entity_type":"procedure","names":{"ko":"공막봉합술","en":"Scleral suturing"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:scleral_graft","entity_type":"procedure","names":{"ko":"공막이식술","en":"Scleral grafting","aliases_ko":["공막편이식"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:iris_synechiolysis","entity_type":"procedure","names":{"ko":"홍채유착해리술","en":"Iris synechiolysis","aliases_ko":["홍채유착박리술"]},"subspecialties":["uveitis"]}
+{"entity_id":"proc:optic_nerve_sheath_fenestration","entity_type":"procedure","names":{"ko":"시신경초개방술","en":"Optic nerve sheath fenestration","aliases_en":["ONSF"]},"subspecialties":["neuro_oph"]}
+{"entity_id":"proc:nystagmus_surgery","entity_type":"procedure","names":{"ko":"안구진탕증수술","en":"Nystagmus surgery","aliases_ko":["눈떨림 수술"]},"subspecialties":["pediatric_strabismus"]}
+{"entity_id":"proc:optic_nerve_decompression","entity_type":"procedure","names":{"ko":"내시경하 시신경감압술","en":"Endoscopic optic nerve decompression"},"subspecialties":["neuro_oph"]}
+{"entity_id":"proc:orbital_decompression","entity_type":"procedure","names":{"ko":"안와감압술","en":"Orbital decompression"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:orbital_exenteration","entity_type":"procedure","names":{"ko":"안와내용제거술","en":"Orbital exenteration","aliases_ko":["안와내용물제거술"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:orbital_fracture_reduction","entity_type":"procedure","names":{"ko":"안와골절정복술","en":"Reduction of orbital fracture"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:enucleation_with_implant","entity_type":"procedure","names":{"ko":"안구적출 및 조직충전술","en":"Enucleation with tissue implantation"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:orbital_tumor_excision","entity_type":"procedure","names":{"ko":"안와종양제거술","en":"Orbital tumor excision","aliases_ko":["크렌라인 수술"],"aliases_en":["Krönlein operation"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:eyelid_malignancy_excision","entity_type":"procedure","names":{"ko":"악성 안검종양절제술","en":"Malignant eyelid tumor excision","aliases_ko":["악성 눈꺼풀종양절제술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:medial_canthoplasty","entity_type":"procedure","names":{"ko":"내안각성형술","en":"Medial canthoplasty"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:corneal_suture","entity_type":"procedure","names":{"ko":"각막봉합술","en":"Corneal suturing","aliases_ko":["조직접착제 이용 각막봉합술"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:lacrimal_canaliculoplasty","entity_type":"procedure","names":{"ko":"누소관성형술","en":"Lacrimal canaliculoplasty","aliases_ko":["눈물소관성형술"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"guideline:hospital_eye_surgery","entity_type":"guideline","names":{"ko":"종합병원·상급종합병원 안과 수술 산정지침","en":"Ophthalmic surgery fees at general and tertiary hospitals","aliases_ko":["별표 14","별표 12","입원 소아 가산","응급 수술 가산"]},"subspecialties":["oncology_trauma","oculoplastics_orbit","neuro_oph","pediatric_strabismus","uveitis","cornea_external"]}
