@@ -616,5 +616,8 @@
   "ctr/12391-1.xlsx": "hira-drg-materials-12391",
   "acts/2026-279-2.pdf": "mohw-2026-279-criteria",
   "acts/2026-252-12.pdf": "mohw-2026-252-qa",
-  "acts/hira-ipl-46044.html": "hira-ipl-46044"
+  "acts/hira-ipl-46044.html": "hira-ipl-46044",
+  "copay/2026-298-2.pdf": "mohw-2026-298-copay-pdf",
+  "drg/12461-3.xlsx": "hira-12461-drg-pediatric-2027",
+  "drg/12461-4.xlsx": "hira-12461-drg-pediatric-2026-admit"
 }
