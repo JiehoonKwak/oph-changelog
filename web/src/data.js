@@ -127,7 +127,7 @@ export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
     files.find((f) => f.artifact_role === "notice_text" && correctionLabel(f)) ||
-    files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) => f.artifact_role !== "drg_fee_lookup" && f.filename_raw.toLowerCase().endsWith(".html")) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
   );

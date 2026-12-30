@@ -392,19 +392,21 @@ const trackShort = {
   }
   for (const el of [date, known, indication])
     el.addEventListener("input", showDay);
-  for (const btn of presets) {
-    btn.addEventListener("click", () => {
-      date.value = btn.dataset.preset!;
-      showDay();
-    });
+  function selectDay(day: string) {
+    date.value = day;
+    date.dispatchEvent(new Event("input"));
   }
+  for (const btn of presets)
+    btn.addEventListener("click", () => selectDay(btn.dataset.preset!));
   function openLinkedRule() {
     const target = document.getElementById(location.hash.slice(1));
     if (!target?.dataset.indication) return;
     indication.value = target.dataset.indication;
-    if (target.dataset.to && target.dataset.to < date.value)
-      date.value = target.dataset.to;
-    showDay();
+    const { from, to } = target.dataset;
+    let day = date.value;
+    if (from && (!day || day < from)) day = from;
+    if (to && day > to) day = to;
+    selectDay(day);
     if (!target.hidden) target.scrollIntoView({ block: "center" });
   }
   showDay();
