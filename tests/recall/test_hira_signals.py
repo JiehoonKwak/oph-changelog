@@ -337,3 +337,56 @@ def test_fetch_signals_runs_sources_concurrently_and_isolates_errors(monkeypatch
     assert report["sources_checked"] == ["hira_notices", "kmedi_dispute"]
     assert [row["source_id"] for row in report["signals"]] == ["hira_notices"]
     assert report["errors"] == {"kmedi_dispute": "upstream timeout"}
+
+
+def test_hira_notices_scans_page_2_and_deduplicates_board_posts(monkeypatch):
+    page1 = """
+    <table><tbody>
+      <tr><td><a href="/bbsDummy.do?pgmid=HIRAA020002000100&brdBltNo=12470&pageIndex=1">[행위] 고시 제2026-306호 개정</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?pgmid=HIRAA020002000100&brdBltNo=12469&pageIndex=1">[행위] 고시 제2026-252호 질의응답</a></td></tr>
+    </tbody></table>
+    """
+    page2 = """
+    <table><tbody>
+      <tr><td><a href="/bbsDummy.do?pgmid=HIRAA020002000100&brdBltNo=12469&pageIndex=2">[행위] 고시 제2026-252호 질의응답</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?pgmid=HIRAA020002000100&brdBltNo=12463&pageIndex=2">[행위] 고시 제2026 - 298호 「본인일부부담금 산정특례에 관한 기준」 일부개정</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?pgmid=HIRAA020002000100&brdBltNo=12461&pageIndex=2">[질병군] 소아연령 가산대상 항목 및 금액</a></td></tr>
+    </tbody></table>
+    """
+
+    def fake_get(url, **kw):
+        return page2 if "pageIndex=2" in url else page1
+
+    monkeypatch.setattr(signals, "_http_get", fake_get)
+    report = signals.fetch_signals(only={"hira_notices"}, since=date(2026, 12, 28))
+    assert not report["errors"]
+    blt_nos = [
+        row["url"].split("brdBltNo=")[1].split("&")[0]
+        for row in report["signals"]
+    ]
+    assert blt_nos == ["12470", "12469", "12463", "12461"]
+
+
+def test_hira_master_aborts_after_flapping_transport_timeouts(monkeypatch):
+    monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
+    monkeypatch.setattr(
+        signals,
+        "read_hira_fee_codes",
+        lambda: tuple(f"S{5000 + i}" for i in range(12)),
+    )
+    calls: list[str] = []
+
+    def fake_items(url, key, timeout, params, max_pages=2):
+        term = params["mdfeeCd"]
+        calls.append(term)
+        # Alternate success and timeout so consecutive_transport_failures never hits 2,
+        # verifying the total_transport_failures cap still aborts early.
+        if len(calls) % 2 == 1:
+            raise signals._HttpFailure("HTTP fetch failed (rc=28, status=0)", status=0, body="")
+        return iter([])
+
+    monkeypatch.setattr(signals, "_data_go_kr_items", fake_items)
+    errors: dict[str, str] = {}
+    signals._fetch_hira_master(signals.SOURCE_REGISTRY["hira_fee_api"], 5.0, errors)
+    assert len(calls) == 7
+    assert "aborted 5 remaining queries after transport timeouts" in errors["hira_fee_api"]

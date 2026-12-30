@@ -795,6 +795,7 @@ def _fetch_hira_master(
     else:
         queries = _HIRA_QUERIES[spec.source_id]
     consecutive_transport_failures = 0
+    total_transport_failures = 0
     for idx, (field, term) in enumerate(queries):
         try:
             for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
@@ -838,9 +839,10 @@ def _fetch_hira_master(
             failures.append(f"{term} ({exc})")
             if isinstance(exc, _HttpFailure) and exc.status == 0:
                 consecutive_transport_failures += 1
+                total_transport_failures += 1
                 remaining = len(queries) - idx - 1
-                if consecutive_transport_failures >= 2 and remaining > 0:
-                    failures.append(f"aborted {remaining} remaining queries after consecutive timeouts")
+                if (consecutive_transport_failures >= 2 or total_transport_failures >= 4) and remaining > 0:
+                    failures.append(f"aborted {remaining} remaining queries after transport timeouts")
                     break
             else:
                 consecutive_transport_failures = 0
@@ -1334,8 +1336,8 @@ def _fetch_hira_reviews(spec: SourceSpec, since: date, timeout: float) -> list[d
     return signals
 
 
-_HIRA_NOTICE_NUMBER_RE = re.compile(r"제\s*\d{4}-\d+호")
-_HIRA_NOTICE_TERMS = ("질병군", "허가초과", "선별집중심사")
+_HIRA_NOTICE_NUMBER_RE = re.compile(r"제\s*\d{4}\s*[-–]\s*\d+호")
+_HIRA_NOTICE_TERMS = ("질병군", "허가초과", "선별집중심사", "산정특례")
 
 
 def _matches_hira_notice(text: str) -> list[str]:
@@ -1382,6 +1384,26 @@ def _fetch_html_links(
     return out
 
 
+def _fetch_hira_notices(url: str, timeout: float, *, pages: int = 2) -> list[dict[str, Any]]:
+    """Fetch recent HIRA notice board pages and deduplicate posts by board article ID."""
+    out: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    sep = "&" if "?" in url else "?"
+    for page_idx in range(1, pages + 1):
+        page_url = url if page_idx == 1 else f"{url}{sep}pageIndex={page_idx}"
+        for item in _fetch_html_links(
+            "hira_notices", page_url, timeout, matcher=_matches_hira_notice
+        ):
+            parsed = urllib.parse.urlparse(item["url"])
+            blt_no = urllib.parse.parse_qs(parsed.query).get("brdBltNo", [None])[0]
+            key = f"brdBltNo:{blt_no}" if blt_no else item["url"]
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            out.append(item)
+    return out
+
+
 def _fetch_one_source(
     sid: str, spec: SourceSpec, cutoff: date, timeout: float
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -1425,7 +1447,7 @@ def _fetch_one_source(
         elif sid == "hira_case_reviews":
             items = _fetch_hira_reviews(spec, cutoff, timeout)
         elif sid == "hira_notices":
-            items = _fetch_html_links(sid, spec.url, timeout, matcher=_matches_hira_notice)
+            items = _fetch_hira_notices(spec.url, timeout)
         elif sid == "hira_fee_api" or sid in _HIRA_QUERIES:
             items = _fetch_hira_master(spec, timeout, local_errors)
         elif sid == "law_admrul_api":
