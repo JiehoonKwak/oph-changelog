@@ -85,6 +85,28 @@ def read_topics(folder: Path, catalog):
     return [topics[k] for k in get_args(Specialty)]
 
 
+def _drg_points(catalog):
+    """Keep notice points separate from the payer totals in HIRA daily tables."""
+    for rule in catalog.assertions.values():
+        for key in rule.supporting_evidence_ids:
+            evidence = catalog.evidence[key]
+            points = evidence.structured_payload.drg_base_points
+            if not points:
+                continue
+            for code, tiers in points.items():
+                for tier, value in tiers.items():
+                    yield {
+                        "code": code,
+                        "facility_tier": tier,
+                        "effective_from": rule.valid_from.isoformat(),
+                        "effective_to": rule.valid_to and rule.valid_to.isoformat(),
+                        "observed_at": rule.observed_at.isoformat(),
+                        "base_points": value,
+                        "artifact_id": evidence.artifact_id,
+                        "points_locator": f"{evidence.clause_path} / {code} / {tier}",
+                    }
+
+
 def event_specialties(c):
     """Only citations in a topic's crosswalk link an event to that specialty."""
     result = {event_id: set() for event_id in c.events}
@@ -135,13 +157,14 @@ def export_web(folder, db, c):
         },
     )
     cursor = db.execute(
-        "SELECT * FROM fees WHERE stay_days<=6 AND time_modifier='기본' AND copay_rate_pct=20 ORDER BY code,stay_days,total_krw DESC"
+        "SELECT * FROM fees ORDER BY code,stay_days,total_krw DESC"
     )
     columns = [r[0] for r in cursor.description]
     write(
         "fees.json",
         {
             "rows": [dict(zip(columns, row, strict=True)) for row in cursor],
+            "points": list(_drg_points(c)),
             "assumptions": c.assumptions.model_dump(),
         },
     )
