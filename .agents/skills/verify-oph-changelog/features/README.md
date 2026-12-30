@@ -9,7 +9,7 @@
 
 For direct PDF, HWP, HWPX, XLS, XLSX and ZIP attachments, run `uv run oph verify --recheck mohw-222-annex mohw-222-comparison` with the affected artifact IDs. Expect matching SHA-256 values for the downloaded bytes. The test `test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest` substitutes a different download without changing the pinned digest and expects a mismatch. A transport failure leaves the link unconfirmed. Recheck the source and locator before accepting a replacement digest.
 
-For `material_list` XLSX files, `uv run oph verify --recheck mohw-2020-252-glaucoma` also compares every cited `sheet!cell` value after the digest matches. Use the exact tab name and a separate locator per header, code, price or date. A metadata-only HIRA note can cite a standalone ISO date or percentage. Run `test_material_recheck_rejects_the_wrong_column_in_a_matching_file` for the base vs FX-adjusted ceiling case. XLS files have digest checks only. Verify that the cited column applies to the service date and product separately.
+For `material_list` XLSX files, `uv run oph verify --recheck mohw-2020-252-glaucoma` also compares every cited `sheet!cell` value after the digest matches. Use the exact tab name and a separate locator per header, code, price or date. Identical values in consecutive rows of one column may share a locator such as `I군!B2:B6`. Recheck compares each cell, including the interior rows. A metadata-only HIRA note can cite a standalone ISO date or percentage. Run `test_material_recheck_rejects_the_wrong_column_in_a_matching_file` for the base vs FX-adjusted ceiling case. XLS files have digest checks only. Verify that the cited column applies to the service date and product separately.
 
 ## 2. Additive D1 Sync, Worker REST & MCP Interface
 
@@ -17,12 +17,14 @@ For `material_list` XLSX files, `uv run oph verify --recheck mohw-2020-252-glauc
 - Tier: script
 - Positive control: `uv run oph compile && (cd worker && npm run typecheck && npm test)` passes all MCP handshake, bi-temporal cutoff, specialty-filter, source-freshness, and Anthropic/Claude HTTP 403 blocking tests.
 - Negative control: Sending `User-Agent: ClaudeBot/1.0` or MCP `clientInfo.name: "claude-desktop"` must return HTTP `403`; leaking shared endpoint studies into `neuro_oph` or failing to emit `ALTER TABLE ... ADD COLUMN` against an older schema DB must fail tests.
+- Deployment guard: Run `uv run pytest -q tests/invariants/test_contract.py -k d1_daily_budget`. Prepend `build/d1-reserve.sql` to the deployed SQL. A no-op has no reservation. Crossing the UTC-day limit must fail before content changes. The next day starts a new tally.
 
 ## 3. Living Reference Web UI & Failure Transparency
 
 - Covers: `web/**`, `content/**`, `data/**` @ 324ea5e
 - Tier: render
 - Positive control: `uv run oph compile && (cd web && npm run build && npm run test:ui)` renders all 12 static pages across `1440px` and `390px` in light and dark themes with zero console/page errors, accurate `as-of` / `known-at` transitions, DRG fee table/chart accuracy (`1,037,190`), and clickable precedent citations.
+- For 2023 C05100/C05101 general hospital night or holiday stays at 20%, retain the workbook gap under a same-day cutoff. Retrospective results link the matching HIRA lookup for each stay length and label the calculated insurer share. Check the source-generation boundary in `tests/recall/test_engine.py` and `worker/test/worker.test.mjs`. `tests/recall/test_drg.py` compares all available cached responses with their exact columns.
 - Negative control: Simulated `upstream-failure` in a clean worktree (`test_real_cli_clean_checkout_with_baseline_and_astro_failure_render`) fails without `--baseline` and renders visible `수집 실패` + `시도` status on `/sources/index.html` with `--baseline`.
 
 ## 4. Deterministic Signal Collection & Clause Diff CLI
