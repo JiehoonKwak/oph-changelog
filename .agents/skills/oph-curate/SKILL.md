@@ -13,10 +13,10 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
   - MOHW/HIRA drug coverage notices, administrative pre-notices (`행정예고` -> `lifecycle_stage = proposal_open`), DRG daily-fee ZIPs, non-DRG ophthalmic procedure/material fee changes (`S5070`, vitrectomy, laser, OCT/FA, IOLs, MIGS `별지 4` 50%/80%), HIRA `공개심의사례` & `심사지침`, annual `선별집중심사`, and NHIS rare-disease copayment (`산정특례`) changes.
   - HIRA `약평위` & MOHW `건정심` outcomes affecting ophthalmic drugs/devices (`lifecycle_stage = approved_pending_effective` or `proposal_open`).
   - MFDS approvals/label change orders (`변경명령`), safety letters/recalls (drugs & devices/IOLs), NECA `신의료기술`/`혁신의료기술` outcomes (defining legal non-covered vs illegal `임의비급여`).
-  - FSS `실손보험 분쟁조정사례` and K-MEDI/KCA ophthalmology dispute precedents (multifocal IOL exclusions, informed-consent/deliberation traps).
+  - FSS `실손보험 분쟁조정사례`, K-MEDI/KCA ophthalmology dispute precedents, and official Korean court rulings (`court_ruling` from `law.go.kr` / `scourt.go.kr`) across four practice-shaping tracks: indemnity/non-covered billing (`실손보험·비급여`), civil medical malpractice & informed consent (`의료과실·인과관계 추정·설명의무`), administrative sanctions (`신의료기술 시행중단·임의비급여·업무정지`), and criminal medical-law/fraud boundaries (`환자유인·의료광고·면허범위·확정 업무상과실`).
   - Tier-1 international clinical guidelines (AAO PPP, EURETINA, DRCR.net, ESCRS, EGS 6th, WGA, APGG, TFOS DEWS III, PEDIG, NANOS/ICON/MOGAD/NEMOS/IIH, SUN/EULAR/MIWGUC, EUGOGO/ATA-ETA, AJCC/UICC/NCCN/ESMO-EURACAN, BETT/OTS/IGATES), FDA/EMA ophthalmic actions, and practice-changing Tier-1 RCTs/Cochrane reviews.
 - **Drop (do not pollute the changelog)**:
-  - Promotional society emails, generic press digests, low-impact local journals (exclude KJO/JKOS), and pure typographical/formatting edits (unless attached as an `editorial_wording` artifact revision under an existing `PolicyEvent`).
+  - Promotional society emails, generic press digests, pre-judgment news/police-investigation reports, low-impact local journals (exclude KJO/JKOS), individual rulings that merely repeat an already-curated precedent without shifting clinical/consent/billing standards, and pure typographical/formatting edits (unless attached as an `editorial_wording` artifact revision under an existing `PolicyEvent`).
 
 ## 2. Deterministic Curation Workflow
 
@@ -41,6 +41,7 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
      ```
 4. **Author structured 4-layer updates** across `data/` and `content/`:
    - Attach follow-up files (`수정2`, DRG operational ZIP, Q&A) to the existing `PolicyEvent` with incremented `attachment_version` rather than creating a duplicate event.
+   - Deduplicate court rulings (`court_ruling`) at three levels: collapse duplicate `law.go.kr` `precSeq` IDs for the same `(court, docket)`, attach `law.go.kr` full text to an existing `scourt_major_rulings` `PolicyEvent` when later published, and link appellate/Supreme Court reversals or affirmations to prior-instance events via `supersedes_event_id` (or anchor on the finalized upper-court ruling) rather than listing redundant lower-court duplicates.
    - Link finalized notices back to tracked `행정예고` via `proposal_notice_number`.
    - Always set `decision_impact`, `lifecycle_stage`, concise `before_vs_after_ko`, and explicit `pitfall_warnings` when a denial precedent, `실손보험` exclusion, `약가유연계약 표시가` caveat, or consent trap exists.
    - Set `observed_at` to the artifact's actual publication date, never today's crawl date.
