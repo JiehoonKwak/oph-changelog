@@ -1,6 +1,6 @@
 ---
 status: confirmed
-confirmed: 2026-12-28
+confirmed: 2026-12-30
 ---
 
 # oph-changelog vision
@@ -24,8 +24,8 @@ Provide Korean ophthalmologists—and the author returning to clinical practice 
 
 ## Human in the loop
 
-- **Automated (conditional auto-merge):** Routine deterministic extraction, fee-table updates, and clean PRs passing all CI checks + recall tests + 0 P0/P1 findings from OpenAI Codex GitHub App.
-- **User review required (`needs-doctor-review`):** PRs with any Codex P0/P1 finding, new 4-layer clinical conflicts, or novel editorial interpretations; initial public GitHub repository publication and DNS cutover.
+- **Automated (conditional auto-merge):** Routine deterministic extraction, fee-table updates, and 4-layer source discrepancies (such as MFDS permit withdrawals alongside active HIRA fee rows or code-mapping lags) that agents resolve by cross-checking primary sources and documenting the facts and caveats with provenance, provided the PR passes all CI checks, recall tests, and independent OpenAI Codex GitHub App review with 0 P0/P1 findings.
+- **User review required (`needs-doctor-review`):** PRs with unresolved Codex P0/P1 findings, novel clinical practice recommendations or editorial policy shifts that primary sources do not settle, and initial public GitHub repository publication or DNS cutover.
 
 ## Preferences
 
