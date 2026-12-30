@@ -222,6 +222,9 @@ try {
         await page.fill("#search", "");
         assert.equal(await page.locator(".directory a:visible").count(), 9);
       } else if (path === "/changelog/") {
+        // The IPL committee page only explains one of the changes in this notice.
+        const notice = page.locator("#mohw-notice-2019-109 a[target='_blank']").first();
+        assert.equal(await notice.getAttribute("href"), artifacts["mohw-2019-109-tests"].source_url);
         // A generated calculator response must not replace the underlying notice.
         assert.equal(
           await page.locator("#mohw-notice-2022-293 h2 a").getAttribute("href"),

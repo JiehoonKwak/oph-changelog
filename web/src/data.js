@@ -130,7 +130,10 @@ export function primaryFile(files) {
   return (
     files.find((f) => f.artifact_role === "notice_text" &&
       f.attachment_version > 1 && sourceNoticeLabel(f)) ||
-    files.find((f) => f.artifact_role !== "drg_fee_lookup" && f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) =>
+      !["drg_fee_lookup", "committee_minutes"].includes(f.artifact_role) &&
+      f.filename_raw.toLowerCase().endsWith(".html")
+    ) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
   );
@@ -255,6 +258,8 @@ export function citationLabel(file) {
       other.lifecycle_dates.issued_at === e.lifecycle_dates.issued_at
     )
   ) return eventLabel(e) + " · " + e.title_ko.split(" · ")[0];
+  if (file.source_id === "hira" && file.artifact_role === "committee_minutes")
+    return file.attribution.replace(/^건강보험심사평가원 · /, "심평원 ") + " · " + file.published_at;
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
     return eventTypes[e.event_type] + " " + file.published_at;

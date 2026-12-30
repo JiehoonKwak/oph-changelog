@@ -174,7 +174,7 @@ def test_nine_specialty_publication(snapshot):
     assert "비급여" in rules["fundus-drnoon-007"]["summary_ko"]
     for key in (
         "hydrus-product-gap",
-        "ipl-coverage-gap",
+        "lifitegrast-gap",
         "cataract-iol-products",
         "myopia-atropine-coverage",
         "mogad-rituximab-gap",
@@ -186,6 +186,12 @@ def test_nine_specialty_publication(snapshot):
             rules[key]["status"] == "unverified_gap"
             and rules[key]["checked_artifact_ids"]
         )
+    for key in ("ipl-mz015-listing", "ipl-mz015-book"):
+        assert rules[key]["status"] == "verified"
+        assert rules[key]["qualifiers"]["edi_act_code"] == "MZ015"
+        fact = data["evidence"][key]["structured_payload"]
+        assert fact["regulatory_finding"] == "noncovered_listing"
+    assert data["evidence"]["ipl-mz015-book"]["change_kind"] == "carry_forward"
     evidence = data["evidence"]
     assert (
         evidence["iol-deduction-2026"]["structured_payload"]["iol_exclusion_krw"]
@@ -206,7 +212,7 @@ def test_nine_specialty_publication(snapshot):
         assert values <= {s["quote_or_value"] for s in evidence[key]["claim_spans"]}
 
 
-@pytest.mark.parametrize("ref", ["ipl-coverage-gap", "rpe65-coverage#denial-atrophy"])
+@pytest.mark.parametrize("ref", ["ipl-mz015-listing", "rpe65-coverage#denial-atrophy"])
 def test_unrelated_citation_rejected(catalog, tmp_path, ref):
     shutil.copytree(ROOT / "content/topics", tmp_path / "topics")
     retina = tmp_path / "topics/retina.md"
