@@ -39,7 +39,13 @@ function ruleHeading(rule, finding, listing) {
   ))
     return `비급여 목록 (${rule.valid_from} 기준)`;
   const label = finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[rule.status]);
-  const date = rule.status === "verified" ? rule.valid_from + "부터" : rule.observed_at + " 확인";
+  const primary = facts[0];
+  const file = primary && fileFor(primary.evidence_id);
+  const reference = primary?.change_kind === "carry_forward" ||
+    (file?.source_id === "hira" && file.artifact_role === "material_list");
+  const date = rule.status === "verified"
+    ? rule.valid_from + (reference ? " 기준" : "부터")
+    : rule.observed_at + " 확인";
   return `${label} (${date})`;
 }
 const indications = [...new Set(rules.map((a) => a.indication_entity_id))];

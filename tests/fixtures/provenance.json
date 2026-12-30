@@ -601,5 +601,17 @@
   "migs/40912402.xml": "pubmed-40912402",
   "migs/53265-1.xlsx": "hira-stent-master-53265",
   "migs/53265-2.xlsx": "hira-suspensions-53265",
-  "migs/1493352-3.xlsx": "mohw-2026-281-list-xlsx"
+  "migs/1493352-3.xlsx": "mohw-2026-281-list-xlsx",
+  "ctr/2017-173-1.hwp": "mohw-2017-173-cataract",
+  "ctr/2022-54-1.hwp": "mohw-2022-54-cataract",
+  "ctr/2022-54-2.hwp": "mohw-2022-54-cataract-qa",
+  "ctr/2023-124-1.hwpx": "mohw-2023-124-cataract",
+  "ctr/2025-154-1.hwpx": "mohw-2025-154-cataract",
+  "ctr/2025-160-1.hwpx": "mohw-2025-160-cataract",
+  "migs/53269-1.xlsx": "hira-drg-materials-53269",
+  "migs/369944-2.xlsx": "mohw-2022-23-cataract-list",
+  "migs/370300-2.xlsx": "mohw-2022-42-cataract-list",
+  "migs/370767-2.xlsx": "mohw-2022-70-cataract-list",
+  "migs/1487264-3.xlsx": "mohw-2025-151-cataract-list",
+  "ctr/12391-1.xlsx": "hira-drg-materials-12391"
 }

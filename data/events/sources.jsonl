@@ -1,7 +1,7 @@
 {"source_id": "hira", "last_success_at": "2026-12-29T23:08:37.479071Z", "last_attempt_at": "2026-12-29T23:08:37.479071Z", "status": "ok"}
 {"source_id":"hira_drg","last_success_at":"2026-12-29T07:41:25.181318Z","last_attempt_at":"2026-12-29T07:41:25.181318Z","status":"ok"}
 {"source_id":"mfds","last_success_at":"2026-12-29T14:08:34.309921+00:00","last_attempt_at":"2026-12-29T14:08:34.309921+00:00","status":"ok"}
-{"source_id":"mohw","last_success_at":"2026-12-29T14:10:31.113243+00:00","last_attempt_at":"2026-12-29T14:10:31.113243+00:00","status":"ok"}
+{"source_id":"mohw","last_success_at":"2026-12-29T14:57:57.527555Z","last_attempt_at":"2026-12-29T14:57:57.527555Z","status":"ok"}
 {"source_id":"pubmed","last_success_at":"2026-12-29T14:44:40.712919+00:00","last_attempt_at":"2026-12-29T14:44:40.712919+00:00","status":"ok"}
 {"source_id": "law_go_kr", "last_success_at": "2026-12-29T01:58:27.222333Z", "last_attempt_at": "2026-12-29T01:58:27.222333Z", "status": "ok"}
 {"source_id":"clinicaltrials","last_success_at":"2026-12-29T14:56:21.027101+00:00","last_attempt_at":"2026-12-29T14:56:21.027101+00:00","status":"ok"}

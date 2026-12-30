@@ -431,6 +431,13 @@ try {
         ).innerText();
         assert.match(await listLabel(1), /심평원 목록표/);
         assert.match(await listLabel(2), /심평원 급여중지·삭제 목록/);
+        for (const id of ["illuminated-chopper-drg-2027", "illuminated-chopper-drg-codes"])
+          assert.match(await page.locator(`#${id} .state`).innerText(), /선별급여 \(2027-01-01 기준\)/);
+        await page.fill("#as-of", "2025-09-18");
+        assert(await visible("#illuminated-chopper-criteria"));
+        assert(!(await visible("#illuminated-chopper-drg")));
+        await page.fill("#as-of", "2025-09-19");
+        assert.match(await page.locator("#illuminated-chopper-drg .state").innerText(), /선별급여 \(2025-09-19부터\)/);
         await page.fill("#as-of", "2018-12-01");
         assert.match(await page.locator("#iol-bi0200eb-start .state").innerText(), /비급여 등재 \(2018-12-01부터\)/);
         await page.fill("#as-of", "2026-06-01");
