@@ -46,6 +46,22 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
                 "<item><mcatCd>I0601073</mcatCd><mdivCd>250098</mdivCd>"
                 "<itmNm>ISTENT</itmNm><payTpNm>급여</payTpNm></item>"
             )
+        if query.get("mdivCd") == "090017":
+            rows = (
+                "<item><mcatCd>I0601001</mcatCd><mdivCd>090017</mdivCd>"
+                "<itmNm>GLAUCOMA VALVE</itmNm><payTpNm>급여</payTpNm></item>"
+            )
+        if query.get("mdivCd") == "090019":
+            rows = (
+                "<item><mcatCd>I0651053</mcatCd><mdivCd>090019</mdivCd>"
+                "<itmNm>RINGJECT</itmNm><payTpNm>급여</payTpNm>"
+                "<mxUnprc>128460</mxUnprc><unit>1SET</unit></item>"
+            )
+        if query.get("mcatCd") == "BC8002QH":
+            rows = (
+                "<item><mcatCd>BC8002QH</mcatCd><mdivCd>900212</mdivCd>"
+                "<itmNm>PRIMARY-O</itmNm><payTpNm>비급여</payTpNm></item>"
+            )
         if query.get("mdivCd") == "090009":
             # A suspended product still carries a nonzero unit price in the master.
             rows = (
@@ -79,7 +95,7 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
         if code
     }
     assert {code[:5] for code in fee_codes} <= requested_acts
-    assert fee_codes <= signals._HIRA_FEE_CODES
+    assert fee_codes <= signals.read_hira_fee_codes()
     # Some fees (e.g. FST) identify the act on the procedure, not in the payload.
     assert {
         code
@@ -94,7 +110,11 @@ def test_hira_masters_keep_exact_codes_and_effective_dates_on_partial_failure(
     rows = {row["code"]: row for row in result["signals"]}
     assert rows.keys() == {
         "S5070", "EZ796", "D8101006", "641105770", "I0601073", "I0201073", "I0201013",
+        "I0601001", "I0651053", "BC8002QH",
     }
+    assert rows["I0601001"]["title"] == "GLAUCOMA VALVE"
+    assert rows["I0651053"]["unit"] == "1SET"
+    assert rows["BC8002QH"]["pay_type"] == "비급여"
     assert rows["D8101006"]["api_relative_points"] == 396.99
     assert rows["I0201073"]["listed_ceiling_krw"] == 110920
     assert rows["I0201073"]["unit"] == "1EA"
@@ -269,3 +289,51 @@ def test_hira_case_index_distinguishes_empty_from_incomplete(monkeypatch, total,
     report = signals.fetch_signals(only={"hira_case_reviews"}, since=date(2020, 1, 1))
     assert ("hira_case_reviews" in report["errors"]) == failed
     assert not report["signals"]
+
+
+def test_hira_notices_retains_regulatory_titles_without_ophthalmic_keywords(monkeypatch):
+    html = """
+    <table><tbody>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12455">허가초과 약제 비급여 사용 승인·불승인 사례 공개</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12453">[질병군] 치료재료 별도보상 코드 목록('27.1.1. 기준)</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12452">[약제] 고시 제2026-286호 요양급여의 적용기준 및 방법에 관한 세부사항 안내(수정)</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12446">2027년 선별집중심사 대상항목 안내</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12500">고시 제 2027-1호 개정 안내</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12499">정기 직원 채용 안내</a></td></tr>
+      <tr><td><a href="/bbsDummy.do?brdBltNo=12498">홈페이지 시스템 점검 안내</a></td></tr>
+    </tbody></table>
+    """
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: html)
+    report = signals.fetch_signals(only={"hira_notices"}, since=date(2026, 12, 28))
+    assert not report["errors"]
+    urls = [row["url"].split("?")[1] for row in report["signals"]]
+    assert urls == [
+        "brdBltNo=12455",
+        "brdBltNo=12453",
+        "brdBltNo=12452",
+        "brdBltNo=12446",
+        "brdBltNo=12500",
+    ]
+    assert "제2026-286호" in report["signals"][2]["matched_keywords"]
+    assert "제2027-1호" in report["signals"][4]["matched_keywords"]
+
+
+def test_fetch_signals_runs_sources_concurrently_and_isolates_errors(monkeypatch):
+    import threading
+
+    barrier = threading.Barrier(2, timeout=2.0)
+
+    def fake_one(sid, spec, cutoff, timeout):
+        if sid == "hira_notices":
+            barrier.wait()
+            return ([{"source_id": sid, "title": "제2026-286호"}], {})
+        if sid == "kmedi_dispute":
+            barrier.wait()
+            return ([], {sid: "upstream timeout"})
+        raise AssertionError(f"unexpected source {sid}")
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_one)
+    report = signals.fetch_signals(only={"kmedi_dispute", "hira_notices"}, since=date(2026, 12, 28))
+    assert report["sources_checked"] == ["hira_notices", "kmedi_dispute"]
+    assert [row["source_id"] for row in report["signals"]] == ["hira_notices"]
+    assert report["errors"] == {"kmedi_dispute": "upstream timeout"}

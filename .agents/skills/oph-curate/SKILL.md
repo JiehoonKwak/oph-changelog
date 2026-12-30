@@ -30,6 +30,7 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
    ```
    Inspect available sources and key requirements with `uv run oph sources`.
 3. **Cache & parse primary artifacts locally** strictly outside tracked Git (never commit `.hwp`, `.pdf`, `.xlsx`, or `.zip` files):
+   - For direct HIRA board or attachment fetches, always use the repository's `COLLECTOR_AGENT` (`oph-changelog-collector/0.2`) / `fetch_bytes`—never bare `Mozilla/5.0` or `python-requests` defaults, which HIRA's WAF silently tarpits.
    - Parse cached HIRA 2-column HWPs (`rhwp export-tables --json`), DRG ZIP/XLSX, or HTML notices/cases:
      ```sh
      uv run oph parse-notice <local-cache-path>/<file>
