@@ -279,6 +279,12 @@ try {
           /CRVO/,
         );
         assert(await visible("#hira-8"));
+        const review = page.locator('#mfds-a2-cnv-rvo .citations a:visible[href*="1MzLm3TEIBD"]');
+        assert.deepEqual(
+          await review.evaluateAll((links) => links.map((a) => a.hash)),
+          ["#page=1", "#page=3"],
+          "Keep both the indication and the review decision in a shared PDF locator",
+        );
         await page.locator("#r-diff-fold summary").click();
         assert.match(await page.locator("#topic-diff-table").innerText(), /Eylea 2 mg/);
         assert.match(await page.locator("#r-diff-fold .warning").innerText(), /바이알·PFS 모두 미확인/);

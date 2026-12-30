@@ -224,10 +224,14 @@ export const inlineSourcesFor = (a) => [
 // Print pagination often differs from the PDF. Prefer the cited clause over
 // incidental spans (e.g. an approval date on the cover of a review report).
 function pdfPages(text) {
-  const explicit = /\bPDF(?:\s+(\d+(?:~\d+)?)쪽|[ /]pp?\.(\d+(?:-\d+)?))/g;
+  // In PDF paths each p.N/ segment identifies a page. In prose an unmarked
+  // p.N can refer to the printed number, as in "PDF p.8(인쇄 p.16)".
+  const explicit = text.startsWith("PDF/")
+    ? /\bpp?\.(\d+(?:-\d+)?)(?=\/|$)/g
+    : /\bPDF\s+(?:(\d+(?:~\d+)?)쪽|p\.(\d+))/g;
   const pages = [];
-  for (const [, ko, en] of text.matchAll(explicit)) {
-    const [first, last = first] = (ko || en).split(/[~-]/).map(Number);
+  for (const [, range, pageNumber] of text.matchAll(explicit)) {
+    const [first, last = first] = (range || pageNumber).split(/[~-]/).map(Number);
     for (let page = first; page <= last; page++) pages.push(page);
   }
   return pages;
