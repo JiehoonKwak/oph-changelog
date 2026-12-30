@@ -598,5 +598,8 @@
   "migs/34329772.xml": "pubmed-34329772",
   "migs/verified/NCT01881425.json": "NCT01881425",
   "migs/37769852.xml": "pubmed-37769852",
-  "migs/40912402.xml": "pubmed-40912402"
+  "migs/40912402.xml": "pubmed-40912402",
+  "migs/53265-1.xlsx": "hira-stent-master-53265",
+  "migs/53265-2.xlsx": "hira-suspensions-53265",
+  "migs/1493352-3.xlsx": "mohw-2026-281-list-xlsx"
 }

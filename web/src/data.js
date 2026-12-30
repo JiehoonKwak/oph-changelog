@@ -280,7 +280,8 @@ export function citationLabel(file) {
       : file.source_id === "nhis_noncovered" ? "비급여 보고 안내" : undefined,
     amendment_table: "신구대비표",
     guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
-    material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
+    material_list: file.source_id !== "hira" ? "치료재료 목록"
+      : name.includes("급여중지") ? "심평원 급여중지·삭제 목록" : "심평원 목록표",
     price_master: "약제 목록",
   })[file.artifact_role];
   if (kind) {
