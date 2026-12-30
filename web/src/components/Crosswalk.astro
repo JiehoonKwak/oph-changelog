@@ -163,6 +163,7 @@ const trackShort = {
                             data-indication={a.indication_entity_id}
                             data-subject={entities[subjId].names.ko}
                             data-track={a.track}
+                            data-fee-schedule={feeSchedule || undefined}
                             data-material-subject={a.qualifiers.material_code ? subjId : undefined}
                             data-iol-deduction={a.supporting_evidence_ids.some(
                               (id) => evidence[id].structured_payload.iol_exclusion_krw != null,
@@ -298,8 +299,12 @@ const trackShort = {
             : uncertain
               ? 2
               : Number(article.dataset.track === "hira_coverage");
-      // Within each priority, prefer general rules, then the newest material change.
-      const order = article.dataset.materialSubject ? article.dataset.from! : "9999-12-31";
+      // Keep eligibility and the latest material price ahead of standalone fee points.
+      const order = article.dataset.materialSubject
+        ? article.dataset.from!
+        : article.hasAttribute("data-fee-schedule")
+          ? ""
+          : "9999-12-31";
       return { article, denials, uncertain, priority, order };
     }).sort((a, b) => b.priority - a.priority || b.order.localeCompare(a.order));
     brief.replaceChildren();
@@ -387,17 +392,21 @@ const trackShort = {
   }
   for (const el of [date, known, indication])
     el.addEventListener("input", showDay);
-  for (const btn of presets) {
-    btn.addEventListener("click", () => {
-      date.value = btn.dataset.preset!;
-      showDay();
-    });
+  function selectDay(day: string) {
+    date.value = day;
+    date.dispatchEvent(new Event("input"));
   }
+  for (const btn of presets)
+    btn.addEventListener("click", () => selectDay(btn.dataset.preset!));
   function openLinkedRule() {
     const target = document.getElementById(location.hash.slice(1));
     if (!target?.dataset.indication) return;
     indication.value = target.dataset.indication;
-    showDay();
+    const { from, to } = target.dataset;
+    let day = date.value;
+    if (from && (!day || day < from)) day = from;
+    if (to && day > to) day = to;
+    selectDay(day);
     if (!target.hidden) target.scrollIntoView({ block: "center" });
   }
   showDay();

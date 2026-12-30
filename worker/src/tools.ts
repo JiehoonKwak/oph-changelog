@@ -150,13 +150,18 @@ async function getCrosswalk(
 }
 
 async function getFees(db: D1Database, p: z.infer<typeof drg>) {
-  const fees = await rows<Record<string, unknown>>(
+  const known = p.known_at ?? "9999-12-31";
+  const fees = await rows<Record<string, unknown> & {
+    end_observed_at: string | null;
+    scheduled_to: string | null;
+  }>(
     db,
     `
     SELECT f.*,a.event_id,a.source_url,a.sha256,a.attribution,a.published_at,n.formula,n.scope,n.exclusions
     FROM fees f JOIN artifacts a USING(artifact_id) JOIN fee_assumptions n USING(code_system)
     WHERE f.code_system='drg' AND f.code=? AND stay_days=? AND copay_rate_pct=? AND time_modifier=?
-      AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
+      AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?
+        OR (end_observed_at>? AND scheduled_to>=?))
       AND f.observed_at<=? AND (? IS NULL OR facility_tier=?)
     ORDER BY facility_tier`,
     p.code.toUpperCase(),
@@ -165,13 +170,21 @@ async function getFees(db: D1Database, p: z.infer<typeof drg>) {
     p.time_modifier,
     p.as_of,
     p.as_of,
-    p.known_at ?? "9999-12-31",
+    known,
+    p.as_of,
+    known,
     p.facility_tier ?? null,
     p.facility_tier ?? null,
   );
   return results(
     "fees",
-    fees.map((f) => ({ ...f, status: "verified", gap_flags: [] })),
+    fees.map((f) => {
+      if (f.end_observed_at && f.end_observed_at > known) {
+        f.effective_to = f.scheduled_to;
+        f.scheduled_to = f.end_observed_at = null;
+      }
+      return { ...f, status: "verified", gap_flags: [] };
+    }),
   );
 }
 
@@ -185,6 +198,10 @@ async function searchEntities(
   { query, subspecialty, limit }: z.infer<typeof search>,
 ) {
   const prefix = query.replace(/[!%_]/g, "!$&") + "%";
+  // Only complete act and fee codes need the assertion lookup.
+  const code = /^[a-z][a-z0-9]{4}(?:[a-z0-9]{3,4})?$/i.test(query)
+    ? query.toUpperCase()
+    : null;
   const entities = await rows<{
     subspecialties: string;
     latest_reference: string | null;
@@ -196,12 +213,20 @@ async function searchEntities(
       UNION SELECT entity_id FROM entities WHERE ko LIKE ? ESCAPE '!'
       UNION SELECT entity_id FROM entities WHERE en LIKE ? ESCAPE '!'
       UNION SELECT entity_id FROM aliases WHERE name LIKE ? ESCAPE '!'
+      UNION SELECT subject_entity_id FROM assertions
+        WHERE ? IS NOT NULL AND ? IN (json_extract(qualifiers, '$.edi_act_code'),
+                                      json_extract(qualifiers, '$.edi_fee_code'))
     )
     SELECT n.entity_id,n.ko,n.en,n.entity_type,
       (SELECT json_group_array(subspecialty) FROM specialties s WHERE s.entity_id=n.entity_id) AS subspecialties,
       (SELECT json_object(${evidenceCitation})
        FROM evidence_entities x JOIN evidence e USING(evidence_id) JOIN artifacts a USING(artifact_id)
-       WHERE x.entity_id=n.entity_id ORDER BY a.published_at DESC,e.evidence_id LIMIT 1) AS latest_reference
+       WHERE x.entity_id=n.entity_id
+       ORDER BY CASE WHEN ? IN (json_extract(e.structured_payload, '$.edi_act_code'),
+                                json_extract(e.structured_payload, '$.edi_fee_code'))
+                     THEN json_extract(e.structured_payload, '$.relative_points') IS NULL
+                     ELSE 2 END,
+                a.published_at DESC,e.evidence_id LIMIT 1) AS latest_reference
     FROM hits JOIN entities n USING(entity_id)
     WHERE ? IS NULL OR EXISTS (SELECT 1 FROM specialties s WHERE s.entity_id=n.entity_id AND subspecialty=?)
     ORDER BY n.entity_id LIMIT ?`,
@@ -209,6 +234,9 @@ async function searchEntities(
     prefix,
     prefix,
     prefix,
+    code,
+    code,
+    code,
     subspecialty ?? null,
     subspecialty ?? null,
     limit,
@@ -307,7 +335,7 @@ export const feeTool = tool(
 export const tools = [
   tool(
     "search_entities",
-    "Match an exact entity ID or Korean, English or alias prefix. Latest reference is for identification only. Use the crosswalk for claims.",
+    "Match an exact entity ID, HIRA act or fee code, or a Korean, English or alias prefix. The latest matching reference is for identification only. Use the crosswalk for claims.",
     search,
     searchEntities,
   ),

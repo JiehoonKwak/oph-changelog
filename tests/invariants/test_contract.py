@@ -10,6 +10,7 @@ import pytest
 from openpyxl import Workbook
 from pydantic import ValidationError
 
+from oph_changelog.cli import _parser
 from oph_changelog.compile_db import compile_db, delta, populate
 from oph_changelog.models import EvidenceItem
 from oph_changelog.verify import (
@@ -60,6 +61,13 @@ def test_verified_assertions_need_matching_support(catalog):
         validate(catalog)
 
 
+def test_repeated_recheck_keeps_every_requested_attachment():
+    args = _parser().parse_args(
+        ["verify", "--recheck", "first", "second", "--recheck", "third"]
+    )
+    assert args.recheck == ["first", "second", "third"]
+
+
 def test_download_recheck_detects_a_wrong_attachment_even_with_a_good_digest(
     catalog, monkeypatch
 ):
@@ -86,10 +94,11 @@ def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, m
     sheet = book.active
     sheet.title = "별지1. 본인일부부담"
     sheet["H5"], sheet["I5"] = 550000, 561000
+    sheet["I6"], sheet["I7"], sheet["I8"] = 561000, 550000, 561000
     data = BytesIO()
     book.save(data)
     raw = data.getvalue()
-    monkeypatch.setattr("oph_changelog.verify.fetch_bytes", lambda url: raw)
+    monkeypatch.setattr("oph_changelog.verify.fetch_bytes", lambda url, *, timeout: raw)
 
     item = catalog.evidence["ex-press-transition"]
     notice = catalog.artifacts[item.artifact_id]
@@ -102,6 +111,17 @@ def test_material_recheck_rejects_the_wrong_column_in_a_matching_file(catalog, m
 
     span.locator = f"{sheet.title}!H5"
     with pytest.raises(ValueError, match=r"ex-press-transition.*!H5"):
+        recheck_attachments(catalog, [item.artifact_id])
+
+    # Contiguous identical values can share a locator. A different middle cell
+    # must fail even when the first and last values match.
+    span.locator = f"{sheet.title}!I5:I6"
+    recheck_attachments(catalog, [item.artifact_id])
+    span.locator = f"{sheet.title}!I5:I8"
+    with pytest.raises(ValueError, match=r"ex-press-transition.*!I7"):
+        recheck_attachments(catalog, [item.artifact_id])
+    span.locator = f"{sheet.title}!I6:I5"
+    with pytest.raises(ValueError, match=r"ex-press-transition.*!I6:I5"):
         recheck_attachments(catalog, [item.artifact_id])
 
 
@@ -321,6 +341,99 @@ def test_june_2026_cutoff_returns_2026_iol_and_omidenepag_oht(snapshot):
         assert "omidenepag-oht" in oht_ids
 
 
+def test_d1_replays_history_even_when_the_latest_code_sorts_first(tmp_path):
+    previous = tmp_path / "live.db"
+    schema = (
+        "CREATE TABLE evidence(id TEXT PRIMARY KEY, prior TEXT REFERENCES evidence)"
+        " WITHOUT ROWID"
+    )
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute(schema)
+        live.execute(
+            "INSERT INTO evidence VALUES ('start',NULL),('deleted','start'),"
+            "('before','deleted')"
+        )
+        live.commit()
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(schema)
+        current.execute(
+            "INSERT INTO evidence VALUES ('start',NULL),('new','start'),('after','new')"
+        )
+        current.commit()
+        plan = delta(current, previous)
+        with closing(sqlite3.connect(previous)) as live:
+            live.execute("PRAGMA foreign_keys=ON")
+            live.executescript(plan.sql())
+        assert not delta(current, previous).sql()
+
+
+def test_live_indexes_count_when_a_fresh_snapshot_needs_fewer_writes(
+    tmp_path, monkeypatch
+):
+    previous = tmp_path / "live.db"
+    table = "CREATE TABLE fees(code TEXT, day INTEGER, PRIMARY KEY(code, day))"
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute(table)
+        live.execute("CREATE INDEX by_day ON fees(day)")
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(table + " WITHOUT ROWID")
+        current.execute("INSERT INTO fees VALUES ('C05100', 1), ('C05101', 1)")
+        current.commit()
+        # The two rows need two writes in a new clustered table but six in the live layout.
+        monkeypatch.setattr("oph_changelog.verify.MAX_WRITES", 5)
+        with pytest.raises(ValueError, match="D1 budget exceeded: 6"):
+            delta(current, previous)
+        assert delta(current).estimated_writes == 2
+
+
+def test_d1_budget_includes_schema_even_without_row_changes(tmp_path, monkeypatch):
+    previous = tmp_path / "before.db"
+    with closing(sqlite3.connect(previous)) as live:
+        live.execute("CREATE TABLE fees(code TEXT PRIMARY KEY) WITHOUT ROWID")
+    with closing(sqlite3.connect(":memory:", uri=True)) as current:
+        current.execute(
+            "CREATE TABLE fees(code TEXT PRIMARY KEY, start TEXT, end TEXT) WITHOUT ROWID"
+        )
+        monkeypatch.setattr("oph_changelog.verify.MAX_WRITES", 1)
+        with pytest.raises(ValueError, match="D1 budget exceeded: 2"):
+            delta(current, previous)
+        current.execute("CREATE INDEX by_start ON fees(start)")
+        with pytest.raises(ValueError, match="D1 budget exceeded: 3"):
+            delta(current)
+
+
+def test_d1_daily_budget_prevents_two_small_deploys_exceeding_the_limit(tmp_path):
+    # Each deployment fits alone. A second sync on the same UTC day must fail
+    # before changing content, including when the limit is reached exactly.
+    previous = tmp_path / "live.db"
+    table = "CREATE TABLE fees(code TEXT PRIMARY KEY) WITHOUT ROWID"
+    with (
+        closing(sqlite3.connect(previous)) as live,
+        closing(sqlite3.connect(":memory:", uri=True, isolation_level=None)) as current,
+    ):
+        live.execute(table)
+        current.execute(table)
+        current.execute("INSERT INTO fees VALUES ('A')")
+        plan = delta(current, previous)
+        live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute("SELECT writes FROM oph_sync_budget").fetchone() == (4,)
+        assert delta(current, previous).reservation_sql() == ""
+
+        current.execute("INSERT INTO fees VALUES ('B')")
+        plan = delta(current, previous)
+        live.execute("UPDATE oph_sync_budget SET writes=49998")
+        with pytest.raises(sqlite3.IntegrityError, match="daily_write_limit"):
+            live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute("SELECT code FROM fees").fetchall() == [("A",)]
+
+        live.execute("UPDATE oph_sync_budget SET utc_day=date('now','-1 day')")
+        live.executescript(plan.reservation_sql() + plan.sql())
+        assert live.execute(
+            "SELECT writes FROM oph_sync_budget ORDER BY utc_day"
+        ).fetchall() == [(49998,), (2,)]
+        assert not delta(current, previous).sql()
+
+
 def test_abort_actual_oversize_plan():
     budget(50_000)
     with closing(sqlite3.connect(":memory:")) as db:
@@ -353,6 +466,7 @@ def test_daily_fee_recall_even_if_payers_balance(catalog):
         f
         for f in catalog.fees
         if f.code == "C05100"
+        and f.effective_from == date(2027, 1, 1)
         and f.facility_tier == "의원"
         and f.copay_rate_pct == 20
         and f.stay_days == 1

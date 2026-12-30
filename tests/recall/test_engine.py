@@ -227,7 +227,27 @@ def test_drg_payers_and_effective_dates(db, snapshot):
             "fees"
         ]
 
-    assert not clinic(date(2026, 12, 31)) and not clinic(date(2028, 1, 1))
+    assert not clinic(date(2021, 12, 31)) and not clinic(date(2028, 1, 1))
+    assert not clinic(date(2022, 1, 1), date(2021, 12, 29))
+    (first,) = clinic(date(2022, 1, 1), date(2021, 12, 30))
+    assert first["total_krw"] == 1090420
+    assert first["sheet_cell_locator"].endswith("의원!C3:C5")
+    assert clinic(date(2024, 7, 1)) == clinic(date(2024, 6, 30))
+    assert not clinic(date(2025, 1, 1), date(2025, 1, 14))
+    (late,) = clinic(date(2025, 1, 1), date(2025, 1, 15))
+    assert (late["total_krw"], late["insurer_krw"], late["patient_krw"]) == (
+        1126810,
+        902190,
+        224620,
+    )
+    assert not clinic(date(2026, 1, 1), date(2025, 12, 23))
+    (current,) = clinic(date(2026, 12, 31), date(2025, 12, 24))
+    assert (current["total_krw"], current["insurer_krw"], current["patient_krw"]) == (
+        1140970,
+        913520,
+        227450,
+    )
+    assert current["event_id"] == "mohw-notice-2025-208"
     assert not clinic(date(2027, 1, 1), date(2026, 12, 27))
     (f,) = clinic(date(2027, 1, 1))
     assert (
@@ -241,11 +261,80 @@ def test_drg_payers_and_effective_dates(db, snapshot):
     assert f["sheet_cell_locator"].endswith("의원!G3:G5")
     with duckdb.connect() as con:
         rows = con.execute(
-            """SELECT code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
-           FROM read_parquet(?) GROUP BY code ORDER BY code""",
+            """SELECT effective_from,code,count(*),min(stay_days),max(stay_days),sum(total_krw-insurer_krw-patient_krw)
+           FROM read_parquet(?) WHERE insurer_calculation IS NULL
+           GROUP BY effective_from,code ORDER BY effective_from,code""",
             [str(snapshot.parent / "parquet/fees.parquet")],
         ).fetchall()
-        assert rows == [("C05100", 1500, 1, 30, 0), ("C05101", 1500, 1, 30, 0)]
+        assert rows == [
+            (f"{year}-01-01", code, count, 1, 30, 0)
+            for year, count in [
+                (2022, 1200),
+                (2023, 1170),  # HIRA #10050 omits one 30-day schedule per code.
+                (2024, 1200),
+                (2025, 1500),
+                (2026, 1500),
+                (2027, 1500),
+            ]
+            for code in ("C05100", "C05101")
+        ]
+
+
+def test_missing_2023_night_rows_only_appear_with_the_dated_hira_lookup(db, snapshot):
+    with duckdb.connect() as con:
+        assert con.execute(
+            """SELECT code,count(distinct stay_days),min(stay_days),max(stay_days),
+                sum(abs(total_krw-insurer_krw-patient_krw))
+            FROM read_parquet(?) WHERE insurer_calculation = 'total_krw - patient_krw'
+            GROUP BY code ORDER BY code""",
+            [str(snapshot.parent / "parquet/fees.parquet")],
+        ).fetchall() == [("C05100", 30, 1, 30, 0), ("C05101", 30, 1, 30, 0)]
+
+    for code, stay, total, patient in [
+        ("C05100", 1, 1500140, 299220),
+        ("C05101", 1, 1659730, 324410),
+        ("C05100", 30, 5838420, 1274490),
+        ("C05101", 30, 5998000, 1299680),
+    ]:
+        filters = {
+            "entity_id": "drg:" + code.lower(), "facility": "종합병원", "stay_days": stay,
+            "modifier": "야간공휴", "copay": 20,
+        }
+        day = date(2023, 6, 1)
+        assert not as_of(db, day, known_at=date(2026, 12, 28), **filters)["fees"]
+        (fee,) = as_of(db, day, known_at=date(2026, 12, 29), **filters)["fees"]
+        assert (fee["total_krw"], fee["patient_krw"], fee["insurer_krw"]) == (
+            total, patient, total - patient,
+        )
+        assert fee["insurer_calculation"] == "total_krw - patient_krw"
+        assert fee["nominal_krw"] is fee["points_locator"] is None
+        assert f"&ipatDdcnt={stay}&" in fee["source_url"]
+        assert fee["event_id"] == "mohw-notice-2022-293"
+
+
+def test_rare_disease_drg_uses_admission_day_for_copay_cut(db):
+    def admission(day, rate, known=None):
+        return as_of(
+            db,
+            day,
+            entity_id="drg:c05100",
+            facility="의원",
+            stay_days=2,
+            copay=rate,
+            known_at=known,
+        )["fees"]
+
+    # MOHW 2026-243 Q17 overrides the end date printed in the January workbook.
+    before = date(2026, 11, 29)
+    (provisional,) = admission(date(2026, 12, 1), 10, before)
+    assert provisional["effective_to"] == "2026-12-31"
+    assert provisional["end_observed_at"] is provisional["scheduled_to"] is None
+    assert not admission(date(2027, 1, 1), 10, before)
+    assert not admission(date(2026, 12, 1), 10, date(2026, 11, 30))
+    assert admission(date(2026, 11, 30), 10)
+    assert not admission(date(2026, 12, 1), 10)
+    assert not admission(date(2026, 12, 31), 7)
+    assert admission(date(2027, 1, 1), 7)
 
 
 def test_d1_preserves_predecessor_order_when_syncing_to_existing_schema(

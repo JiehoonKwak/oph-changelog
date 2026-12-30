@@ -11,6 +11,7 @@ entity_ids:
   - drug:rituximab
   - drug:mycophenolate
   - drug:ivig
+  - drug:tocilizumab
   - drug:eculizumab
   - guideline:nhis_copay
   - disease:nmo_devic
@@ -118,6 +119,8 @@ NEMOS는 AQP4-IgG 양성 NMOSD에서 첫 발작 후부터 장기 면역치료를
 - 사람 면역글로불린 G는 4주마다 0.4~2.0 g/kg을 1~5일에 걸쳐 투여한다. 혈장분리교환술과 동시에 투여하면 인정하지 않는다. {{mogad-ivig-2027}}
 
 같은 고시에서 NMOSD에 대한 리툭시맙 투여 대상(2.바)과 라불리주맙의 NMOSD 투여 기준(1.다)은 그대로 유지됐다. MOGAD에 신설된 MMF 선행 요건을 NMOSD에 적용하지 않는다. {{nmosd-rituximab-2027}} {{nmosd-ravulizumab-2027}}
+
+2026년 12월 29일 공개된 심평원 허가초과 비급여 사용 사례집에는 기존 치료 실패·금기 MOGAD에 대한 개별 기관 승인 사례도 추가됐다. 토실리주맙(악템라) 2026년 신청 4건 중 3건이 승인됐고 1건은 1회 최대 800 mg 제한으로 부분승인됐다. 토실리주맙은 2027년 1월 1일 급여 신설 대상이 아니다. {{offlabel-tocilizumab-mogad-2026}} 같은 자료에 급성기 MOGAD에 대한 정맥 면역글로불린(2 g/kg, 2~5일) 승인 1건과 2025년 리툭시맙 승인 1건도 실렸다. 급성기 비급여 사용 승인은 제2026-286호의 유지·재발 예방 급여 기준과 구분한다. {{offlabel-ivig-mogad-acute-2026}} {{offlabel-rituximab-mogad-2025}}
 
 ## AQP4 항체 양성 NMOSD의 허가 용법
 

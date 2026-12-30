@@ -117,9 +117,9 @@ export function humanUrl(file) {
   return file.source_url;
 }
 
-// A correction can have its own notice number without creating a second policy event.
-export function correctionLabel(file) {
-  if (file.source_id !== "mohw" || file.attachment_version <= 1) return null;
+// Corrections and later Q&As can carry their own notice number within one event.
+export function sourceNoticeLabel(file) {
+  if (file.source_id !== "mohw") return null;
   const number = file.attribution.match(/제(\d{4}-\d+)호/)?.[1];
   return number && number !== events[file.event_id].notice_number
     ? file.attribution : null;
@@ -128,8 +128,9 @@ export function correctionLabel(file) {
 export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
-    files.find((f) => f.artifact_role === "notice_text" && correctionLabel(f)) ||
-    files.find((f) => f.filename_raw.toLowerCase().endsWith(".html")) ||
+    files.find((f) => f.artifact_role === "notice_text" &&
+      f.attachment_version > 1 && sourceNoticeLabel(f)) ||
+    files.find((f) => f.artifact_role !== "drg_fee_lookup" && f.filename_raw.toLowerCase().endsWith(".html")) ||
     files.find((f) => f.source_id === "pubmed") ||
     files[0]
   );
@@ -237,8 +238,8 @@ export const subjects = {
 };
 
 export function citationLabel(file) {
-  const correction = correctionLabel(file);
-  if (correction) return correction;
+  const ownNotice = sourceNoticeLabel(file);
+  if (ownNotice) return ownNotice;
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
@@ -260,6 +261,7 @@ export function citationLabel(file) {
   const url = new URL(file.source_url);
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
+    if (file.artifact_role === "notice_text") return file.attribution;
     const type = url.searchParams.get("docType");
     const history = { EE: "효능·효과 이력", UD: "용법·용량 이력", NB: "사용상 주의사항 이력" };
     const kind = history[type] || (name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서");
@@ -268,7 +270,7 @@ export function citationLabel(file) {
   if (file.source_id === "mfds_devices")
     return "의료기기 " + (url.searchParams.get("itemNoFullname") || file.published_at);
   if (file.source_id === "hira" && file.artifact_role === "guideline_summary")
-    return "심평원 급여기준집 " + file.published_at;
+    return file.attribution.replace(/^건강보험심사평가원 · /, "심평원 ") + " · " + file.published_at;
   if (file.source_id === "hira" && file.artifact_role === "operational_fee_table")
     return (/\.(xlsx?|zip)$/i.test(name) ? "심평원 수가파일 " : "심평원 수가책자 ") + file.published_at;
   const annex = name.match(/^\[([^\]]+)\]/)?.[1];
@@ -378,6 +380,15 @@ export function drugListing(rule) {
     .find((p) => p.scope === "product_listing" && p.claim_code === code);
 }
 
+function procedureFee(rule) {
+  const code = procedureCode(rule);
+  if (!code || rule.status !== "verified") return;
+  return rule.supporting_evidence_ids.map((id) => evidence[id]).find(
+    ({ structured_payload: p }) =>
+      p.relative_points != null && (p.edi_fee_code ?? p.edi_act_code) === code,
+  );
+}
+
 function matrixCell(list, track) {
   const items = list.filter((a) => a.track === track);
   if (!items.length) return marker("none", "—");
@@ -395,6 +406,11 @@ function matrixCell(list, track) {
       return findings[key];
     });
   });
+  const fee = items.map(procedureFee).find(Boolean);
+  if (fee && !notes.length) {
+    const points = fee.structured_payload.relative_points;
+    return marker("ok", points.toLocaleString("ko-KR", { minimumFractionDigits: 2 }) + "점");
+  }
   const ceiling = items.map((rule) => {
     if (!rule.qualifiers.material_code) return drugListing(rule)?.listed_ceiling_krw;
     return rule.supporting_evidence_ids
@@ -418,7 +434,9 @@ function matrixItem(rule) {
   );
   const gap = rule.gap_flags.includes("label_without_reimbursement");
   const finding = findingLabel(rule);
-  const source = denial ? fileFor(denial) : court || primaryFile(files);
+  const fee = procedureFee(rule);
+  const source = fee ? fileFor(fee.evidence_id)
+    : denial ? fileFor(denial) : court || primaryFile(files);
   const priority = denial || court ? 6
     : gap ? 5
     : finding || uncertainty[rule.status] ? 4
@@ -434,73 +452,109 @@ function materialCode(rule) {
   return rule.qualifiers.material_code ?? entities[rule.subject_entity_id].external_ids.hira_material_code;
 }
 
+function procedureCode(rule) {
+  return rule.qualifiers.edi_fee_code ?? rule.qualifiers.edi_act_code;
+}
+
 function billingCode(rule) {
-  return materialCode(rule) ?? rule.qualifiers.claim_code ?? entities[rule.subject_entity_id].external_ids.hira_product_code;
+  return procedureCode(rule) ?? materialCode(rule) ?? rule.qualifiers.claim_code ??
+    entities[rule.subject_entity_id].external_ids.hira_product_code;
+}
+
+function codeLabel(rule) {
+  if (rule.qualifiers.edi_fee_code) return "수가코드";
+  if (rule.qualifiers.edi_act_code) return "행위코드";
+  return materialCode(rule) ? "재료코드" : "제품코드";
+}
+
+// A code shared by two topics has one schedule. Only an exact code search
+// can show the last documented period when no current record is available.
+function matrixGroups() {
+  const groups = new Map();
+  for (const t of topics) {
+    for (const id of t.assertion_ids) {
+      const a = assertions[id];
+      if (a.valid_from > t.as_of) continue;
+      const procedure = procedureCode(a);
+      const historic = a.valid_to && a.valid_to < t.as_of;
+      if (historic && !procedure) continue;
+      const day = historic ? a.valid_to : t.as_of;
+      const key = [
+        procedure ? t.as_of : t.topic_id,
+        a.subject_entity_id,
+        a.indication_entity_id,
+        billingCode(a),
+      ].join("|");
+      let group = groups.get(key);
+      if (!group || group.day < day) {
+        group = { day, rules: new Set(), topics: new Set() };
+        groups.set(key, group);
+      }
+      if (group.day === day) {
+        group.rules.add(a);
+        group.topics.add(t);
+      }
+    }
+  }
+  return groups.values();
 }
 
 export function homeMatrixRows() {
   const rows = [];
-  for (const t of topics) {
-    const groups = new Map();
-    for (const id of t.assertion_ids) {
-      const a = assertions[id];
-      if (a.valid_from > t.as_of || (a.valid_to && a.valid_to < t.as_of)) continue;
-      // A delisted package keeps its own billing code even after the ceiling expires.
-      const key = [a.subject_entity_id, a.indication_entity_id, billingCode(a)].join("|");
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(a);
-    }
-    for (const list of groups.values()) {
-      const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
-      const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
-      const lead = items[0];
-      const code = billingCode(lead.rule);
-      const practice = list.some((a) => a.track === "real_world_practice");
-      const notes = list.flatMap((a) => a.pitfall_warnings);
-      const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
-        : items.some((item) => item.court) ? marker("danger", "실손 판례 주의")
-        : items.some((item) => item.gap) ? marker("warn", "급여 미확인")
-        : practice ? marker("warn", "현장 적용 확인")
-        : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
-        : notes.length ? marker("warn", "주의사항 수록")
-        : marker("none", "—");
-      const files = sourceLinks([lead.source, ...items.flatMap((item) => item.files)]);
-      const priority = lead.priority + Number(list.length > 1) + Number(practice) +
-        (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
-      rows.push({
-        id: [t.topic_id, subjId, indId, code].filter(Boolean).join("-").replace(/[^a-z0-9-]/gi, "-"),
-        topicId: t.topic_id,
-        subspecialty: t.subspecialty,
-        deptLabel: labels[t.subspecialty],
-        subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
-        indicationName: code
-          ? (materialCode(lead.rule) ? "재료코드 " : "제품코드 ") + code
-          : clinicalIndicationNames[indId] || entities[indId].names.ko,
-        isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
-          finding || rule.gap_flags.length || rule.status !== "verified"),
-        priority,
-        ev: matrixCell(list, "clinical_evidence"),
-        mfds: matrixCell(list, "mfds_label"),
-        hira: matrixCell(list, "hira_coverage"),
-        trap,
-        items,
-        warnings: [...new Set(notes)],
-        files,
-        mainUrl: humanUrl(lead.source),
-        terms: [
-          keyword([subjId, indId]),
-          // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
-          ...files.flatMap((f) => {
-            const event = events[f.event_id];
-            return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
-              ? [event.notice_number] : [event.title_ko, event.notice_number];
-          }),
-          ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
-        ].join(" "),
-      });
-    }
+  for (const group of matrixGroups()) {
+    const list = [...group.rules];
+    const [t] = group.topics;
+    const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
+    const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
+    const lead = items[0];
+    const code = billingCode(lead.rule);
+    const practice = list.some((a) => a.track === "real_world_practice");
+    const notes = list.flatMap((a) => a.pitfall_warnings);
+    const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
+      : items.some((item) => item.court) ? marker("danger", "실손 판례 주의")
+      : items.some((item) => item.gap) ? marker("warn", "급여 미확인")
+      : practice ? marker("warn", "현장 적용 확인")
+      : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
+      : notes.length ? marker("warn", "주의사항 수록")
+      : marker("none", "—");
+    const files = sourceLinks([lead.source, ...items.flatMap((item) => item.files)]);
+    const priority = lead.priority + Number(list.length > 1) + Number(practice) +
+      (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
+    rows.push({
+      id: [t.topic_id, subjId, indId, code].filter(Boolean).join("-").replace(/[^a-z0-9-]/gi, "-"),
+      topics: [...group.topics],
+      procedureCode: procedureCode(lead.rule),
+      historicalDate: group.day < t.as_of ? group.day : undefined,
+      subjectName: clinicalSubjectNames[subjId] || entities[subjId].names.ko,
+      indicationName: code
+        ? codeLabel(lead.rule) + " " + code
+        : clinicalIndicationNames[indId] || entities[indId].names.ko,
+      isGap: trap.cls !== "muted" || items.some(({rule, finding}) =>
+        finding || rule.gap_flags.length || rule.status !== "verified"),
+      priority,
+      ev: matrixCell(list, "clinical_evidence"),
+      mfds: matrixCell(list, "mfds_label"),
+      hira: matrixCell(list, "hira_coverage"),
+      trap,
+      items,
+      warnings: [...new Set(notes)],
+      files,
+      mainUrl: humanUrl(lead.source),
+      terms: [
+        keyword([subjId, indId]),
+        // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
+        ...files.flatMap((f) => {
+          const event = events[f.event_id];
+          return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
+            ? [event.notice_number] : [event.title_ko, event.notice_number];
+        }),
+        ...list.flatMap((a) => [a.summary_ko, ...Object.values(a.qualifiers)]),
+      ].join(" "),
+    });
   }
-  return rows.sort((a, b) => b.priority - a.priority);
+  return rows.sort((a, b) =>
+    Number(!!a.historicalDate) - Number(!!b.historicalDate) || b.priority - a.priority,
+  );
 }
 
 export function milestoneEvents() {

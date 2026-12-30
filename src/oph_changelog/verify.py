@@ -9,6 +9,7 @@ from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 from typing import get_args
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from .catalog import Catalog
@@ -385,6 +386,19 @@ def _fees(c):
             "fee predates publication",
         )
         _require(f"#{f.facility_tier}!" in f.sheet_cell_locator, "fee locator mismatch")
+        if artifact.artifact_role == "drg_fee_lookup":
+            # Calculator responses have a generation date, not the workbook release date.
+            query = parse_qs(urlsplit(artifact.source_url).query)
+            generated = artifact.retrieved_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+            _require(
+                f.observed_at == artifact.published_at == generated
+                and query.get("drgNo") == [f.code[:5]]
+                and query.get("ipatDdcnt") == [str(f.stay_days)]
+                and query.get("ngtHolYn") == ["Y" if f.time_modifier == "야간공휴" else "N"]
+                and query.get("qlfCrtrCd") == ["4"] and f.copay_rate_pct == 20
+                and f.effective_from <= date.fromisoformat(query["adpDt"][0]) <= f.effective_to,
+                "DRG lookup does not match its date or conditions",
+            )
 
 
 def recall(c: Catalog):
@@ -533,7 +547,8 @@ def recheck_attachments(c: Catalog, artifact_ids: list[str]):
             failures.append(f"{key}: expected a direct attachment")
             continue
         try:
-            raw = fetch_bytes(a.source_url)
+            # A national fee workbook can exceed 80 MiB and take several minutes.
+            raw = fetch_bytes(a.source_url, timeout=300.0)
             digest = sha256(raw).hexdigest()
         except (RuntimeError, OSError) as exc:
             failures.append(f"{key}: {exc}")
