@@ -221,16 +221,53 @@ export const inlineSourcesFor = (a) => [
     ...a.linked_precedent_ids.map(fileFor),
   ]),
 ];
+// Print pagination often differs from the PDF. Prefer the cited clause over
+// incidental spans (e.g. an approval date on the cover of a review report).
+function pdfPages(text) {
+  // In PDF paths each p.N/ segment identifies a page. In prose an unmarked
+  // p.N can refer to the printed number, as in "PDF p.8(인쇄 p.16)".
+  const explicit = text.startsWith("PDF/")
+    ? /\bpp?\.(\d+(?:-\d+)?)(?=\/|$)/g
+    : /\bPDF\s+(?:(\d+(?:~\d+)?)쪽|p\.(\d+))/g;
+  const pages = [];
+  for (const [, range, pageNumber] of text.matchAll(explicit)) {
+    const [first, last = first] = (range || pageNumber).split(/[~-]/).map(Number);
+    for (let page = first; page <= last; page++) pages.push(page);
+  }
+  return pages;
+}
+
+export function citationTargets(file, evidenceIds) {
+  const href = humanUrl(file);
+  const wholeFile = [{ href }];
+  if (!/\.pdf$/i.test(file.filename_raw) || href.includes("#")) return wholeFile;
+
+  const pages = new Set();
+  for (const id of evidenceIds) {
+    const ref = evidence[id];
+    if (ref.artifact_id !== file.artifact_id) continue;
+    const clause = pdfPages(ref.clause_path);
+    const cited = clause.length ? clause : ref.claim_spans.flatMap((span) => pdfPages(span.locator));
+    for (const page of cited) pages.add(page);
+  }
+  if (!pages.size) return wholeFile;
+  return [...pages].sort((a, b) => a - b).map((page) => ({ href: href + "#page=" + page, page }));
+}
+
 // MFDS returns a permit, its model list and its withdrawal at one registry URL.
 // Keep the underlying snapshots in References and in machine-readable evidence.
-export function sourceLinks(files) {
+export function sourceLinks(files, evidenceIds) {
   const links = new Map();
   for (const file of files) {
     const key = file.source_id === "mfds_devices" ? file.source_url : file.artifact_id;
     const existing = links.get(key);
     if (!existing || file.published_at < existing.published_at) links.set(key, file);
   }
-  return [...links.values()];
+  return [...links.values()].map((file) => ({
+    file,
+    label: citationLabel(file),
+    targets: citationTargets(file, evidenceIds),
+  }));
 }
 
 export const subjects = {
@@ -240,7 +277,7 @@ export const subjects = {
   cornea_external: "disease:dry_eye",
 };
 
-export function citationLabel(file) {
+function citationLabel(file) {
   const ownNotice = sourceNoticeLabel(file);
   if (ownNotice) return ownNotice;
   const e = events[file.event_id];
@@ -449,7 +486,9 @@ function matrixItem(rule) {
     : finding || uncertainty[rule.status] ? 4
     : rule.pitfall_warnings.length ? 3
     : rule.track === "hira_coverage" ? 2 : 1;
-  return { rule, files, court, denial, gap, finding, source, priority,
+  const evidenceIds = [...rule.supporting_evidence_ids, ...rule.linked_precedent_ids];
+  return { rule, files, court, denial, gap, finding, source, evidenceIds, priority,
+    href: citationTargets(source, evidenceIds)[0].href,
     label: [drugListing(rule)?.listed_ceiling_krw != null ? "약제 상한금액" : trackTitles[rule.track], finding || uncertainty[rule.status]].filter(Boolean).join(" · ") };
 }
 
@@ -524,7 +563,10 @@ export function homeMatrixRows() {
       : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")
       : notes.length ? marker("warn", "주의사항 수록")
       : marker("none", "—");
-    const files = sourceLinks([lead.source, ...items.flatMap((item) => item.files)]);
+    const files = sourceLinks(
+      [lead.source, ...items.flatMap((item) => item.files)],
+      items.flatMap((item) => item.evidenceIds),
+    );
     const priority = lead.priority + Number(list.length > 1) + Number(practice) +
       (subjId === "drug:aflibercept_2mg" && indId === "disease:rvo" ? 5 : 0);
     rows.push({
@@ -546,11 +588,11 @@ export function homeMatrixRows() {
       items,
       warnings: [...new Set(notes)],
       files,
-      mainUrl: humanUrl(lead.source),
+      mainUrl: lead.href,
       terms: [
         keyword([subjId, indId]),
         // Shared notices also name unrelated drugs, even for rows citing a list to document a gap.
-        ...files.flatMap((f) => {
+        ...files.flatMap(({ file: f }) => {
           const event = events[f.event_id];
           return code || event.subspecialties.length > 1 || f.artifact_role === "price_master"
             ? [event.notice_number] : [event.title_ko, event.notice_number];

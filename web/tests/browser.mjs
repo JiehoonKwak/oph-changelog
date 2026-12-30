@@ -279,6 +279,12 @@ try {
           /CRVO/,
         );
         assert(await visible("#hira-8"));
+        const review = page.locator('#mfds-a2-cnv-rvo .citations a:visible[href*="1MzLm3TEIBD"]');
+        assert.deepEqual(
+          await review.evaluateAll((links) => links.map((a) => a.hash)),
+          ["#page=1", "#page=3"],
+          "Keep both the indication and the review decision in a shared PDF locator",
+        );
         await page.locator("#r-diff-fold summary").click();
         assert.match(await page.locator("#topic-diff-table").innerText(), /Eylea 2 mg/);
         assert.match(await page.locator("#r-diff-fold .warning").innerText(), /바이알·PFS 모두 미확인/);
@@ -340,6 +346,10 @@ try {
         await page.fill("#as-of", "2026-03-05");
         assert(await visible("#vitrectomy-book-note"));
         assert.match(await page.locator("#vitrectomy-book-note").innerText(), /12,269\.49점/);
+        const feeBook = page.locator('#vitrectomy-book-note .citations a[href*="BZ202603053039374.pdf"]');
+        // Printed page 582 is page 595 in the PDF.
+        assert.match(await feeBook.innerText(), /PDF 595쪽/);
+        assert.match(await feeBook.getAttribute("href"), /#page=595$/);
         assert.doesNotMatch(await tariff.innerText(), /12,269\.49/);
         await fit();
         await page.uncheck("#known");
@@ -359,6 +369,13 @@ try {
         await dmeCaseLink.click();
         assert(await visible("#references li#file-hira-dme:target"));
         await fit();
+      } else if (slug === "cornea-external") {
+        const pages = page.locator('#ipl-mz015-book .citations a:visible');
+        assert.deepEqual(
+          await pages.evaluateAll((links) => links.map((a) => a.hash)),
+          ["#page=804", "#page=1409"],
+          "IPL classification and method are on different pages of the same book",
+        );
       } else if (slug === "oculoplastics-orbit") {
         await page.selectOption("#indication", "disease:lacrimal_drainage_disorder");
         const lacrimal = await page.locator("#topic-brief").innerText();

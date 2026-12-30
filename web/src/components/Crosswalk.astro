@@ -1,14 +1,14 @@
 ---
+import SourceCitation from "./SourceCitation.astro";
 import {
   entities,
   evidence,
   events,
-  citationLabel,
+  citationTargets,
   fileFor,
   sourcesFor,
   sourceLinks,
   subjects,
-  humanUrl,
   datePresetsFor,
   findingLabel,
   drugListing,
@@ -160,7 +160,7 @@ const trackShort = {
                           ((!listing && !feeSchedule) || a.linked_precedent_ids.length > 0);
                         const verified = a.status === "verified";
                         const finding = findingLabel(a);
-                        const files = sourceLinks(sourcesFor(a));
+                        const files = sourceLinks(sourcesFor(a), a.supporting_evidence_ids);
                         const groupCases = a.linked_precedent_ids.length > 2;
                         const CaseList = groupCases ? "details" : "div";
                         return (
@@ -229,7 +229,7 @@ const trackShort = {
                                         data-decision={decision}
                                         data-count={facts.case_count}
                                         class:list={{ warning: denied }}
-                                        href={humanUrl(file)}
+                                        href={citationTargets(file, [id])[0].href}
                                         target="_blank"
                                         rel="noopener"
                                       >
@@ -250,17 +250,7 @@ const trackShort = {
                               </div>
                             )}
                             <div class="citations">
-                              {files.map((f) => (
-                                <a
-                                  data-published={f.published_at}
-                                  title={f.filename_raw}
-                                  href={humanUrl(f)}
-                                  target="_blank"
-                                  rel="noopener"
-                                >
-                                  {citationLabel(f)} ↗
-                                </a>
-                              ))}
+                              {files.map((source) => <SourceCitation source={source} />)}
                             </div>
                           </article>
                         );

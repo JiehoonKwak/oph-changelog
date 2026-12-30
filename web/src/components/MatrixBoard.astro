@@ -1,5 +1,6 @@
 ---
-import { homeMatrixRows, humanUrl, citationLabel, labels } from "../data.js";
+import SourceCitation from "./SourceCitation.astro";
+import { homeMatrixRows, labels } from "../data.js";
 const rows = homeMatrixRows();
 const pageSize = 12;
 const cats = [
@@ -114,7 +115,7 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                             <summary>관련 근거 {r.items.length - 1}건 더 보기</summary>
                             {r.items.slice(1).map((item) => (
                               <p class="detail-v">
-                                <a href={humanUrl(item.source)} target="_blank" rel="noopener">{item.label} ↗</a>
+                                <a href={item.href} target="_blank" rel="noopener">{item.label} ↗</a>
                                 {" "}{item.rule.summary_ko}
                               </p>
                             ))}
@@ -137,21 +138,13 @@ const majorSet = new Set(["retina", "cataract_refractive", "glaucoma"]);
                               {labels[topic.subspecialty]} →
                             </a>
                           ))}
-                          {r.files.slice(0, 3).map((f) => (
-                            <a href={humanUrl(f)} target="_blank" rel="noopener">
-                              {citationLabel(f)} ↗
-                            </a>
-                          ))}
+                          {r.files.slice(0, 3).map((source) => <SourceCitation source={source} />)}
                         </div>
                         {r.files.length > 3 && (
                           <details>
                             <summary>자료 {r.files.length - 3}건 더 보기</summary>
                             <div class="detail-links">
-                              {r.files.slice(3).map((f) => (
-                                <a href={humanUrl(f)} target="_blank" rel="noopener">
-                                  {citationLabel(f)} ↗
-                                </a>
-                              ))}
+                              {r.files.slice(3).map((source) => <SourceCitation source={source} />)}
                             </div>
                           </details>
                         )}
