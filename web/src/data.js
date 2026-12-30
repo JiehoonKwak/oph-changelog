@@ -281,6 +281,7 @@ export function citationLabel(file) {
     amendment_table: "신구대비표",
     guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
     material_list: file.source_id !== "hira" ? "치료재료 목록"
+      : name.includes("별도보상") ? "심평원 질병군 별도보상 목록"
       : name.includes("급여중지") ? "심평원 급여중지·삭제 목록" : "심평원 목록표",
     price_master: "약제 목록",
   })[file.artifact_role];
