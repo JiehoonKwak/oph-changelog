@@ -42,8 +42,9 @@ def _parser():
             cmd.add_argument(
                 "--recheck",
                 metavar="ARTIFACT_ID",
+                action="extend",
                 nargs="+",
-                help="Check attachment SHA-256 and cited material-list XLSX cells (default: offline)",
+                help="Check attachment SHA-256 and cited material-list XLSX cells (repeatable, default: offline)",
             )
     check = commands.add_parser("check-sources")
     check.set_defaults(func=_check_sources)
