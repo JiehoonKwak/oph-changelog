@@ -27,7 +27,8 @@ const cited = new Set(
     .map((f) => f.event_id),
 );
 const files = Object.values(artifacts)
-  .filter((f) => cited.has(f.event_id))
+  // The daily fee table links its generated results by stay length.
+  .filter((f) => cited.has(f.event_id) && f.artifact_role !== "drg_fee_lookup")
   .sort((a, b) => b.published_at.localeCompare(a.published_at));
 const body = marked.parse(
   topic.body.replace(/\{\{[^{}]+\}\}(?:[ \t]+\{\{[^{}]+\}\})*/g, (group) => {
@@ -78,7 +79,7 @@ const displayTitle = topicDisplayTitles[specialty] || topic.title_ko;
     )
   }
   <Crosswalk {rules} {topic} />
-  {specialty === "cataract_refractive" && <Fees />}
+  {specialty === "cataract_refractive" && <Fees asOf={topic.as_of} />}
   <div class="read guide">
     <p class="date">분야 해설 ({topic.as_of} 기준)</p>
     <p class="meta" id="historic" data-baseline={topic.as_of} hidden>
