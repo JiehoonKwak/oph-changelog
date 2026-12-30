@@ -32,14 +32,18 @@ def test_migs_split_and_copay_revisions(snapshot):
         prices_2020 = {"act-s5038-2020", "act-s5039-2020"}
         prices_2025 = {"act-s5038-2025", "act-s5039-2025"}
         prices_2026 = {"act-s5038-2026", "act-s5039-2026"}
+        prices_2027 = {"act-s5038-2027", "act-s5039-2027"}
         assert routes("2020-01-31") == routes("2020-02-01", "2020-01-06") == jan
         assert routes("2020-02-01", "2020-01-07") == split | prices_2020
         assert routes("2025-03-31") == routes("2025-04-01", "2025-03-30") == split | prices_2025
         assert routes("2025-04-01", "2025-03-31") == reviewed | prices_2025
         assert routes("2026-12-23") == reviewed | prices_2026
-        assert routes("2027-01-01", "2026-12-22") == reviewed
+        assert routes("2027-01-01", "2026-12-10") == reviewed
+        assert routes("2027-01-01", "2026-12-11") == reviewed | prices_2027
+        assert routes("2027-01-01", "2026-12-22") == reviewed | prices_2027
         assert routes("2026-12-24", "2026-12-23") == current | prices_2026
-        assert routes("2027-01-01") == current
+        assert routes("2027-01-01", "2026-12-23") == current | prices_2027
+        assert routes("2027-01-01") == current | prices_2027
 
 
 def test_istent_price_uses_both_publication_and_effective_dates(snapshot):

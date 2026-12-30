@@ -108,6 +108,8 @@ export function humanUrl(file) {
     const m = file.filename_raw.match(/^(\d+)\.xml$/);
     if (m) return `https://pubmed.ncbi.nlm.nih.gov/${m[1]}/`;
   }
+  if (file.source_id === "clinicaltrials" && /^NCT\d{8}$/.test(file.artifact_id))
+    return `https://clinicaltrials.gov/study/${file.artifact_id}`;
   if (file.source_id === "pmc") {
     const id = new URL(file.source_url).searchParams.get("id")?.replace(/^PMC/i, "");
     if (id) return `https://pmc.ncbi.nlm.nih.gov/articles/PMC${id}/`;
@@ -115,9 +117,9 @@ export function humanUrl(file) {
   return file.source_url;
 }
 
-// A correction can have its own notice number without creating a second policy event.
-export function correctionLabel(file) {
-  if (file.source_id !== "mohw" || file.attachment_version <= 1) return null;
+// Corrections and later Q&As can carry their own notice number within one event.
+export function sourceNoticeLabel(file) {
+  if (file.source_id !== "mohw") return null;
   const number = file.attribution.match(/제(\d{4}-\d+)호/)?.[1];
   return number && number !== events[file.event_id].notice_number
     ? file.attribution : null;
@@ -126,9 +128,10 @@ export function correctionLabel(file) {
 export function primaryFile(files) {
   if (!files || !files.length) return null;
   return (
-    files.find((f) => f.artifact_role === "notice_text" && correctionLabel(f)) ||
+    files.find((f) => f.artifact_role === "notice_text" &&
+      f.attachment_version > 1 && sourceNoticeLabel(f)) ||
     files.find((f) =>
-      f.artifact_role !== "committee_minutes" &&
+      !["drg_fee_lookup", "committee_minutes"].includes(f.artifact_role) &&
       f.filename_raw.toLowerCase().endsWith(".html")
     ) ||
     files.find((f) => f.source_id === "pubmed") ||
@@ -238,8 +241,8 @@ export const subjects = {
 };
 
 export function citationLabel(file) {
-  const correction = correctionLabel(file);
-  if (correction) return correction;
+  const ownNotice = sourceNoticeLabel(file);
+  if (ownNotice) return ownNotice;
   const e = events[file.event_id];
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
@@ -263,6 +266,7 @@ export function citationLabel(file) {
   const url = new URL(file.source_url);
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
+    if (file.artifact_role === "notice_text") return file.attribution;
     const type = url.searchParams.get("docType");
     const history = { EE: "효능·효과 이력", UD: "용법·용량 이력", NB: "사용상 주의사항 이력" };
     const kind = history[type] || (name.toLowerCase().endsWith(".html") ? "품목정보" : "심사보고서");
@@ -271,7 +275,7 @@ export function citationLabel(file) {
   if (file.source_id === "mfds_devices")
     return "의료기기 " + (url.searchParams.get("itemNoFullname") || file.published_at);
   if (file.source_id === "hira" && file.artifact_role === "guideline_summary")
-    return "심평원 급여기준집 " + file.published_at;
+    return file.attribution.replace(/^건강보험심사평가원 · /, "심평원 ") + " · " + file.published_at;
   if (file.source_id === "hira" && file.artifact_role === "operational_fee_table")
     return (/\.(xlsx?|zip)$/i.test(name) ? "심평원 수가파일 " : "심평원 수가책자 ") + file.published_at;
   const annex = name.match(/^\[([^\]]+)\]/)?.[1];
@@ -281,7 +285,9 @@ export function citationLabel(file) {
       : file.source_id === "nhis_noncovered" ? "비급여 보고 안내" : undefined,
     amendment_table: "신구대비표",
     guideline_summary: file.source_id === "nhis_copay" ? "등록기준" : undefined,
-    material_list: file.source_id === "hira" ? "심평원 목록표" : "치료재료 목록",
+    material_list: file.source_id !== "hira" ? "치료재료 목록"
+      : name.includes("별도보상") ? "심평원 질병군 별도보상 목록"
+      : name.includes("급여중지") ? "심평원 급여중지·삭제 목록" : "심평원 목록표",
     price_master: "약제 목록",
   })[file.artifact_role];
   if (kind) {

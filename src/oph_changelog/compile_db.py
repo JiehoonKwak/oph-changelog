@@ -7,45 +7,45 @@ from dataclasses import dataclass, field
 from datetime import date
 from graphlib import TopologicalSorter
 from hashlib import sha256
+from operator import attrgetter, itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .catalog import Catalog
 from .parsers.hira_drg_xlsx import DrgPoints
 from .publication import event_specialties, export_web
-from .verify import budget, validate
+from .verify import MAX_WRITES, budget, validate
 
 DB = Path("build/oph-changelog.db")
 
+# Store new tables in their primary index. Existing D1 tables retain their layout.
+# Entity search reads evidence_entities by entity_id, so cluster the bridge in that order.
 SCHEMA = """
-CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT);
-CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities);
-CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty));
-CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name));
-CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT);
-CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER);
-CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT);
-CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(evidence_id,entity_id));
-CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal));
-CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT);
-CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role));
-CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id));
-CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT);
-CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
-PRIMARY KEY(code_system,code,facility_tier,effective_from,copay_rate_pct,time_modifier,stay_days));
+CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_attempt_at TEXT, status TEXT) WITHOUT ROWID;
+CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities) WITHOUT ROWID;
+CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty)) WITHOUT ROWID;
+CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name)) WITHOUT ROWID;
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT) WITHOUT ROWID;
+CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER) WITHOUT ROWID;
+CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT) WITHOUT ROWID;
+CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(entity_id,evidence_id)) WITHOUT ROWID;
+CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal)) WITHOUT ROWID;
+CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
+CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role)) WITHOUT ROWID;
+CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id)) WITHOUT ROWID;
+CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT) WITHOUT ROWID;
+CREATE TABLE fees(code TEXT,code_system TEXT REFERENCES fee_assumptions,facility_tier TEXT,effective_from TEXT,effective_to TEXT,observed_at TEXT,copay_rate_pct INTEGER,time_modifier TEXT,stay_days INTEGER,total_krw INTEGER,insurer_krw INTEGER,patient_krw INTEGER,base_points REAL,conversion_factor_krw REAL,points_locator TEXT,scheduled_to TEXT,end_observed_at TEXT,artifact_id TEXT REFERENCES artifacts,sheet_cell_locator TEXT,insurer_calculation TEXT,nominal_krw INTEGER,difference_krw INTEGER,entity_id TEXT REFERENCES entities,
+PRIMARY KEY(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from,facility_tier)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_assertions_subject_entity_id ON assertions(subject_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_assertions_indication_entity_id ON assertions(indication_entity_id,valid_from);
 CREATE INDEX IF NOT EXISTS idx_artifacts_event_id ON artifacts(event_id);
 CREATE INDEX IF NOT EXISTS idx_artifacts_source_id ON artifacts(source_id,retrieved_at DESC);
 CREATE INDEX IF NOT EXISTS idx_evidence_artifact_id ON evidence(artifact_id);
-CREATE INDEX IF NOT EXISTS idx_evidence_entities_entity_id ON evidence_entities(entity_id,evidence_id);
 CREATE INDEX IF NOT EXISTS idx_events_issued_at ON events(issued_at DESC,event_id);
 CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name COLLATE NOCASE,entity_id);
 CREATE INDEX IF NOT EXISTS idx_entities_ko ON entities(ko COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_entities_en ON entities(en COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS idx_fees_code_system ON fees(code_system,code,stay_days,copay_rate_pct,time_modifier,effective_from);
 CREATE INDEX IF NOT EXISTS idx_specialties_subspecialty ON specialties(subspecialty,entity_id);
-CREATE INDEX IF NOT EXISTS idx_assertion_evidence_evidence_id ON assertion_evidence(evidence_id);
 """
 
 
@@ -56,8 +56,8 @@ def _json(value):
 def _dependency_order(records, predecessor):
     graph = TopologicalSorter()
     for key, record in records.items():
-        prior = getattr(record, predecessor)
-        graph.add(key, *([prior] if prior else []))
+        prior = predecessor(record)
+        graph.add(key, *([prior] if prior in records else []))
     for key in graph.static_order():
         yield records[key]
 
@@ -65,7 +65,7 @@ def _dependency_order(records, predecessor):
 def _rows(c):
     for source in c.sources.values():
         yield "sources", source.model_dump(mode="json")
-    for entity in _dependency_order(c.entities, "parent_entity_id"):
+    for entity in _dependency_order(c.entities, attrgetter("parent_entity_id")):
         key = entity.entity_id
         yield (
             "entities",
@@ -89,7 +89,7 @@ def _rows(c):
             for name in names:
                 yield "aliases", {"entity_id": key, "lang": lang, "name": name}
     specialties = event_specialties(c)
-    for event in _dependency_order(c.events, "supersedes_event_id"):
+    for event in _dependency_order(c.events, attrgetter("supersedes_event_id")):
         yield (
             "events",
             event.model_dump(exclude={"lifecycle_dates"})
@@ -98,7 +98,7 @@ def _rows(c):
         )
     for artifact in c.artifacts.values():
         yield "artifacts", artifact.model_dump(mode="json")
-    for item in _dependency_order(c.evidence, "prior_evidence_id"):
+    for item in _dependency_order(c.evidence, attrgetter("prior_evidence_id")):
         row = item.model_dump(mode="json", exclude={"entity_ids", "claim_spans"})
         row["structured_payload"] = item.structured_payload.model_dump(
             mode="json", exclude_none=True
@@ -156,6 +156,11 @@ def _rows(c):
             "fees",
             dict(
                 row,
+                insurer_calculation=(
+                    "total_krw - patient_krw"
+                    if c.artifacts[f.artifact_id].artifact_role == "drg_fee_lookup"
+                    else None
+                ),
                 nominal_krw=nominal,
                 difference_krw=delta,
                 entity_id="drg:" + f.code.lower(),
@@ -201,6 +206,12 @@ class Delta:
     upserts: list[str]
     deletes: list[str]
     migrations: list[str] = field(default_factory=list)
+    estimated_writes: int = 0
+    schema_writes: int = 0
+
+    @property
+    def total_writes(self):
+        return self.estimated_writes + self.schema_writes
 
     @property
     def count(self):
@@ -208,6 +219,20 @@ class Delta:
 
     def sql(self):
         return "\n".join(self.migrations + self.upserts + list(reversed(self.deletes)))
+
+    def reservation_sql(self) -> str:
+        """Charge each nonempty deployment to its UTC day before any content writes."""
+        if not self.total_writes:
+            return ""
+        # One row per day in D1 only. First use also pays for the table and schema.
+        return f"""CREATE TABLE IF NOT EXISTS oph_sync_budget(
+    utc_day TEXT PRIMARY KEY,
+    writes INTEGER NOT NULL CONSTRAINT daily_write_limit CHECK(writes < {MAX_WRITES})
+) WITHOUT ROWID;
+INSERT INTO oph_sync_budget(utc_day,writes)
+VALUES(date('now'), {self.total_writes + 1} + CASE WHEN EXISTS(SELECT 1 FROM oph_sync_budget) THEN 0 ELSE 2 END)
+ON CONFLICT(utc_day) DO UPDATE SET writes=writes+excluded.writes;
+"""
 
 
 def _check_failed_source_retention(
@@ -333,6 +358,39 @@ def _check_failed_source_retention(
         db.execute("DETACH DATABASE retention")
 
 
+def _writes_per_row(db, schema, table):
+    clustered = db.execute(f"PRAGMA {schema}.table_list({table})").fetchone()[4]
+    indexes = list(db.execute(f"PRAGMA {schema}.index_list({table})"))
+    # WITHOUT ROWID stores the table itself in its primary index.
+    return 1 + len(indexes) - clustered
+
+
+def _changes(db, schema, table, keys, columns, where):
+    """Emit changed rows in dependency order, regardless of physical storage."""
+    ref = next(
+        (
+            fk[3]
+            for fk in db.execute(f"PRAGMA {schema}.foreign_key_list({table})")
+            if fk[2] == table
+        ),
+        None,
+    )
+    alias = "n" if schema == "main" else "p"
+    fields = columns + [ref] if ref else columns
+    quoted = ",".join(f"quote({alias}.{k})" for k in fields)
+    rows = db.execute(
+        f"SELECT {quoted} FROM {schema}.{table} {alias} {where} ORDER BY {','.join(keys)}"
+    )
+    if not ref:
+        return rows
+    # Entity, event and evidence histories each reference their own single-column
+    # key. Only changed predecessors need ordering. Delta.sql reverses deletes.
+    (key,) = keys
+    position = columns.index(key)
+    changed = {row[position]: row for row in rows}
+    return (row[:-1] for row in _dependency_order(changed, itemgetter(-1)))
+
+
 def delta(
     db: sqlite3.Connection,
     previous: Path | None = None,
@@ -350,7 +408,8 @@ def delta(
             _check_failed_source_retention(db, retention_baseline or previous)
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
-            keys = [r[1] for r in info if r[5]]
+            keys = [r[1] for r in sorted(info, key=lambda col: col[5]) if r[5]]
+            initial_count = result.count
             updates = ",".join(f"{r[1]}=excluded.{r[1]}" for r in info if not r[5])
             conflict = "UPDATE SET " + updates if updates else "NOTHING"
             columns = [r[1] for r in info]
@@ -365,30 +424,37 @@ def delta(
                 result.migrations.append(
                     f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type};"
                 )
-            # The snapshot inserts parents first. EXCEPT would reorder by value,
-            # potentially issuing a dependent row before its predecessor.
-            select = f"SELECT {','.join(f'quote(n.{k})' for k in columns)} FROM main.{table} n"
-            if previous and not missing_cols:
-                same = " AND ".join(f"p.{k} IS n.{k}" for k in columns)
-                select += (
-                    f" WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+            where = ""
+            if previous:
+                # ADD COLUMN above leaves NULL on existing rows. Compare that projection
+                # so adding an optional field does not rewrite the entire fee schedule.
+                same = " AND ".join(
+                    f"p.{k} IS n.{k}" if k in prior_cols else f"n.{k} IS NULL"
+                    for k in columns
                 )
-            for values in db.execute(select + " ORDER BY n.rowid"):
+                where = f"WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+            for values in _changes(db, "main", table, keys, columns, where):
                 result.upserts.append(
                     f"INSERT INTO {table} ({cols}) VALUES ({','.join(values)}) ON CONFLICT({','.join(keys)}) DO {conflict};"
                 )
             if previous:
                 match = " AND ".join(f"n.{k} IS p.{k}" for k in keys)
-                quoted = ",".join(f"quote(p.{k})" for k in keys)
-                for values in db.execute(
-                    f"SELECT {quoted} FROM prior.{table} p WHERE NOT EXISTS "
-                    f"(SELECT 1 FROM main.{table} n WHERE {match}) ORDER BY p.rowid"
-                ):
+                missing = (
+                    f"WHERE NOT EXISTS (SELECT 1 FROM main.{table} n WHERE {match})"
+                )
+                for values in _changes(db, "prior", table, keys, keys, missing):
                     where = " AND ".join(
                         f"{k}={v}" for k, v in zip(keys, values, strict=True)
                     )
                     result.deletes.append(f"DELETE FROM {table} WHERE {where};")
-            budget(result.count)
+            # ADD COLUMN leaves the deployed indexes and physical layout intact.
+            writes = _writes_per_row(db, "prior" if previous else "main", table)
+            result.estimated_writes += (result.count - initial_count) * writes
+            budget(result.estimated_writes)
+            # Local D1 reports one write per ADD COLUMN and two per new table
+            # plus one per additional index (including a rowid table's PK).
+            result.schema_writes += len(missing_cols) if previous else 1 + writes
+        budget(result.total_writes)
     finally:
         if previous:
             db.execute("DETACH DATABASE prior")
@@ -435,6 +501,7 @@ def compile_db(
             sha256(path.read_bytes()).hexdigest() + "\n"
         )
         (staging / "d1-schema.sql").write_text(SCHEMA)
+        (staging / "d1-reserve.sql").write_text(plan.reservation_sql())
         (staging / "d1.sql").write_text(plan.sql())
         (folder / "parquet").mkdir(exist_ok=True)
         (folder / "web").mkdir(exist_ok=True)
@@ -532,8 +599,13 @@ def as_of(
                 f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
             ]
     fees = rows("""SELECT f.*,a.event_id,a.attribution,a.source_url,a.sha256,n.formula,n.scope,n.exclusions FROM fees f JOIN artifacts a USING(artifact_id)
-      JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day)
+      JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day
+        OR (end_observed_at>:known AND scheduled_to>=:day))
       AND observed_at<=:known AND (:id IS NULL OR entity_id=:id) AND :ind IS NULL
       AND (:facility IS NULL OR facility_tier=:facility) AND time_modifier=:modifier AND stay_days=:days AND copay_rate_pct=:rate
       ORDER BY code,facility_tier""")
+    for fee in fees:
+        if fee["end_observed_at"] and fee["end_observed_at"] > params["known"]:
+            fee["effective_to"] = fee["scheduled_to"]
+            fee["scheduled_to"] = fee["end_observed_at"] = None
     return {"assertions": rules, "fees": fees}

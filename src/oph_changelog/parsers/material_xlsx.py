@@ -7,11 +7,14 @@ from datetime import date
 from io import BytesIO
 
 from openpyxl import load_workbook
-from openpyxl.utils import column_index_from_string
+from openpyxl.utils import column_index_from_string, get_column_letter
+from openpyxl.xml.constants import MAX_ROW
 
 from ..models import Artifact, EvidenceItem
 
-_CELL = re.compile(r"(.+)!([A-Z]{1,3})([1-9][0-9]*)")
+_CELL = re.compile(
+    r"(.+)!(?P<col>[A-Z]{1,3})([1-9][0-9]*)(?::(?P=col)([1-9][0-9]*))?"
+)
 
 
 def _value(value):
@@ -45,8 +48,13 @@ def check_material_cells(raw: bytes, artifact: Artifact, items: list[EvidenceIte
                 raise ValueError(
                     f"{item.evidence_id}: expected sheet!cell at {span.locator}"
                 )
-            sheet, col, row = match.groups()
-            sheets[sheet][int(row)].append((column_index_from_string(col), item, span))
+            sheet, col, start, end = match.groups()
+            first, last = int(start), int(end or start)
+            if not first <= last <= MAX_ROW:
+                raise ValueError(f"{item.evidence_id}: invalid range at {span.locator}")
+            column = column_index_from_string(col)
+            for row in range(first, last + 1):
+                sheets[sheet][row].append((column, item, span))
 
     # HIRA lists can contain tens of thousands of products. Read each sheet once.
     with closing(load_workbook(BytesIO(raw), read_only=True, data_only=True)) as book:
@@ -64,7 +72,8 @@ def check_material_cells(raw: bytes, artifact: Artifact, items: list[EvidenceIte
                         cell, span.quote_or_value, not artifact.redistributable
                     ):
                         raise ValueError(
-                            f"{item.evidence_id}: cell mismatch at {span.locator}"
+                            f"{item.evidence_id}: cell mismatch at "
+                            f"{name}!{get_column_letter(column)}{index}"
                         )
             if pending:
                 _, item, span = pending[min(pending)][0]

@@ -106,7 +106,7 @@
 {"entity_id":"proc:strabismus_surgery","entity_type":"procedure","names":{"ko":"사시수술","en":"Strabismus surgery","aliases_ko":["사시교정술"]},"subspecialties":["pediatric_strabismus"]}
 {"entity_id":"proc:trabeculectomy","entity_type":"procedure","names":{"ko":"섬유주절제술","en":"Trabeculectomy"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:vitrectomy","entity_type":"procedure","names":{"ko":"유리체절제술","en":"Vitrectomy"},"subspecialties":["retina","oncology_trauma","uveitis"],"external_ids":{"edi_total":"S5121","edi_partial":"S5122"}}
-{"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl"},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:omidenepag_isopropyl","entity_type":"drug_ingredient","names":{"ko":"오미데네팍이소프로필","en":"Omidenepag isopropyl","aliases_ko":["에이베리스","에이베리스점안액"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:fundus_photography","entity_type":"procedure","names":{"ko":"기본 안저촬영","en":"Fundus photography"},"subspecialties":["retina","glaucoma"]}
 {"entity_id":"disease:ocular_hypertension","entity_type":"disease","names":{"ko":"고안압증","en":"Ocular hypertension"},"subspecialties":["glaucoma"]}
 {"entity_id":"drug:brolucizumab","entity_type":"drug_ingredient","names":{"ko":"브롤루시주맙","en":"Brolucizumab","aliases_ko":["비오뷰","비오뷰프리필드시린지"],"aliases_en":["Beovu"]},"subspecialties":["retina"]}
@@ -115,7 +115,7 @@
 {"entity_id":"device:ex_press","entity_type":"device","names":{"ko":"엑스프레스","en":"EX-PRESS"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0603009"}}
 {"entity_id":"proc:glaucoma_aqueous_tube","entity_type":"procedure","names":{"ko":"녹내장 방수유출관삽입술","en":"Glaucoma aqueous tube insertion"},"subspecialties":["glaucoma"],"external_ids":{"hira_procedure_code":"SZ670"}}
 {"entity_id":"device:istent_inject","entity_type":"device","names":{"ko":"아이스텐트 인젝트","en":"iStent inject"},"subspecialties":["glaucoma"],"external_ids":{"hira_material_code":"I0601173"}}
-{"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt"},"subspecialties":["glaucoma"]}
+{"entity_id":"device:preserflo","entity_type":"device","names":{"ko":"프리저플로 마이크로션트","en":"PRESERFLO MicroShunt","aliases_ko":["프리저플로","프레저플로","인포커스 마이크로션트"],"aliases_en":["InnFocus MicroShunt","PRESERFLO"]},"subspecialties":["glaucoma"]}
 {"entity_id":"endpoint:diplopia","entity_type":"endpoint","names":{"ko":"복시","en":"Diplopia","aliases_en":["Double vision"]},"subspecialties":["pediatric_strabismus","oculoplastics_orbit","neuro_oph"]}
 {"entity_id":"device:fci_glaucoma_valve","entity_type":"device","names":{"ko":"FCI 녹내장 밸브","en":"FCI Glaucoma Valve"},"external_ids":{"hira_material_code":"I0601001"},"subspecialties":["glaucoma"]}
 {"entity_id":"device:astream","entity_type":"device","names":{"ko":"ASTREAM 녹내장 방수유출관","en":"ASTREAM"},"external_ids":{"hira_material_code":"I0603010"},"subspecialties":["glaucoma"]}
@@ -270,3 +270,37 @@
 {"entity_id":"proc:glaucoma_implant_surgery","entity_type":"procedure","names":{"ko":"녹내장임플란트삽입술","en":"Glaucoma implant surgery"},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:bleb_needling","entity_type":"procedure","names":{"ko":"주사침 여과포복원술","en":"Bleb needling","aliases_ko":["여과포 니들링"]},"subspecialties":["glaucoma"]}
 {"entity_id":"proc:laser_trabeculoplasty","entity_type":"procedure","names":{"ko":"레이저를 이용한 섬유주성형술","en":"Laser trabeculoplasty","aliases_ko":["레이저 섬유주성형술"]},"subspecialties":["glaucoma"]}
+{"entity_id": "drug:tocilizumab", "entity_type": "drug_ingredient", "names": {"ko": "토실리주맙", "en": "Tocilizumab", "aliases_ko": ["악템라", "악템라주"], "aliases_en": ["Actemra"]}, "subspecialties": ["neuro_oph", "uveitis"]}
+{"entity_id": "drug:triamcinolone_acetonide", "entity_type": "drug_ingredient", "names": {"ko": "트리암시놀론 아세토니드", "en": "Triamcinolone acetonide", "aliases_ko": ["마카이드", "마카이드주"], "aliases_en": ["Maqaid"]}, "subspecialties": ["retina", "uveitis"]}
+{"entity_id": "disease:cme", "entity_type": "disease", "names": {"ko": "낭포황반부종", "en": "Cystoid macular edema", "aliases_ko": ["낭포성 황반부종"], "aliases_en": ["CME"]}, "subspecialties": ["retina", "uveitis"]}
+{"entity_id":"proc:ophthalmic_ultrasound","entity_type":"procedure","names":{"ko":"안구·안와 초음파","en":"Ophthalmic ultrasonography","aliases_ko":["안 초음파","안구 초음파","안와 초음파","초음파생체현미경"],"aliases_en":["UBM","Ultrasound biomicroscopy"]},"subspecialties":["oculoplastics_orbit","retina","glaucoma"]}
+{"entity_id":"proc:ultrasound_pachymetry","entity_type":"procedure","names":{"ko":"초음파각막두께측정검사","en":"Ultrasound corneal pachymetry","aliases_ko":["초음파 각막두께측정검사","초음파 각막두께측정"]},"subspecialties":["cornea_external","glaucoma"]}
+{"entity_id":"drug:netarsudil_mesylate","entity_type":"drug_ingredient","names":{"ko":"네타르수딜메실산염","en":"Netarsudil mesylate","aliases_ko":["네타르수딜","로프레사","로프레사점안액0.02%"],"aliases_en":["Netarsudil","Rhopressa"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:tafluprost","entity_type":"drug_ingredient","names":{"ko":"타플루프로스트","en":"Tafluprost","aliases_ko":["타플로탄","타플로탄-에스","타플로탄에스"],"aliases_en":["Taflotan","Taflotan-S"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:tafluprost_timolol","entity_type":"drug_ingredient","names":{"ko":"타플루프로스트·티몰롤","en":"Tafluprost/timolol","aliases_ko":["타프콤","타프콤점안액","타프콤점안액(1회용)"],"aliases_en":["Tapcom"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:mitomycin_c","entity_type":"drug_ingredient","names":{"ko":"미토마이신 C","en":"Mitomycin C","aliases_ko":["마이토마이신","미토마이신","마이토마이신 C"],"aliases_en":["MMC","Mitomycin-C"]},"subspecialties":["glaucoma"]}
+{"entity_id":"drug:fluorouracil","entity_type":"drug_ingredient","names":{"ko":"플루오로우라실","en":"Fluorouracil","aliases_ko":["플루오로유라실","5-플루오로우라실"],"aliases_en":["5-FU","5-Fluorouracil"]},"subspecialties":["glaucoma"]}
+{"entity_id":"proc:lacrimal_sac_irrigation","entity_type":"procedure","names":{"ko":"누낭세척술","en":"Lacrimal sac irrigation","aliases_ko":["누낭세척","눈물주머니 세척"],"aliases_en":["Lacrimal irrigation"]},"subspecialties":["glaucoma","cataract_refractive","oculoplastics_orbit"]}
+{"entity_id":"device:capsular_tension_ring","entity_type":"device","names":{"ko":"수정체낭 고정용 치료재료","en":"Capsular tension ring","aliases_ko":["수정체낭안정링","수정체낭고정용","수정체낭 안정링"],"aliases_en":["CTR","RINGJECT","TENSION RING"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"device:pulse_capsulotomy_handpiece","entity_type":"device","names":{"ko":"펄스에너지 수정체전낭원형절개술용 재료","en":"Pulsed energy capsulotomy handpiece","aliases_ko":["펄스에너지를 이용한 수정체전낭원형절개술용"],"aliases_en":["ZEPTO","ZEPTO disposable handpiece with fluid isolator"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"device:illuminated_chopper","entity_type":"device","names":{"ko":"백내장용 조명 초퍼","en":"Illuminated chopper for cataract surgery","aliases_ko":["백내장용 ILLUMINATED CHOPPER"],"aliases_en":["Illuminated chopper","NAM illumination probe with chopper"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"disease:lens_subluxation","entity_type":"disease","names":{"ko":"수정체아탈구","en":"Lens subluxation","aliases_ko":["수정체 아탈구"]},"subspecialties":["cataract_refractive"]}
+{"entity_id":"proc:evisceration","entity_type":"procedure","names":{"ko":"안구내용제거술","en":"Evisceration of the eye","aliases_ko":["안구내용물제거술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:iofb_removal","entity_type":"procedure","names":{"ko":"안구내이물제거술","en":"Intraocular foreign body removal","aliases_ko":["안내이물제거술"],"aliases_en":["IOFB removal"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:secondary_ocular_implant","entity_type":"procedure","names":{"ko":"이차 안구충전물 삽입술","en":"Secondary ocular implant placement","aliases_ko":["안구충전물 삽입술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:scleral_suture","entity_type":"procedure","names":{"ko":"공막봉합술","en":"Scleral suturing"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:scleral_graft","entity_type":"procedure","names":{"ko":"공막이식술","en":"Scleral grafting","aliases_ko":["공막편이식"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:iris_synechiolysis","entity_type":"procedure","names":{"ko":"홍채유착해리술","en":"Iris synechiolysis","aliases_ko":["홍채유착박리술"]},"subspecialties":["uveitis"]}
+{"entity_id":"proc:optic_nerve_sheath_fenestration","entity_type":"procedure","names":{"ko":"시신경초개방술","en":"Optic nerve sheath fenestration","aliases_en":["ONSF"]},"subspecialties":["neuro_oph"]}
+{"entity_id":"proc:nystagmus_surgery","entity_type":"procedure","names":{"ko":"안구진탕증수술","en":"Nystagmus surgery","aliases_ko":["눈떨림 수술"]},"subspecialties":["pediatric_strabismus"]}
+{"entity_id":"proc:optic_nerve_decompression","entity_type":"procedure","names":{"ko":"내시경하 시신경감압술","en":"Endoscopic optic nerve decompression"},"subspecialties":["neuro_oph"]}
+{"entity_id":"proc:orbital_decompression","entity_type":"procedure","names":{"ko":"안와감압술","en":"Orbital decompression"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:orbital_exenteration","entity_type":"procedure","names":{"ko":"안와내용제거술","en":"Orbital exenteration","aliases_ko":["안와내용물제거술"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:orbital_fracture_reduction","entity_type":"procedure","names":{"ko":"안와골절정복술","en":"Reduction of orbital fracture"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:enucleation_with_implant","entity_type":"procedure","names":{"ko":"안구적출 및 조직충전술","en":"Enucleation with tissue implantation"},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:orbital_tumor_excision","entity_type":"procedure","names":{"ko":"안와종양제거술","en":"Orbital tumor excision","aliases_ko":["크렌라인 수술"],"aliases_en":["Krönlein operation"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:eyelid_malignancy_excision","entity_type":"procedure","names":{"ko":"악성 안검종양절제술","en":"Malignant eyelid tumor excision","aliases_ko":["악성 눈꺼풀종양절제술"]},"subspecialties":["oncology_trauma"]}
+{"entity_id":"proc:medial_canthoplasty","entity_type":"procedure","names":{"ko":"내안각성형술","en":"Medial canthoplasty"},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"proc:corneal_suture","entity_type":"procedure","names":{"ko":"각막봉합술","en":"Corneal suturing","aliases_ko":["조직접착제 이용 각막봉합술"]},"subspecialties":["cornea_external"]}
+{"entity_id":"proc:lacrimal_canaliculoplasty","entity_type":"procedure","names":{"ko":"누소관성형술","en":"Lacrimal canaliculoplasty","aliases_ko":["눈물소관성형술"]},"subspecialties":["oculoplastics_orbit"]}
+{"entity_id":"guideline:hospital_eye_surgery","entity_type":"guideline","names":{"ko":"종합병원·상급종합병원 안과 수술 산정지침","en":"Ophthalmic surgery fees at general and tertiary hospitals","aliases_ko":["별표 14","별표 12","입원 소아 가산","응급 수술 가산"]},"subspecialties":["oncology_trauma","oculoplastics_orbit","neuro_oph","pediatric_strabismus","uveitis","cornea_external"]}

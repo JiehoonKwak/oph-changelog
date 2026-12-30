@@ -1102,7 +1102,20 @@ code {
   color: var(--muted);
 }
 #fee-chart .values > * {
-  padding-bottom: 6px;
+  padding-block: 10px 4px;
+  vertical-align: bottom;
+}
+#fee-chart .values td:last-child {
+  font-weight: 650;
+}
+#fee-options {
+  margin-block: 16px;
+}
+#fee-gap {
+  color: var(--alert);
+}
+#cells {
+  overflow-wrap: anywhere;
 }
 #fee-chart .bars td {
   border-top: 0;
@@ -1141,8 +1154,120 @@ rect {
   font-size: 14px;
 }
 .fee .meta span {
+  display: inline-block;
+}
+#conditions {
+  margin-left: 12px;
+}
+#points-chart {
+  table-layout: fixed;
+}
+#points-chart col:first-child {
+  width: 136px;
+}
+#points-chart col:nth-child(2) {
+  width: 120px;
+}
+#points-chart col:last-child {
+  width: 108px;
+}
+#points-chart :is(th, td) {
+  padding-block: 8px;
+  vertical-align: middle;
   white-space: nowrap;
 }
+#points-chart tbody th {
+  padding-block: 0;
+  font-weight: 500;
+}
+#points-chart a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.delta {
+  position: relative;
+  height: 16px;
+}
+.delta::before,
+.delta span {
+  display: block;
+  position: absolute;
+  left: var(--zero);
+}
+.delta::before {
+  content: "";
+  width: 1px;
+  height: 100%;
+  background: var(--muted);
+}
+.delta span {
+  top: 3px;
+  height: 10px;
+  background: var(--ink-2);
+}
+.delta span.negative {
+  transform: translateX(-100%);
+  background: var(--muted);
+}
+@media (max-width: 640px) {
+  #conditions {
+    display: block;
+    margin-left: 0;
+  }
+  #points-chart :is(th, td) {
+    font-size: 15px;
+    padding-inline: 4px;
+  }
+  #points-chart col:first-child {
+    width: 94px;
+  }
+  #points-chart col:nth-child(2) {
+    width: 81px;
+  }
+  #points-chart col:last-child {
+    width: 74px;
+  }
+}
+#fee-history {
+  white-space: nowrap;
+}
+#history-title {
+  margin-right: auto;
+}
+#history-status {
+  margin: 12px 0 8px;
+  text-align: left;
+}
+#fee-history :is(th, td) {
+  padding-block: 8px;
+  vertical-align: middle;
+}
+#fee-history tbody th {
+  padding-block: 0;
+  font-weight: 500;
+}
+#fee-history a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+#fee-history td:first-of-type {
+  font-weight: 650;
+}
+@media (max-width: 640px) {
+  #fee-history :is(th, td) {
+    font-size: 15px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 360px) {
+  #fee-history :is(th, td) {
+    font-size: 14px;
+    padding-inline: 1px;
+  }
+}
+
 .refno {
   color: var(--muted);
 }

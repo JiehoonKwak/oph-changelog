@@ -15,6 +15,7 @@ import subprocess
 import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from itertools import count
@@ -49,6 +50,7 @@ OPHTHO_KO_KEYWORDS = (
     "사시",
     "약시",
     "안검하수",
+    "누낭세척",
     "포도막",
     "시신경",
     "애플리버셉트",
@@ -60,7 +62,13 @@ OPHTHO_KO_KEYWORDS = (
     "아일리아",
     "루센티스",
     "바비스모",
+    "에이베리스",
+    "타플루프로스트",
+    "타프콤",
+    "타플로탄",
     "오미데네팍",
+    "네타르수딜",
+    "로프레사",
     "테프로투무맙",
     "시력교정",
     "안내염",
@@ -79,11 +87,17 @@ OPHTHO_EN_KEYWORDS = (
     "macula",
     "choroid",
     "glaucoma",
+    "preserflo",
+    "microshunt",
+    "hydrus",
     "cataract",
     "intraocular",
     "cornea",
     "uveitis",
     "optic neuritis",
+    "tafluprost",
+    "omidenepag",
+    "netarsudil",
     "aflibercept",
     "ranibizumab",
     "faricimab",
@@ -692,8 +706,9 @@ _HIRA_QUERIES = {
     "hira_drug_price_api": tuple(
         ("itmNm", name)
         for name in (
-            "아일리아", "바비스모", "루센티스", "오미데네팍",
+            "아일리아", "바비스모", "루센티스", "오미데네팍", "네타르수딜",
             "애플리버셉트", "라니비주맙", "브롤루시주맙",
+            "타플루프로스트", "타프콤", "타플로탄",
             "솝", "도티몰", "로이옵", "바티도르", "듀얼콥", "글라졸에스", "루체디티", "코도르에스",
         )
     ),
@@ -701,11 +716,23 @@ _HIRA_QUERIES = {
         ("mdivCd", "250098"),  # 슈렘관 스텐트
         ("mdivCd", "250177"),  # 결막하 스텐트
         ("mdivCd", "090009"),  # 누관스텐트삽입술용 재료
+        ("mdivCd", "090016"),  # 분리형 각막이식술용 재료
+        ("mdivCd", "090017"),  # 녹내장수술용
+        ("mdivCd", "090018"),  # 녹내장수술용(VALVE형)
+        ("mdivCd", "090019"),  # 수정체낭 고정용
         ("mdivCd", "090032"),  # 안구내 흡인용 SOFT TIP
+        ("mdivCd", "090042"),  # 녹내장 방수유출관 삽입술용
+        ("mdivCd", "090044"),  # 결막이완증 수술용 전극
         ("mdivCd", "091001"),  # 경성 인공수정체
         ("mdivCd", "091002"),  # 연성 인공수정체
         ("mdivCd", "091003"),  # 비구면 인공수정체
+        ("mdivCd", "250277"),  # 펄스 전낭절개용
+        ("mdivCd", "250601"),  # 백내장용 조명 초퍼
+        ("mdivCd", "900001"),  # 각막교차결합술용
+        ("mdivCd", "900004"),  # 원추각막용 각막내 링
         ("mdivCd", "900114"),  # 조절성 인공수정체
+        # Class 900212 includes unrelated craniofacial implants.
+        ("mcatCd", "BC8002QH"),  # PRIMARY-O
         ("itmNm", "인공수정체"),
         ("itmNm", "녹내장"),
     ),
@@ -747,7 +774,8 @@ def _fetch_hira_master(
         queries = tuple(("mdfeeCd", prefix) for prefix in sorted({c[:5] for c in codes}))
     else:
         queries = _HIRA_QUERIES[spec.source_id]
-    for field, term in queries:
+    consecutive_transport_failures = 0
+    for idx, (field, term) in enumerate(queries):
         try:
             for item in _data_go_kr_items(spec.url, key, timeout, {field: term}, max_pages=2):
                 match = (item.findtext(field) or "").strip()
@@ -785,8 +813,17 @@ def _fetch_hira_master(
                 if row["pay_type"] == "급여":
                     row.update(_master_amounts(spec.source_id, item))
                 out.setdefault((code, start), row)
+            consecutive_transport_failures = 0
         except (RuntimeError, ET.ParseError, ValueError) as exc:
             failures.append(f"{term} ({exc})")
+            if isinstance(exc, _HttpFailure) and exc.status == 0:
+                consecutive_transport_failures += 1
+                remaining = len(queries) - idx - 1
+                if consecutive_transport_failures >= 2 and remaining > 0:
+                    failures.append(f"aborted {remaining} remaining queries after consecutive timeouts")
+                    break
+            else:
+                consecutive_transport_failures = 0
     if failures:
         errors[spec.source_id] = ", ".join(failures)
     return list(out.values())
@@ -856,18 +893,37 @@ def _fetch_hira_reviews(spec: SourceSpec, since: date, timeout: float) -> list[d
     return signals
 
 
+_HIRA_NOTICE_NUMBER_RE = re.compile(r"제\s*\d{4}-\d+호")
+_HIRA_NOTICE_TERMS = ("질병군", "허가초과", "선별집중심사")
+
+
+def _matches_hira_notice(text: str) -> list[str]:
+    hits = _matches(text, OPHTHO_KO_KEYWORDS + _HIRA_NOTICE_TERMS)
+    for m in _HIRA_NOTICE_NUMBER_RE.findall(text):
+        norm = re.sub(r"\s+", "", m)
+        if norm not in hits:
+            hits.append(norm)
+    return hits
+
+
 def _fetch_html_links(
-    source_id: str, url: str, timeout: float, *, keywords: tuple[str, ...] = OPHTHO_KO_KEYWORDS
+    source_id: str,
+    url: str,
+    timeout: float,
+    *,
+    keywords: tuple[str, ...] = OPHTHO_KO_KEYWORDS,
+    matcher: Any = None,
 ) -> list[dict[str, Any]]:
     html = _http_get(url, timeout=timeout)
     soup = BeautifulSoup(html, "html.parser")
     seen: set[str] = set()
     out = []
+    match_fn = matcher or (lambda text: _matches(text, keywords))
     for a in soup.find_all("a", href=True):
         text = " ".join(a.get_text(" ", strip=True).split())
         if len(text) < 4:
             continue
-        hits = _matches(text, keywords)
+        hits = match_fn(text)
         if not hits:
             continue
         href = urllib.parse.urljoin(url, str(a["href"]))
@@ -885,6 +941,79 @@ def _fetch_html_links(
     return out
 
 
+def _fetch_one_source(
+    sid: str, spec: SourceSpec, cutoff: date, timeout: float
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Fetch a single source independently so callers can parallelize safely."""
+    local_errors: dict[str, str] = {}
+    try:
+        if sid == "pubmed_tier1":
+            items = _fetch_pubmed_tier1(cutoff, timeout)
+        elif sid == "fda_medwatch":
+            items = _fetch_fda_medwatch(timeout)
+        elif sid == "openfda_drugs":
+            items = _fetch_openfda_drugs(cutoff, timeout)
+        elif sid == "ema_medicines":
+            items = _fetch_ema_medicines(cutoff, timeout)
+        elif sid == "mfds_safety_api":
+            items = _fetch_mfds_xml(
+                sid,
+                spec.url,
+                ("SJ", "TITLE", "ITEM_NAME"),
+                ("WRITNG_DT", "NOTICE_DT"),
+                timeout,
+                fallback_rss="seohan001",
+            )
+        elif sid == "mfds_drug_recall_api":
+            items = _fetch_mfds_xml(
+                sid,
+                spec.url,
+                ("PRDUCT", "RTRVL_RESN"),
+                ("RECALL_COMMAND_DATE", "OPEN_END_DT"),
+                timeout,
+            )
+        elif sid == "mfds_device_recall_api":
+            items = _fetch_mfds_xml(
+                sid,
+                spec.url,
+                ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
+                ("RECALL_COMMAND_DATE", "COMMAND_DATE"),
+                timeout,
+                fallback_rss="plc0139",
+            )
+        elif sid == "hira_case_reviews":
+            items = _fetch_hira_reviews(spec, cutoff, timeout)
+        elif sid == "hira_notices":
+            items = _fetch_html_links(sid, spec.url, timeout, matcher=_matches_hira_notice)
+        elif sid == "hira_fee_api" or sid in _HIRA_QUERIES:
+            items = _fetch_hira_master(spec, timeout, local_errors)
+        elif sid == "law_admrul_api":
+            items = _fetch_law_admrul(timeout)
+        elif sid in {"ajcc", "uicc"}:
+            items = _fetch_html_links(
+                sid,
+                spec.url,
+                timeout,
+                keywords=("version 9", "tnm", "conjunctiva", "lacrimal", "uveal", "ocular"),
+            )
+        elif sid == "moleg_prenotice":
+            items = _fetch_html_links(
+                sid,
+                spec.url,
+                timeout,
+                keywords=("보건복지부", "식품의약품안전처", "요양급여", "안과", "의료기기"),
+            )
+        else:
+            items = _fetch_html_links(sid, spec.url, timeout)
+        for item in items:
+            item.setdefault("license_class", spec.license_class)
+            item.setdefault("private_fulltext_only", spec.private_fulltext_only)
+        return items, local_errors
+    except Exception as exc:  # noqa: BLE001 — isolate per-source upstream faults
+        local_errors[sid] = str(exc)[:240]
+        return [], local_errors
+
+
 def fetch_signals(
     *,
     since: date | None = None,
@@ -900,71 +1029,24 @@ def fetch_signals(
 
     signals: list[dict[str, Any]] = []
     errors: dict[str, str] = {}
+    if len(selected) <= 1:
+        results = {
+            sid: _fetch_one_source(sid, SOURCE_REGISTRY[sid], cutoff, timeout)
+            for sid in selected
+        }
+    else:
+        max_workers = min(len(selected), 8)
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {
+                sid: pool.submit(_fetch_one_source, sid, SOURCE_REGISTRY[sid], cutoff, timeout)
+                for sid in selected
+            }
+            results = {sid: fut.result() for sid, fut in futures.items()}
+
     for sid in selected:
-        spec = SOURCE_REGISTRY[sid]
-        try:
-            if sid == "pubmed_tier1":
-                items = _fetch_pubmed_tier1(cutoff, timeout)
-            elif sid == "fda_medwatch":
-                items = _fetch_fda_medwatch(timeout)
-            elif sid == "openfda_drugs":
-                items = _fetch_openfda_drugs(cutoff, timeout)
-            elif sid == "ema_medicines":
-                items = _fetch_ema_medicines(cutoff, timeout)
-            elif sid == "mfds_safety_api":
-                items = _fetch_mfds_xml(
-                    sid,
-                    spec.url,
-                    ("SJ", "TITLE", "ITEM_NAME"),
-                    ("WRITNG_DT", "NOTICE_DT"),
-                    timeout,
-                    fallback_rss="seohan001",
-                )
-            elif sid == "mfds_drug_recall_api":
-                items = _fetch_mfds_xml(
-                    sid,
-                    spec.url,
-                    ("PRDUCT", "RTRVL_RESN"),
-                    ("RECALL_COMMAND_DATE", "OPEN_END_DT"),
-                    timeout,
-                )
-            elif sid == "mfds_device_recall_api":
-                items = _fetch_mfds_xml(
-                    sid,
-                    spec.url,
-                    ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
-                    ("RECALL_COMMAND_DATE", "COMMAND_DATE"),
-                    timeout,
-                    fallback_rss="plc0139",
-                )
-            elif sid == "hira_case_reviews":
-                items = _fetch_hira_reviews(spec, cutoff, timeout)
-            elif sid == "hira_fee_api" or sid in _HIRA_QUERIES:
-                items = _fetch_hira_master(spec, timeout, errors)
-            elif sid == "law_admrul_api":
-                items = _fetch_law_admrul(timeout)
-            elif sid in {"ajcc", "uicc"}:
-                items = _fetch_html_links(
-                    sid,
-                    spec.url,
-                    timeout,
-                    keywords=("version 9", "tnm", "conjunctiva", "lacrimal", "uveal", "ocular"),
-                )
-            elif sid == "moleg_prenotice":
-                items = _fetch_html_links(
-                    sid,
-                    spec.url,
-                    timeout,
-                    keywords=("보건복지부", "식품의약품안전처", "요양급여", "안과", "의료기기"),
-                )
-            else:
-                items = _fetch_html_links(sid, spec.url, timeout)
-            for item in items:
-                item.setdefault("license_class", spec.license_class)
-                item.setdefault("private_fulltext_only", spec.private_fulltext_only)
-            signals.extend(items)
-        except Exception as exc:  # noqa: BLE001 — isolate per-source upstream faults
-            errors[sid] = str(exc)[:240]
+        items, local_errors = results[sid]
+        signals.extend(items)
+        errors.update(local_errors)
 
     return {
         "since": cutoff.isoformat(),
@@ -1032,7 +1114,12 @@ def diff_clauses(old_text: str, new_text: str) -> list[dict[str, str]]:
     return changes
 
 
-def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
+def parse_notice(
+    path: Path,
+    *,
+    kind: str = "auto",
+    undated_period: tuple[date, date] | None = None,
+) -> dict[str, Any]:
     """Read a drug notice, DRG schedule, or HTML notice or case from the cache."""
     resolved = path.resolve(strict=True)
     suffix = resolved.suffix.lower()
@@ -1060,7 +1147,7 @@ def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
             "clauses": [asdict(r) for r in rows],
         }
     if mode == "drg-zip":
-        rows = parse_drg_zip(resolved)
+        rows = parse_drg_zip(resolved, undated_period=undated_period)
         return {
             "kind": "drg-zip",
             "path": str(resolved),
@@ -1068,7 +1155,7 @@ def parse_notice(path: Path, *, kind: str = "auto") -> dict[str, Any]:
             "sample": [asdict(r) for r in rows[:10]],
         }
     if mode == "drg-xlsx":
-        rows = parse_drg_xlsx(resolved)
+        rows = parse_drg_xlsx(resolved, undated_period=undated_period)
         return {
             "kind": "drg-xlsx",
             "path": str(resolved),
