@@ -18,6 +18,8 @@ entity_ids:
   - device:lacrimal_intubation_set
   - proc:congenital_nld_opening
   - disease:congenital_nasolacrimal_duct_obstruction
+  - proc:nystagmus_surgery
+  - guideline:hospital_eye_surgery
 as_of: 2027-01-01
 title_ko: 소아 근시 진행 억제와 사시수술 급여 기준
 summary_ko: 아트로핀과 광학적 치료의 효과를 연구별 안축장 변화로 살펴본다. 10세 이후 사시수술은 발병 시점과 복시·혼란시, 이상두위의 원인이 중요하다.
@@ -93,6 +95,19 @@ DIMS 안경렌즈인 마이오스마트(MiYOSMART, 수허21-265호, 모델 MA159
 | 복잡 단일안근 S5175 |                                                                    6,237.35 |                                                                                          7,172.95 |                                                            SS186 · 8,607.54 |
 | 복잡 복수안근 S5176 |                                                                    9,900.16 |                                                                                         11,385.18 |                                                           SS187 · 13,662.22 |
 | 연도별 근거         | {{act-s5173-2020}} {{act-s5173-2021}} {{act-s5173-2022}} {{act-s5173-2023}} | {{act-s5173-2024#act-s5173-2024-annex}} {{act-s5173-2025}} {{act-s5173-2026#act-s5173-2026-file}} | {{act-ss184-2027}} {{act-ss185-2027}} {{act-ss186-2027}} {{act-ss187-2027}} |
+
+## 사시수술과 안구진탕증수술의 소아 가산
+
+2026년에 입원해도 2027년 1월 1일 이후 시행하는 수술에는 새 기관별 구분을 쓴다. 의원·병원의 사시수술은 2026년 점수를 유지한다. 종합병원·상급종합병원의 사시수술 네 항목은 별표 14의 ‘6세 미만’ 칸이 비어 있어도 별표 12에 따라 소아 가산을 확인한다. {{act-s5173-2027#act-s5173-2027-file}} {{act-s5174-2027#act-s5174-2027-file}} {{act-s5175-2027#act-s5175-2027-file}} {{act-s5176-2027#act-s5176-2027-file}} {{hospital-eye-pediatric#hospital-eye-pediatric-12}} {{hospital-eye-application#hospital-eye-use-qa}}
+
+| 수술           | 의원·병원                              | 종합병원·상급종합병원             | 입원 소아                                                                                           |
+| -------------- | -------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 안구진탕증수술 | S5178 13,244.46점                      | SS183 15,893.35점                 | 별표 14                                                                                             |
+| 근거           | {{act-s5178-2027#act-s5178-2027-file}} | {{act-ss183-2027#act-ss183-2027}} | {{hospital-eye-pediatric#hospital-eye-pediatric-12}} {{hospital-eye-pediatric#hospital-eye-age-qa}} |
+
+안구진탕증수술은 별표 14의 ‘6세 미만’ 해당 항목이다. 종합병원·상급종합병원 입원 중 연령별 **가산율**은 신생아 170%, 신생아를 제외한 1세 미만 150%, 1세 이상 6세 미만 100%다. 산정코드 셋째 자리에 연령 구분, 넷째 자리에 A를 쓴다. 산정지침 (29)·(30)의 중환자실 가산과 중복하지 않는다. {{act-s5178-2027#act-s5178-2027-file}} {{act-ss183-2027#act-ss183-2027}} {{hospital-eye-application#hospital-eye-use-qa}} {{hospital-eye-application#hospital-eye-criteria}} {{hospital-eye-pediatric#hospital-eye-age-qa}} {{hospital-eye-emergency#hospital-eye-emergency}}
+
+야간이나 공휴일에 예약 수술을 했다는 사실만으로는 응급 가산을 붙일 수 없다. 응급진료가 불가피한 경우에만 수술 시작 시각에 따라 산정한다. {{hospital-eye-emergency}}
 
 ## 아트로핀 중단 뒤의 재치료
 

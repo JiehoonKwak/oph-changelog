@@ -338,6 +338,9 @@ class Facts(Record):
     specialist_reading_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     requires_specialist_report: bool | None = None
     relative_points: Annotated[float, Field(gt=0)] | None = None
+    pediatric_add_on_table: Literal[12, 14] | None = None
+    inpatient_age_add_on_pp: PositiveInt | None = None
+    emergency_night_holiday_add_on_pct: PositiveInt | None = None
     primary_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     additional_surgery_pct: Annotated[int, Field(gt=0, le=100)] | None = None
     additional_surgery_general_hospital_pct: Annotated[int, Field(gt=0, le=100)] | None = None

@@ -33,6 +33,9 @@ entity_ids:
   - proc:aqp4_antibody
   - proc:mog_antibody
   - device:aqp4_iift
+  - proc:optic_nerve_sheath_fenestration
+  - proc:optic_nerve_decompression
+  - guideline:hospital_eye_surgery
 as_of: 2027-01-01
 title_ko: 시신경염의 감별과 NMOSD·MOGAD 치료
 summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 구분한다. 약제 급여 요건은 질환과 선행 치료에 따라 달라진다.
@@ -49,6 +52,18 @@ summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 
 2019년 5월부터 두경부 MRI 기준에 시신경염이 명시됐다. 시력저하나 색각이상 등으로 시신경염을 의심하고 진료의가 촬영이 필요하다고 판단했다면 검사 결과가 음성이어도 급여 대상이 될 수 있다. 11월 개정에서도 이 기준을 유지했다. {{orbit-mri-optic-neuritis-77}} {{orbit-mri-optic-neuritis-229}}
 
 시신경병증은 급성·만성 시력저하나 시야이상 등으로 허혈성·자가면역성·영양결핍성·중독성·유전성 시신경병증이 의심될 때 촬영 필요성을 인정한다. 진단 시 1회가 원칙이며, 정확한 진단에 다른 촬영기법이 필요하면 날짜를 달리해 1회 추가할 수 있다. {{orbit-mri-optic-neuropathy-77}} {{orbit-mri-optic-neuropathy-229}}
+
+## 시신경초개방술과 내시경하 시신경감압술
+
+2027년 1월 1일부터 수술일을 기준으로 종합병원·상급종합병원에 전용 코드를 적용한다. 의원·병원에서는 일반 코드를 쓴다. 두 수술은 각각 자515와 자518-1에 해당한다. 수가표는 수술별 점수를 제시하며 특정 시신경병증의 수술 적응증을 정하지 않는다. {{act-s5150-2027#act-s5150-2027-file}} {{act-ss182-2027#act-ss182-2027}} {{hospital-eye-application#hospital-eye-use-qa}}
+
+| 수술                  | 의원·병원                                                                     | 종합병원·상급종합병원                                               | 입원 소아                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 시신경초개방술        | S5150 3,946.20점                                                              | SS182 4,735.44점                                                    | 별표 14                                                                                             |
+| 내시경하 시신경감압술 | S5185 5,209.12점                                                              | SS188 6,250.94점                                                    | 별표 14                                                                                             |
+| 근거                  | {{act-s5150-2027#act-s5150-2027-file}} {{act-s5185-2027#act-s5185-2027-file}} | {{act-ss182-2027#act-ss182-2027}} {{act-ss188-2027#act-ss188-2027}} | {{hospital-eye-pediatric#hospital-eye-pediatric-12}} {{hospital-eye-pediatric#hospital-eye-age-qa}} |
+
+별표 14의 ‘6세 미만’ 해당 수술은 종합병원·상급종합병원에 입원한 소아의 연령별 가산율이 50%p 오른다. 종합병원·상급종합병원에서 야간(18시~09시) 또는 공휴일에 응급진료가 불가피하면 수술 시작 시각에 따라 전용 코드 점수에 150%를 가산한다. {{hospital-eye-application#hospital-eye-criteria}} {{hospital-eye-pediatric#hospital-eye-age-qa}} {{hospital-eye-emergency#hospital-eye-emergency}}
 
 ## 얼음검사의 30분과 5분은 각각 무엇을 뜻하나
 
