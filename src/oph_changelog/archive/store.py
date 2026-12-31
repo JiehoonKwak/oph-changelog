@@ -114,6 +114,14 @@ def canonical(url: str) -> str:
         "pageNum",
         "searchYn",
     }
+    if parsed.hostname == "www.hira.or.kr" and parsed.path == "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do":
+        # The standards index pads the registration to four digits. Older
+        # popup links can omit the padding and add display-only parameters.
+        pairs = [
+            (k, v.zfill(4) if k == "mtgMtrRegSno" and re.fullmatch(r"[0-9]{1,4}", v) else v)
+            for k, v in pairs
+            if (k, v) not in {("brdScnBltNo", "4"), ("isPopupYn", "Y")}
+        ]
     return urlunsplit(
         parsed._replace(
             query=urlencode(sorted((k, v) for k, v in pairs if k not in ignored)),

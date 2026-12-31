@@ -20,6 +20,7 @@ from oph_changelog.archive.extract import chunks
 from oph_changelog.archive.mfds import mfds_feeds, mfds_page
 from oph_changelog.archive.services import law_document, service_feeds, service_page
 from oph_changelog.archive.store import Entry, digest, open_archive, private_root
+from oph_changelog.catalog import Catalog
 
 
 @pytest.fixture
@@ -459,7 +460,33 @@ def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tm
     assert result["sources"][source]["inventory"] == {"metadata_only": 2}
     assert not (tmp_path / "local/objects").exists()
     assert body.encode() not in (tmp_path / "local/archive.db").read_bytes()
-    candidates = invoke("audit-gaps", "--source", source)["candidates"]
+    catalog = Catalog.read()
+    sample = next(a for a in catalog.artifacts.values() if a.artifact_role == "case_decision")
+    url = HIRA + "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do"
+    # A bookmarked popup can omit the zero padding. Still require the
+    # original digest for Gold, and never conflate adjacent registrations.
+    catalog.artifacts = {
+        reg: sample.model_copy(
+            update={
+                "artifact_id": reg,
+                "source_url": at(
+                    url, mtgHmeDd="20261201", sno=2, mtgMtrRegSno=reg, isPopupYn="Y", brdScnBltNo=4
+                ),
+                "sha256": digest(b"prior edition"),
+            }
+        )
+        for reg in ("10", "11")
+    }
+    monkeypatch.setattr(Catalog, "read", lambda: catalog)
+    report = invoke("audit-gaps", "--source", source)
+    candidates = report["candidates"]
+    post = next(row for row in candidates if row["kind"] == "post")
+    assert post["same_url_artifacts"] == ["10"] and post["gold_artifact"] is None
+    assert "url_digest_changed" in post["flags"]
+    earlier, other = report["gold"]["missing"]
+    assert earlier["observations"][0]["status"] == "metadata_only"
+    assert earlier["observations"][0]["id"] == post["id"]
+    assert not other["observations"]
     assert len(candidates) == 2 and any("각막" in x["signals"] for x in candidates)
     assert body not in str(candidates)
     assert all(not row["effective"] for row in candidates)

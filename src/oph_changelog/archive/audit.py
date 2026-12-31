@@ -294,7 +294,7 @@ def _previous_hits(db, sources, query, hits, cells):
         }
 
 
-def _gold(db, selected, catalog):
+def _gold(db, selected, catalog, rows):
     """Reverse check: a Gold event can have many different required attachments."""
     codes = {}
     for source in selected:
@@ -327,6 +327,7 @@ def _gold(db, selected, catalog):
         seen[canonical(url)].add(sha)
     groups = defaultdict(list)
     missing = []
+    observations = defaultdict(list)
     unmapped = Counter()
     for a in catalog.artifacts.values():
         source = source_for(a.source_url, a.model_dump(), Path(a.filename_raw or ""))
@@ -347,7 +348,16 @@ def _gold(db, selected, catalog):
                     "event_id": a.event_id,
                     "url": a.source_url,
                     "sha256": a.sha256,
+                    "observations": observations[url],
                 }
+            )
+    # A missing digest may belong to a known, dynamic page. Distinguish that
+    # from a failed request or a URL absent from the inventory altogether.
+    needed = {row["source"] for row in missing}
+    for row in rows:
+        if row["source"] in needed and (url := canonical(row["url"])) in observations:
+            observations[url].append(
+                {k: row[k] for k in ("id", "url", "status", "sha256", "checked_at", "error")}
             )
     return {
         "scope": {
@@ -509,7 +519,7 @@ def _compare(db, selected, catalog, query, drop, restore, reason):
     result = {
         "sources": coverage(db, selected),
         "by_year": [dict(source=s, year=y, **values) for (s, y), values in sorted(summary.items())],
-        "gold": _gold(db, selected, catalog),
+        "gold": _gold(db, selected, catalog, rows),
         "problems": problems,
     }
     if "hira_drg" in selected:
