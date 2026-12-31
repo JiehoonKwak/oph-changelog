@@ -55,11 +55,7 @@ const body = marked.parse(
   }),
 );
 const specialty = topic.subspecialty;
-const topicDisplayTitles = {
-  retina: "Anti-VEGF",
-  cataract_refractive: "백내장 DRG와 IOL",
-};
-const displayTitle = topicDisplayTitles[specialty] || topic.title_ko;
+const displayTitle = specialty === "retina" ? "Anti-VEGF" : topic.title_ko;
 ---
 
 <Layout title={displayTitle} description={topic.summary_ko}>

@@ -521,8 +521,8 @@ function codeLabel(rule) {
   return materialCode(rule) ? "재료코드" : "제품코드";
 }
 
-// A code shared by two topics has one schedule. Only an exact code search
-// can show the last documented period when no current record is available.
+// Shared subject/indication pairs have the same assertions in every citing topic.
+// Only an exact code search can show a past schedule without a current record.
 function matrixGroups() {
   const groups = new Map();
   for (const t of topics) {
@@ -534,7 +534,7 @@ function matrixGroups() {
       if (historic && !procedure) continue;
       const day = historic ? a.valid_to : t.as_of;
       const key = [
-        procedure ? t.as_of : t.topic_id,
+        t.as_of,
         a.subject_entity_id,
         a.indication_entity_id,
         billingCode(a),

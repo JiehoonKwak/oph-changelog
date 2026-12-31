@@ -1,4 +1,4 @@
-import { eventLabel, grouped, humanUrl } from "../data.js";
+import { courtDates, eventLabel, grouped, humanUrl } from "../data.js";
 
 const SITE = "https://eyechangelog.floaters.dev";
 const HIGH_IMPACT = new Set(["practice_or_billing_changing", "notable_update"]);
@@ -19,21 +19,27 @@ function isoDate(d) {
 export const GET = () => {
   const items = grouped
     .filter((e) => HIGH_IMPACT.has(e.decision_impact ?? "notable_update"))
+    .map((event) => {
+      const { issued_at, effective_from, corrected_at } = event.lifecycle_dates;
+      const court = event.event_type === "court_ruling";
+      const published = court ? event.primary.published_at : issued_at;
+      const dates = court
+        ? courtDates(event.primary)
+        : `시행일: ${effective_from} · 공개일: ${issued_at}`;
+      return { event, published, updated: corrected_at ?? published, dates };
+    })
+    .sort((a, b) => b.published.localeCompare(a.published))
     .slice(0, 50);
 
-  const updated = items[0]
-    ? isoDate(items[0].lifecycle_dates.corrected_at ?? items[0].lifecycle_dates.issued_at)
-    : "2026-01-01T00:00:00Z";
+  const updated = isoDate(items.map((item) => item.updated).sort().at(-1));
 
-  const entries = items.map((e) => {
+  const entries = items.map(({ event: e, published, updated, dates }) => {
     const link = `${SITE}/changelog/#${encodeURIComponent(e.event_id)}`;
     const stage = e.lifecycle_stage ?? "effective_current";
     const impact = e.decision_impact ?? "notable_update";
-    const eff = e.lifecycle_dates.effective_from;
-    const issued = e.lifecycle_dates.issued_at;
     const summaryParts = [
       e.before_vs_after_ko || e.summary || e.title,
-      `시행일: ${eff} · 공개일: ${issued}`,
+      dates,
       ...e.files.slice(0, 3).map((f) => `원문: ${humanUrl(f)}`),
     ].filter(Boolean);
     return [
@@ -41,8 +47,8 @@ export const GET = () => {
       `    <id>${esc(link)}</id>`,
       `    <title>${esc(`${eventLabel(e)} — ${e.title}`)}</title>`,
       `    <link href="${esc(link)}" rel="alternate" />`,
-      `    <published>${esc(isoDate(issued))}</published>`,
-      `    <updated>${esc(isoDate(e.lifecycle_dates.corrected_at ?? issued))}</updated>`,
+      `    <published>${esc(isoDate(published))}</published>`,
+      `    <updated>${esc(isoDate(updated))}</updated>`,
       `    <category term="${esc(impact)}" />`,
       `    <category term="${esc(stage)}" />`,
       `    <summary type="text">${esc(summaryParts.join("\n"))}</summary>`,
