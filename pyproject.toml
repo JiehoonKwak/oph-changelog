@@ -21,8 +21,12 @@ dev = [
     "ruff>=0.11",
     "duckdb>=1.2",
     "pypdf>=5",
+    "pytest-xdist>=3.6",
 ]
 
 [build-system]
 requires = ["uv_build>=0.8,<0.12"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+addopts = ["-n", "auto", "--maxprocesses=8", "--dist", "worksteal"]

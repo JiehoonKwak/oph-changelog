@@ -61,6 +61,8 @@ jobs:
       - name: Verify provenance, recall and D1 write budget
         env:
           OPH_BASELINE_DB: ${{ steps.baseline.outputs.path }}
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
         run: |
           uv sync --locked
           uv run ruff check src tests
