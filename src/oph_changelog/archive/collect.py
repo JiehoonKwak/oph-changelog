@@ -781,6 +781,14 @@ def coverage(db, selected):
             if r["partition"] in expected and r["status"] != "prior_only"
         ]
         missing = sorted(expected - {row["partition"] for row in scans})
+        # Overlapping class/name searches and partial refreshes make both the
+        # sum of portal totals and the retained inventory misleading denominators.
+        listing = db.execute(
+            """SELECT count(*) AS rows, count(DISTINCT m.id) AS unique_entries
+               FROM members m JOIN scans s USING(source,partition,started)
+               WHERE m.source=? AND m.partition IN (SELECT value FROM json_each(?))""",
+            (src, encode([s["partition"] for s in scans])),
+        ).fetchone()
         counts = dict(
             db.execute(
                 "SELECT status,count(*) FROM inventory WHERE source=? GROUP BY status",
@@ -800,6 +808,7 @@ def coverage(db, selected):
         )
         result[src] = {
             "complete": complete,
+            "latest_listing": dict(listing),
             "inventory": counts,
             "failures": dict(
                 db.execute(

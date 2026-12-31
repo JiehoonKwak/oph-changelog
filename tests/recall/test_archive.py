@@ -392,6 +392,7 @@ def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch, replac
     assert first["sources"][source]["partitions"][0]["error"] == "page_limit"
     failed = invoke("archive", *args, "--fail-on-gap", rc=1)
     assert failed["sources"][source]["partitions"][0]["error"] == "http_503"
+    assert failed["sources"][source]["latest_listing"] == {"rows": 1, "unique_entries": 1}
     assert "sensitive" not in str(failed)
     assert calls[feed.url(1)] == 1 and calls[feed.url(2)] == 3
     mode = "resume"
@@ -409,6 +410,7 @@ def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch, replac
     else:
         report = invoke("archive", *args, "--refresh")
     assert report["sources"][source]["inventory"] == {"prior_only": 2}
+    assert report["sources"][source]["latest_listing"] == {"rows": 0, "unique_entries": 0}
     assert report["outcome"] == "updated"
     assert len(invoke("audit-gaps", "--source", source, "--search", "망막")["search_hits"]) == 2
 
@@ -738,16 +740,21 @@ def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monke
         _, rows = service_page(f, xml("<item>" + fields + "</item>"))
         assert rows[0].meta["ophthalmic"]
     mixed = next(f for f in service_feeds("hira_material_api") if f.part == "mdivCd:037029")
-    _, rows = service_page(
-        mixed,
-        xml(
-            "".join(
-                f"<item><mcatCd>{code}</mcatCd><mdivCd>037029</mdivCd><itmNm>{name}</itmNm></item>"
-                for code, name in (("M1", "안와골절"), ("M2", "턱관절"))
-            )
-        ),
+    payload = xml(
+        "<item><mcatCd>M1</mcatCd><mdivCd>037029</mdivCd><itmNm>안와골절</itmNm></item>"
+        "<item><mcatCd>M2</mcatCd><mdivCd>037029</mdivCd><itmNm>하악골절</itmNm></item>"
     )
+    _, rows = service_page(mixed, payload)
     assert [r.meta["ophthalmic"] for r in rows] == [True, False]
+    # A material can appear in both a class and a name search. Count
+    # underlying rows before any specialty filter, without double counting IDs.
+    second = Feed(
+        mixed.source, "itmNm:골절", mixed.endpoint, 999, {"itmNm": "골절"}, "pageNo", mixed.credential
+    )
+    monkeypatch.setattr(collect, "feeds", lambda *_: [mixed, second])
+    result = invoke("archive", "--source", mixed.source)["sources"][mixed.source]
+    assert result["latest_listing"] == {"rows": 4, "unique_entries": 2}
+    assert result["inventory"] == {"ok": 1}
 
 
 def test_systemic_indication_finds_pack_codes_even_when_prices_arrive_first(invoke, monkeypatch):
@@ -1200,7 +1207,6 @@ def test_expanded_drg_selection_reuses_same_day_inventory(invoke, monkeypatch):
 
 def test_known_notice_survives_a_nondescriptive_listing(invoke, monkeypatch):
     from oph_changelog.archive.boards import landmarks
-    from oph_changelog.catalog import Catalog
 
     src = "mohw_notices"
     feed = next(collect.feeds(src, ""))
