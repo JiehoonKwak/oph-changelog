@@ -131,6 +131,15 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
             return pdf()
         if path.endswith(".html"):
             return urls[int(Path(path).stem.split("_")[0])]
+        if path.endswith("InsuAdtCrtrList.do"):
+            assert parse_qs(urlsplit(url).query)["tabGbn"] == ["99"]
+            return f"""<ul id="searchLy"><li class="on"><span>자료실</span>(0건)</li></ul>
+              <p class="total-txt">전체 : <span>1</span>건</p><table><tr>
+              <td class="col-tit"><a href="javascript:bbsView('HIRAA030069000410','555','1');">
+              {postings[0][2]}</a></td><td class="col-date">2016-12-29</td></tr></table>""".encode()
+        if path.endswith("bbsView.do"):
+            assert parse_qs(urlsplit(url).query)["brdBltNo"] == ["555"]
+            return urls[6275].replace(b"20170101-6275", b"20170101-555")
         if path.endswith("bbsDummy.do") and "brdBltNo" in url:
             return urls[int(parse_qs(urlsplit(url).query)["brdBltNo"][0])]
         if path.endswith(".zip"):
@@ -150,7 +159,7 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
     before = [digest(path.read_bytes()) for path in gold]
     args = ("--source", "drg")
     receipt = invoke("archive", *args)
-    assert receipt["outcome"] == "updated" and receipt["versions_added"] == 15
+    assert receipt["outcome"] == "updated" and receipt["versions_added"] == 17
     assert receipt["sources"]["hira_drg"]["inventory"]["non_document"] == 1
     calls.clear()
     assert invoke("archive", *args)["outcome"] == "no_change"
@@ -161,11 +170,14 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
     assert years[2014]["archive_status"] == "unverified"
     assert len(years[2016]["zip_files"]) == 1
     assert [r["basis"] for r in years[2017]["zip_files"]] == ["2017-01-01", "2017-10-01"]
-    assert all(len(r["urls"]) == 2 and not r["gold_fee_artifacts"] for r in years[2017]["zip_files"])
+    assert [len(r["urls"]) for r in years[2017]["zip_files"]] == [3, 2]
+    assert not any(r["gold_fee_artifacts"] for r in years[2017]["zip_files"])
     posts = [x for x in report["candidates"] if x["kind"] == "post"]
     assert len([x for x in posts if x["effective"] == "2016-11-01"]) == 2
     january = next(x for x in posts if "brdBltNo=6275&" in x["url"])
-    assert "1352533_" in january["aliases"][0]["url"]
+    assert len(january["aliases"]) == 2
+    assert any("1352533_" in a["url"] for a in january["aliases"])
+    assert any("brdBltNo=555" in a["url"] for a in january["aliases"])
     assert january["published"] == "2016-12-29" and not january["gold_event"]
     assert not any(p["gold_event"] for p in posts)
     hit = invoke("audit-gaps", *args, "--search", "explanation")["search_hits"][0]

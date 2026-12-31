@@ -79,21 +79,31 @@ def board_feeds(source, today):
     if source == "hira_drg":
         yield Feed(source, "legacy", HIRA + "/cms/inform/01/data.js", 0, pagination="")
         yield Feed(source, "board", SOURCE_REGISTRY["hira_notices"].url, 100, {"pageUnit": 100})
-    elif source in TABS:
-        tab, _ = TABS[source]
+    if source in TABS or source == "hira_drg":
+        # The insurance standards 자료실 has its own board and page counter.
+        resources = source == "hira_drg"
+        tab = "99" if resources else TABS[source][0]
         params = {
             "seqListYn": "N",
             "decIteTpCd": tab,
             "tabGbn": tab,
             "searchYn": "Y",
-            "searchCondition": "TXT12",
-            "recordCountPerPage": 1000,
             "startDt": "1900-01-01",
             "startDate": "1900-01-01",
             "endDt": today,
             "endDate": today,
         }
-        yield Feed(source, tab, SOURCE_REGISTRY["hira_case_reviews"].url, 1000, params)
+        size = 100 if resources else 1000
+        params.update(
+            {"pageUnit": size} if resources else {"searchCondition": "TXT12", "recordCountPerPage": size}
+        )
+        yield Feed(
+            source,
+            "resources" if resources else tab,
+            SOURCE_REGISTRY["hira_case_reviews"].url,
+            size,
+            params,
+        )
     elif source == "mohw_notices":
         # The historical category filter omits misfiled notices. Traverse the whole board.
         yield Feed(source, "0026", MOHW, 10, {"act": "list"}, "nPage")
@@ -183,7 +193,25 @@ def board_page(feed, raw):
             for r in releases
         ]
     soup = html(raw)
-    if source == "hira_drg":
+    if feed.part == "resources":
+        tab = soup.select_one("#searchLy li.on span")
+        if not tab or clean(tab) != "자료실":
+            raise ValueError("wrong_resource_tab")
+        # The tab badge excludes some rows that the paginated list returns.
+        count = total(soup, "p.total-txt")
+        for a in soup.select('td.col-tit a[href^="javascript:bbsView"]'):
+            menu, number, _ = re.findall(r"'([A-Za-z0-9]+)'", a["href"])
+            url = at(
+                HIRA + "/rc/drug/insuadtcrtr/bbsView.do",
+                pgmid=menu,
+                brdScnBltNo=4,
+                brdBltNo=number,
+                isPopupYn="Y",
+            )
+            rows.append(
+                Entry(source, url, clean(a), day(clean(a.find_parent("tr").select_one("td.col-date"))))
+            )
+    elif source == "hira_drg":
         count = total(soup, ".total-txt")
         for a in soup.select("td.col-tit a[href]"):
             tr = a.find_parent("tr")

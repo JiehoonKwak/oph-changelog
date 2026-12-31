@@ -99,12 +99,23 @@ def _aliases(rows, children):
         key = item["published"], title, tuple(sorted(f["sha256"] for f in files))
         groups[key].append(item)
     for group in groups.values():
-        if len(group) == 2 and sum("/cms/" in x["url"] for x in group) == 1:
-            cms, board = sorted(group, key=lambda x: "/cms/" not in x["url"])
-            alias[cms["id"]] = board["id"]
-            other = {f["sha256"]: f["id"] for f in children[board["id"]]}
-            for f in children[cms["id"]]:
-                alias[f["id"]] = other[f["sha256"]]
+        # Two posts on the same board can be different notices, even with
+        # identical downloads. Only collapse mirrors across distinct boards.
+        boards = {
+            next((k for k in ("/bbsDummy.do", "/cms/", "/bbsView.do") if k in x["url"]), ""): x
+            for x in group
+        }
+        if len(group) < 2 or len(boards) != len(group) or "" in boards:
+            continue
+        board = boards.get("/bbsDummy.do") or boards.get("/cms/") or boards["/bbsView.do"]
+        other = {f["sha256"]: f["id"] for f in children[board["id"]]}
+        for mirror in group:
+            if mirror is board:
+                continue
+            alias[mirror["id"]] = board["id"]
+            for f in children[mirror["id"]]:
+                if len(other) == len(children[board["id"]]):
+                    alias[f["id"]] = other[f["sha256"]]
     for item in rows:
         if item["kind"] == "cached" and (key := live.get((canonical(item["url"]), item["sha256"]))):
             alias[item["id"]] = alias.get(key, key)
