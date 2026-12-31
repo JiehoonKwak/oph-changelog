@@ -904,6 +904,45 @@ def test_mfds_device_permit_modal_and_public_viewer(invoke, monkeypatch):
     assert report["candidates"][0]["sha256"]
 
 
+def test_bounded_permit_run_reaches_myopia_control_and_diagnostics_before_spectacles(invoke, monkeypatch):
+    feed = next(mfds_feeds("mfds_devices"))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    classes = [
+        ("A77010.01", "안경렌즈"),
+        ("A77010.03", "근시진행 억제용 안경렌즈"),
+        ("A28010.01", "틈새등 현미경"),
+    ]
+    calls = []
+
+    def fetch(url, **kwargs):
+        if url == feed.url(1):
+            rows = []
+            for n, (code, label) in enumerate(classes, 1):
+                cells = [""] * 27
+                cells[2] = f'<a data-meddevseq="{n}">{label}</a>'
+                cells[3], cells[7], cells[10], cells[11] = f"허가{n}", code, "2026-12-01", str(n)
+                rows.append(f'<tr id="itemTr_{n}">' + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+            return ('<p class="page">3건</p><table>' + "".join(rows) + "</table>").encode()
+        seq = kwargs["post_json"]["meddevItemSeq"]
+        calls.append(seq)
+        return json.dumps(
+            {
+                "mebItemInfo": {
+                    "meddevItemSeq": seq,
+                    "meddevItemNo": "허가" + seq,
+                    "permitDate": "2026-12-01",
+                }
+            }
+        ).encode()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", feed.source, "--max-documents", "2")
+    assert invoke("archive", *args)["sources"][feed.source]["inventory"] == {"ok": 2, "queued": 1}
+    assert calls == ["2", "3"]
+    assert invoke("archive", *args)["sources"][feed.source]["inventory"] == {"ok": 3}
+    assert calls == ["2", "3", "1"]
+
+
 def test_mfds_order_published_tabs_and_distinct_dates(invoke, monkeypatch):
     feed = next(mfds_feeds("mfds_changes"))
     monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
@@ -1160,10 +1199,24 @@ def test_expanded_drg_selection_reuses_same_day_inventory(invoke, monkeypatch):
 
 
 def test_known_notice_survives_a_nondescriptive_listing(invoke, monkeypatch):
+    from oph_changelog.archive.boards import landmarks
+    from oph_changelog.catalog import Catalog
+
     src = "mohw_notices"
     feed = next(collect.feeds(src, ""))
     landmark = Entry(src, at(MOHW, act="view", list_no=42), "42")
-    monkeypatch.setattr(collect, "landmarks", lambda _: [landmark])
+    catalog = Catalog.read()
+    qa = next(iter(catalog.artifacts.values())).model_copy(
+        update={
+            "source_id": "mohw",
+            "source_url": "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=42&seq=2",
+        }
+    )
+    catalog.artifacts = {"qa": qa}
+    monkeypatch.setattr(Catalog, "read", lambda: catalog)
+    known = [entry for entry in landmarks(src) if entry.id == landmark.id]
+    assert len(known) == 1
+    monkeypatch.setattr(collect, "landmarks", lambda _: known)
     items = (
         ministry_list(42, 43)
         .decode()

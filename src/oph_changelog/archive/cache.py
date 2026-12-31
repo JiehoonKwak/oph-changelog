@@ -8,16 +8,16 @@ from .extract import FORMATS
 from .store import Entry, canonical, digest, encode
 
 
+def ministry_number(parsed):
+    if parsed.hostname == "www.mohw.go.kr" and parsed.path in ("/boardDownload.es", "/board.es"):
+        params = parse_qs(parsed.query)
+        if params.get("bid") == ["0026"] and "list_no" in params:
+            return params["list_no"][0]
+
+
 def source_for(url, record, path):
     parsed = urlsplit(url)
-    if (
-        parsed.hostname == "www.mohw.go.kr"
-        and (
-            parsed.path == "/boardDownload.es"
-            or (parsed.path == "/board.es" and "list_no" in parse_qs(parsed.query))
-        )
-        and parse_qs(parsed.query).get("bid") == ["0026"]
-    ):
+    if ministry_number(parsed):
         source = "mohw_notices"
     elif parsed.hostname == "www.hira.or.kr" and (
         record.get("license_class") == "kogl_4_link_only"

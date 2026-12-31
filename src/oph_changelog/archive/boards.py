@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from ..catalog import Catalog
 from ..parsers.hira_html import parse_attachment, parse_case_index
 from ..signals import SOURCE_REGISTRY
+from .cache import ministry_number
 from .extract import clean, html, notice_numbers, terms
 from .store import Entry, canonical
 
@@ -162,8 +163,13 @@ def landmarks(source):
             meta={"locator": "p.10"},
         )
     if source == "mohw_notices":
-        for n in (343072, 346779, 346823):
-            yield Entry(source, at(MOHW, act="view", list_no=n), str(n))
+        # A Q&A cited in Gold can sit behind a generic listing with no eye terms.
+        numbers = {"343072", "346779", "346823"}
+        for artifact in Catalog.read().artifacts.values():
+            if number := ministry_number(urlsplit(artifact.source_url)):
+                numbers.add(number)
+        for number in sorted(numbers):
+            yield Entry(source, at(MOHW, act="view", list_no=number), number)
     if source == "mfds_drugs":
         # Systemic agents can have an ocular indication outside ATC S01.
         for artifact in Catalog.read().artifacts.values():

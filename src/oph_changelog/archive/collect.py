@@ -460,10 +460,18 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             return 5
         if row["id"] in pinned or row["kind"] in ("attachment", "label_history", "order_stage"):
             return 0
-        if "일자별" in row["title"] or (
-            source == "mfds_devices"
-            and re.search(r"인공\s*수정체|녹내장|각막|망막|유리체|누관", row["title"])
-        ):
+        if row["kind"] == "permit":
+            # Thousands of routine spectacle listings precede some diagnostic
+            # instruments. A77010.03 (myopia control) is a separate class.
+            info = json.loads(row["meta"])
+            if info.get("class") == "A77010.03" or re.search(
+                r"인공\s*수정체|녹내장|각막|망막|유리체|누관", row["title"]
+            ):
+                return 1
+            if info.get("class") in ("A76010", "A76010.01", "A77010", "A77010.01"):
+                return 3 if info.get("state") == "정상" else 4
+            return 2
+        if "일자별" in row["title"]:
             return 1
         if terms(row["title"]) or json.loads(row["meta"]).get("preview_matches"):
             return 2
