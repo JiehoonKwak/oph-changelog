@@ -3,6 +3,8 @@ subspecialty: cornea_external
 topic_id: cornea-external
 entity_ids:
   - disease:dry_eye
+  - proc:cosmetic_conjunctivectomy
+  - proc:investigational_eye_procedure
   - disease:mgd
   - drug:sodium_hyaluronate_eyedrop
   - drug:cyclosporine
@@ -109,6 +111,14 @@ DEWS III 치료 보고서는 건성안의 원인에 따라 치료법을 구분�
 2025년 12월 30일 공개된 6건은 모두 불인정됐다. 사례 1~3은 영상에서 결막이완을 확인하기 어려웠고, 사례 4는 충분한 약물치료를 입증할 기록이 없었다. 사례 5는 일부 결막이완이 보였지만 건성안 등 기저질환의 치료 기간이 부족했다. 사례 6은 확대한 사진에서 위아래 눈꺼풀 위치와 결막이완을 확인하기 어려웠고 약물치료 기록도 부족했다. {{cch-rf-criteria}}
 
 2023년 7월 1일부터 이 수술은 자534-2 결막성형술로 산정하며 급여횟수 안에서 수술당 치료재료 1개를 인정한다. 2026년과 2027년 1월 수가파일에서 결막성형술(S5346)은 2,640.71점이다. 전극 OCURF NEEDLE(I0810001)의 1개당 상한금액은 등재 당시 27,880원에서 2025년 4월 1일 28,410원, 2026년 4월 27일 28,970원으로 바뀌었다. {{cch-rf-criteria}} {{act-s5346-2027#cch-rf-criteria}} {{act-s5346-2026}} {{act-s5346-general-2027#act-s5346-2027-file}} {{material-i0810001-2023}} {{material-i0810001-2025}} {{material-i0810001-2026}}
+
+## 눈미백수술의 안전성 평가와 설명의무
+
+**시행중단명령**의 대상이 된 미백 목적 국소적 결막절제술은 기존 익상편 수술과 대상·목적·절제 범위가 달랐다. 대법원 2013두21120은 합병증과 재수술 조사 등 안전성 평가와 위해 예방의 공익을 고려하면 중단명령을 재량권 일탈·남용으로 단정하기 어렵다고 봤다. 명령을 취소한 원심을 파기환송한 사건으로, 결막이완증 고주파 수술의 산정 여부와는 별개다. {{cosmetic-conjunctivectomy-stop}}
+
+**임상시험 단계의 시술**이라면 통상적인 합병증과 함께 표준 치료에 비해 안전성과 유효성이 어느 정도 검증됐는지 설명해야 한다. 대법원 2014다22871은 눈미백수술의 검증 수준을 제대로 알았다면 환자가 시술을 받지 않았을 것이라는 원심 판단을 수긍했다. {{investigational-eye-consent#investigational-eye-consent-judgment}}
+
+같은 날 별도로 선고한 대법원 2013다89662에서도 치료비와 위자료를 인정한 원심이 확정됐다. 설명의무 위반을 이유로 재산상 손해까지 배상받으려면 그 위반이 치료상 주의의무 위반과 같게 볼 정도로 중대하고 손해와의 인과관계가 입증돼야 한다. {{investigational-eye-consent#investigational-eye-consent-companion}}
 
 ## 같은 V307이라도 다른 각막질환 등록 요건
 

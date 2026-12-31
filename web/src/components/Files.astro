@@ -1,5 +1,5 @@
 ---
-import { sourceNoticeLabel, rights, eventLabel, events, humanUrl } from "../data.js";
+import { sourceNoticeLabel, rights, eventLabel, events, humanUrl, courtDates } from "../data.js";
 const { files } = Astro.props;
 ---
 
@@ -14,7 +14,9 @@ const { files } = Astro.props;
           </a>
         </>
         <div>
-          {sourceNoticeLabel(a) || eventLabel(events[a.event_id]) + ", " + a.attribution}, {a.published_at}
+          {events[a.event_id].event_type === "court_ruling"
+            ? a.attribution + ", " + courtDates(a)
+            : (sourceNoticeLabel(a) || eventLabel(events[a.event_id]) + ", " + a.attribution) + ", " + a.published_at}
           {a.attachment_version > 1 && `, 첨부 버전 ${a.attachment_version}`}
         </div>
         <div>

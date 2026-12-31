@@ -145,7 +145,7 @@ function stageTag(e) {
               {e.summary && <p>{e.summary}</p>}
               {e.files.some((f) => f.published_at > issued_at) && (
                 <p class="meta">
-                  후속 자료{" "}
+                  {e.event_type === "court_ruling" ? "법원 게시" : "후속 자료"}{" "}
                   {Array.from(
                     new Set(
                       e.files

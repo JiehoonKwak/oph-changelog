@@ -4,6 +4,7 @@ import {
   entities,
   evidence,
   events,
+  courtDates,
   citationTargets,
   fileFor,
   sourcesFor,
@@ -41,6 +42,8 @@ function ruleHeading(rule, finding, listing) {
   const label = finding || (listing?.listed_ceiling_krw != null ? "약제 상한금액" : states[rule.status]);
   const primary = facts[0];
   const file = primary && fileFor(primary.evidence_id);
+  if (file && events[file.event_id].event_type === "court_ruling")
+    return courtDates(file);
   const reference = primary?.change_kind === "carry_forward" ||
     (file?.source_id === "hira" && file.artifact_role === "material_list");
   const date = rule.status === "verified"
