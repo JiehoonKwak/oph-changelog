@@ -492,6 +492,29 @@ def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tm
     assert all(not row["effective"] for row in candidates)
 
 
+def test_partial_restricted_casebook_keeps_the_hash_and_cues_without_copying(invoke, tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    original = cache / "casebook.zip"
+    private = "synthetic-restricted-body"
+    with ZipFile(original, "w") as bundle_file:
+        bundle_file.writestr("table.xlsx", workbook("각막", private))
+        bundle_file.writestr("unreadable.bin", b"unknown")
+    original.with_name("casebook.zip.url").write_text(HIRA + "/download.do?src=test&fnm=casebook.zip")
+    args = ("--source", "hira_case_reviews")
+    offline = ("--offline", "--cache-dir", str(cache))
+    result = invoke("archive", *args, *offline)
+    assert result["outcome"] == "coverage_gap"
+    assert result["sources"]["hira_case_reviews"]["extraction_gaps"] == 1
+    report = invoke("audit-gaps", *args)
+    (item,) = report["candidates"]
+    assert item["status"] == "metadata_only" and item["sha256"] == digest(original.read_bytes())
+    assert "각막" in item["signals"] and report["problems"][0]["error"] == "unknown_format"
+    assert not invoke("archive", *args, *offline)["versions_added"]
+    assert not (tmp_path / "local/objects").exists()
+    assert private.encode() not in (tmp_path / "local/archive.db").read_bytes()
+
+
 def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path, monkeypatch):
     source = "law_history"
     f = next(service_feeds(source))

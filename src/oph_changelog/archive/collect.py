@@ -17,7 +17,7 @@ from .boards import TABS, at, board_feeds, board_page, landmarks, posting, prior
 from .cache import cache_files, cached_originals
 from .extract import EXTRACTION_ERRORS, chunks, file_type, html, terms
 from .mfds import permit_claims
-from .store import canonical, digest, encode, now, open_archive
+from .store import canonical, digest, document_terms, encode, now, open_archive
 
 GROUPS = {
     "drg": ("hira_drg",),
@@ -365,19 +365,26 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
             raise ValueError("unexpected_attachment_body")
     # Public hearing forms contain session fields and may contain public comments.
     if item.source in RESTRICTED or (item.source == "mohw_hearings" and item.kind == "post"):
-        if fmt == "documentsafer":
-            item.meta["extraction_error"] = "protected_document"
-        elif item.kind != "post":
+        if item.kind != "post":
+            # A scanned page in a long casebook need not erase evidence that
+            # the file was retrieved. Keep cues and counts, never the text.
             item.meta.pop("extraction_error", None)
+            item.meta.pop("extraction_counts", None)
             errors = []
+            matches = set()
+            readable = False
             try:
-                item.meta["matches"] = sorted(
-                    {kw for _, text in chunks(raw, fmt, errors) for kw in terms(text)}
-                )
+                for locator, text in chunks(raw, fmt, errors):
+                    readable |= bool(text.strip())
+                    matches.update(document_terms(locator, text))
             except EXTRACTION_ERRORS as exc:
-                raise ValueError("unreadable_restricted_document") from exc
+                errors.append([fmt, type(exc).__name__])
+            if not readable and not errors:
+                errors.append([fmt, "no_text"])
+            item.meta["matches"] = sorted(matches)
             if errors:
-                raise ValueError("unreadable_restricted_document")
+                item.meta["extraction_error"] = errors[0][1]
+                item.meta["extraction_counts"] = dict(Counter(reason for _, reason in errors))
         store.version(item, digest(raw), origin, retrieved=at_time, status="metadata_only")
     else:
         sha = store.index(raw, fmt)
@@ -467,7 +474,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
         return 4
 
     pending = db.execute(
-        """SELECT * FROM inventory WHERE source=? AND status IN ('queued','failed')
+        """SELECT * FROM inventory WHERE source=? AND kind!='cached' AND status IN ('queued','failed')
                           ORDER BY rowid""",
         (source,),
     )
@@ -656,7 +663,9 @@ def collect(
                 if row["sha256"] == sha:
                     if row["status"] == "ok":
                         store.save(path.read_bytes())
-                    continue
+                    if row["status"] != "metadata_only" or not row["error"]:
+                        continue
+                    item = store.entry(row)
                 if (
                     not row["sha256"]
                     and cache[url]
