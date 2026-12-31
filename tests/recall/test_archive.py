@@ -634,10 +634,11 @@ def test_mfds_pagination_and_embedded_history():
         list(posting(drug, permit.replace(b">123<", b">124<")))
 
 
-def test_rhwp_body_and_tables_are_both_searchable(invoke, monkeypatch, tmp_path):
+@pytest.mark.parametrize("header", [b"\xd0\xcf\x11\xe0", b"HWP Document File V3.00 \x1a"])
+def test_rhwp_body_and_tables_are_both_searchable(invoke, monkeypatch, tmp_path, header):
     cache = tmp_path / "cache"
     cache.mkdir()
-    (cache / "test.hwp").write_bytes(b"\xd0\xcf\x11\xe0synthetic")
+    (cache / "test.hwp").write_bytes(header + b"synthetic")
     (cache / "test.hwp.url").write_text(
         "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=1&seq=2"
     )

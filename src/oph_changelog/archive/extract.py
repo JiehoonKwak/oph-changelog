@@ -263,6 +263,9 @@ def file_type(blob: bytes, title: str) -> str:
         return "image"
     if blob.startswith(b"%PDF-"):
         return "pdf"
+    # Older safety letters use the HWP 3.0 stream, before OLE containers.
+    if blob.startswith(b"HWP Document File V3.00"):
+        return "hwp"
     if re.search(rb"<HWPML(?:\s|>)", blob[:4096]) and blob.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(
         (b"<?xml", b"<!DOCTYPE HWPML", b"<HWPML")
     ):
