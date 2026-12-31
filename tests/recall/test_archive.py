@@ -1416,6 +1416,51 @@ def test_only_unmapped_pdf_characters_are_not_searchable_text(monkeypatch):
     assert list(chunks(pdf(), "pdf", [])) == [("ocr:p.1", "수정체")]
 
 
+def test_offline_ocr_keeps_native_text_and_resumes_only_the_missing_pages(tmp_path, monkeypatch):
+    from subprocess import TimeoutExpired
+    from unittest.mock import Mock
+
+    from oph_changelog.archive import extract, store
+
+    class Page(dict):
+        def extract_text(self):
+            return self.get("body", "")
+
+    pages = [Page(body="기준 제2024-1호"), *[Page({"/Resources": {"/XObject": True}}) for _ in range(3)]]
+    monkeypatch.setattr(extract, "PdfReader", lambda _: Mock(pages=pages))
+    monkeypatch.setattr(extract, "ocr_available", lambda: False)
+    item = Entry("hira_drg", HIRA + "/guide.pdf", "첨부", kind="attachment")
+    raw = pdf()
+    with open_archive(tmp_path, create=True) as archive:
+        with archive.db:
+            archive.register(item)
+            collect.read_document(archive, item, raw, "network")
+        seen = []
+
+        def recognize(body, page):
+            assert body == raw
+            seen.append(page)
+            if page == 3 and seen.count(3) == 1:
+                raise TimeoutExpired("tesseract", 90)
+            return f"각막 제2025-{page}호" if page != 4 else " "
+
+        monkeypatch.setattr(store, "ocr_available", lambda: True)
+        monkeypatch.setattr(extract, "ocr_available", lambda: True)
+        monkeypatch.setattr(extract, "_ocr", recognize)
+        for _ in range(3):
+            archive.retry_extraction(["hira_drg"])
+        assert sorted(seen) == [2, 3, 3, 4]
+        row = archive.db.execute("SELECT * FROM objects").fetchone()
+        assert row["indexed"] == 3 and json.loads(row["numbers"]) == ["2024-1"]
+        assert "ocr_unverified" in json.loads(row["matches"])
+        assert json.loads(row["errors"]) == [["p.4", "ocr_no_text"]]
+        assert sorted(x[0] for x in archive.db.execute("SELECT locator FROM documents")) == [
+            "ocr:p.2",
+            "ocr:p.3",
+            "p.1",
+        ]
+
+
 def test_hwpml_named_hwp_and_old_slides_in_a_mixed_bundle(monkeypatch):
     from oph_changelog.archive import extract
 

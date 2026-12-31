@@ -6,21 +6,25 @@ import os
 import re
 import sqlite3
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from hashlib import file_digest, sha256
+from itertools import batched
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .extract import (
     EXTRACTION_ERRORS,
+    OCR_RETRY,
     TERM_REVISION,
     chunks,
     file_type,
     notice_numbers,
     ocr_available,
+    recognize,
     terms,
 )
 
@@ -343,6 +347,10 @@ class Store:
             ),
         )
 
+    def _insert_text(self, sha, locator, body):
+        self.db.execute("INSERT INTO documents VALUES(?,?,?)", (sha, locator, body))
+        return document_terms(locator, body)
+
     def index(self, blob: bytes, fmt: str, *, retry=False) -> str:
         sha = self.save(blob)
         if not retry and self.db.execute("SELECT 1 FROM objects WHERE sha256=?", (sha,)).fetchone():
@@ -352,9 +360,8 @@ class Store:
             for locator, body in chunks(blob, fmt, errors):
                 if not body.strip():
                     continue
-                self.db.execute("INSERT INTO documents VALUES(?,?,?)", (sha, locator, body))
+                matches.update(self._insert_text(sha, locator, body))
                 count += 1
-                matches.update(document_terms(locator, body))
                 if "ocr:" not in locator:
                     numbers.update(notice_numbers(body))
         except EXTRACTION_ERRORS as exc:
@@ -399,9 +406,47 @@ class Store:
                 [(encode(sorted(hits)), TERM_REVISION, sha) for sha, hits in pending.items()],
             )
 
+    def _recover_scans(self, pending):
+        # Only rasterisation and recognition run concurrently. One bounded
+        # batch in memory, a single SQLite writer and a checkpoint per batch.
+        def pages():
+            for sha, locators in pending.items():
+                path = self.path(sha)
+                if path.is_file() and digest(raw := path.read_bytes()) == sha:
+                    for loc in locators:
+                        yield sha, loc, raw
+
+        def read(job):
+            sha, loc, raw = job
+            body, error = recognize(raw, None if loc == "image" else int(loc.removeprefix("p.")))
+            return sha, loc, body, error
+
+        workers = min(5, os.cpu_count() or 1)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Dense drug sheets take much longer than blank pages. Queue a
+            # few pages per worker without loading the whole archive at once.
+            for batch in batched(pages(), workers * 4):
+                results = list(pool.map(read, batch))
+                with self.db:
+                    for sha, loc, body, error in results:
+                        errors, matches = self.db.execute(
+                            "SELECT errors,matches FROM objects WHERE sha256=?", (sha,)
+                        ).fetchone()
+                        remaining = [e for e in json.loads(errors) if e[0] != loc]
+                        signals = set(json.loads(matches))
+                        if error:
+                            remaining.append([loc, error])
+                        else:
+                            signals.update(self._insert_text(sha, "ocr:" + loc, body))
+                        self.db.execute(
+                            "UPDATE objects SET errors=?,matches=?,indexed=indexed+? WHERE sha256=?",
+                            (encode(remaining), encode(sorted(signals)), int(not error), sha),
+                        )
+
     def retry_extraction(self, sources):
         """Recover local dependency failures without downloading a second copy."""
         pending = {}
+        images = {}
         partial = []
         for sha, fmt, count, issues, title, upgrade in self.db.execute(
             """SELECT o.sha256,o.format,o.indexed,o.errors,min(i.title),
@@ -414,6 +459,19 @@ class Store:
                AND i.source IN (SELECT value FROM json_each(?)) GROUP BY o.sha256""",
             (encode(sources),),
         ):
+            failures = json.loads(issues)
+            if (
+                fmt in ("pdf", "image")
+                and failures
+                and ocr_available()
+                and all(
+                    reason in OCR_RETRY or reason in ("ocr_no_text", "unmapped_glyph")
+                    for _, reason in failures
+                )
+            ):
+                if pages := [loc for loc, reason in failures if reason in OCR_RETRY]:
+                    images[sha] = pages
+                continue
             # An unflagged PDF with replacement characters predates page-level
             # recovery. A second failure is recorded as unmapped_glyph.
             if (
@@ -433,13 +491,15 @@ class Store:
                         "unknown_format",
                         "ValueError",
                     )
-                    or (reason in ("image_only", "no_text") and ocr_available())
-                    for _, reason in json.loads(issues)
+                    or ((reason in OCR_RETRY or reason == "no_text") and ocr_available())
+                    for _, reason in failures
                 )
             ):
                 pending[sha] = ("label_history" if upgrade else fmt, count, title)
                 if count:
                     partial.append(sha)
+        if images:
+            self._recover_scans(images)
         # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single
         # pass. A page of only replacement characters has no text to preserve.
         spans = {}

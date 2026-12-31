@@ -391,6 +391,22 @@ def _ocr(blob, page=None):
     ).decode()
 
 
+OCR_RETRY = {"image_only", "ocr_timeout", "ocr_failed"}
+
+
+def recognize(blob, page=None):
+    """Keep a failed scan local to its page, even in a long casebook."""
+    if not ocr_available():
+        return "", "image_only"
+    try:
+        text = _ocr(blob, page)
+    except subprocess.TimeoutExpired:
+        return "", "ocr_timeout"
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return "", "ocr_failed"
+    return (text, None) if text.strip() else ("", "ocr_no_text")
+
+
 def _members(blob, fmt):
     if fmt == "zip":
         with ZipFile(BytesIO(blob), metadata_encoding="cp949") as bundle:
@@ -581,17 +597,17 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                 )
             ):
                 # Some scanned notices draw all glyphs as paths, with no XObjects.
-                if not ocr_available():
-                    errors.append([f"{prefix}p.{n}", "image_only"])
-                elif (recognized := _ocr(blob, n)).strip():
-                    yield f"{prefix}ocr:p.{n}", recognized
+                recognized, error = recognize(blob, n)
+                if error:
+                    errors.append([f"{prefix}p.{n}", error])
                 else:
-                    errors.append([f"{prefix}p.{n}", "no_text"])
+                    yield f"{prefix}ocr:p.{n}", recognized
     elif fmt == "image":
-        if ocr_available():
-            yield prefix + "ocr:image", _ocr(blob)
+        recognized, error = recognize(blob)
+        if error:
+            errors.append([prefix + "image", error])
         else:
-            errors.append([prefix + "image", "image_only"])
+            yield prefix + "ocr:image", recognized
     elif fmt == "json":
         # Index permit fields, not company contacts or incident reports.
         fields = json.loads(blob)["mebItemInfo"]
