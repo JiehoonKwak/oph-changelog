@@ -269,12 +269,14 @@ class Store:
             "SELECT 1 FROM scans WHERE source=? AND status!='complete'", (source,)
         ).fetchone():
             return
+        # In the anti-join SQLite otherwise prefers the covering primary key
+        # and scans a whole master (hundreds of thousands of rows) per item.
         result = self.db.execute(
             """UPDATE inventory AS i SET status='prior_only'
             WHERE i.source=? AND i.status!='prior_only'
               AND EXISTS (SELECT 1 FROM members m WHERE m.source=i.source AND m.id=i.id)
               AND NOT EXISTS (
-                SELECT 1 FROM members m JOIN scans s USING(source,partition,started)
+                SELECT 1 FROM members m INDEXED BY observed JOIN scans s USING(source,partition,started)
                 WHERE m.source=i.source AND m.id=i.id)""",
             (source,),
         )
