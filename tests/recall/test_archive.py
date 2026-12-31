@@ -1400,6 +1400,22 @@ def test_outline_pdf_without_embedded_images_has_a_visible_ocr_gap(monkeypatch):
     assert list(chunks(raw, "pdf", [])) == [("ocr:p.1", "outline 1")]
 
 
+def test_only_unmapped_pdf_characters_are_not_searchable_text(monkeypatch):
+    from unittest.mock import Mock
+
+    from oph_changelog.archive import extract
+
+    # Some pages draw all Korean text as outlines and return replacement
+    # characters separated by whitespace from a fallback font.
+    page = Mock()
+    page.extract_text.return_value = "\ufffd \n\ufffd"
+    monkeypatch.setattr(extract, "PdfReader", lambda _: Mock(pages=[page]))
+    monkeypatch.setattr(extract, "_poppler_text", lambda *_: "\f")
+    monkeypatch.setattr(extract, "ocr_available", lambda: True)
+    monkeypatch.setattr(extract, "_ocr", lambda *_: "수정체")
+    assert list(chunks(pdf(), "pdf", [])) == [("ocr:p.1", "수정체")]
+
+
 def test_hwpml_named_hwp_and_old_slides_in_a_mixed_bundle(monkeypatch):
     from oph_changelog.archive import extract
 

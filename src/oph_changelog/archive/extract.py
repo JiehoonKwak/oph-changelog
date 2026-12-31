@@ -564,17 +564,21 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                             text = other
                     except (FileNotFoundError, subprocess.SubprocessError) as exc:
                         errors.append([f"{prefix}p.{n}", type(exc).__name__])
-            if text.strip():
-                # A malformed ToUnicode map can yield lone UTF-16 surrogates.
-                # SQLite cannot store them. Preserve the missing glyph's position.
-                text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+            # A malformed ToUnicode map can yield lone UTF-16 surrogates.
+            # A page of only replacement characters still needs OCR.
+            text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+            if text.replace("\ufffd", "").strip():
                 if "\ufffd" in text:
                     errors.append([f"{prefix}p.{n}", "unmapped_glyph"])
                 yield f"{prefix}p.{n}", text
-            elif ("/Resources" in page and page["/Resources"].get("/XObject")) or (
-                "/Contents" in page
-                and (stream := page.get_contents()) is not None
-                and stream.get_data().strip()
+            elif (
+                text.strip()
+                or ("/Resources" in page and page["/Resources"].get("/XObject"))
+                or (
+                    "/Contents" in page
+                    and (stream := page.get_contents()) is not None
+                    and stream.get_data().strip()
+                )
             ):
                 # Some scanned notices draw all glyphs as paths, with no XObjects.
                 if not ocr_available():

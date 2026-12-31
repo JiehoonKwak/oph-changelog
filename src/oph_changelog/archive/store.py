@@ -440,13 +440,15 @@ class Store:
                 pending[sha] = ("label_history" if upgrade else fmt, count, title)
                 if count:
                     partial.append(sha)
-        # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single pass.
+        # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single
+        # pass. A page of only replacement characters has no text to preserve.
         spans = {}
         if partial:
             spans = {
-                sha: (a, b)
-                for sha, a, b in self.db.execute(
-                    """SELECT sha256,min(rowid),max(rowid) FROM documents
+                sha: (a, b, readable)
+                for sha, a, b, readable in self.db.execute(
+                    """SELECT sha256,min(rowid),max(rowid),
+                          sum(trim(body,char(65533,9,10,12,13,32))!='') FROM documents
                    WHERE sha256 IN (SELECT value FROM json_each(?)) GROUP BY sha256""",
                     (encode(partial),),
                 )
@@ -457,9 +459,10 @@ class Store:
                 continue
             with self.db:
                 if sha in spans:
+                    start, end, count = spans[sha]
                     self.db.execute(
                         "DELETE FROM documents WHERE rowid BETWEEN ? AND ? AND sha256=?",
-                        (*spans[sha], sha),
+                        (start, end, sha),
                     )
                 self.index(raw, file_type(raw, title) if fmt == "hwp" else fmt, retry=True)
                 if (
