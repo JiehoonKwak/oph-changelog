@@ -407,26 +407,35 @@ class Store:
             """SELECT o.sha256,o.format,o.indexed,o.errors,min(i.title),
                       max(i.kind='label_history' AND o.format='html') FROM objects o
                JOIN inventory i USING(sha256)
-               WHERE (o.errors!='[]' OR (i.kind='label_history' AND o.format='html'))
+               WHERE (o.errors!='[]' OR (i.kind='label_history' AND o.format='html')
+                   OR (o.format='pdf' AND o.sha256 IN (
+                       SELECT sha256 FROM documents
+                       WHERE locator GLOB 'p.[0-9]*' AND instr(body,char(65533)))))
                AND i.source IN (SELECT value FROM json_each(?)) GROUP BY o.sha256""",
             (encode(sources),),
         ):
-            if upgrade or any(
-                reason
-                in (
-                    "DependencyError",
-                    "FileNotFoundError",
-                    "TimeoutExpired",
-                    "CalledProcessError",
-                    "CalamineError",
-                    "PdfReadError",
-                    "UnicodeEncodeError",
-                    "LimitReachedError",
-                    "unknown_format",
-                    "ValueError",
+            # An unflagged PDF with replacement characters predates page-level
+            # recovery. A second failure is recorded as unmapped_glyph.
+            if (
+                upgrade
+                or issues == "[]"
+                or any(
+                    reason
+                    in (
+                        "DependencyError",
+                        "FileNotFoundError",
+                        "TimeoutExpired",
+                        "CalledProcessError",
+                        "CalamineError",
+                        "PdfReadError",
+                        "UnicodeEncodeError",
+                        "LimitReachedError",
+                        "unknown_format",
+                        "ValueError",
+                    )
+                    or (reason in ("image_only", "no_text") and ocr_available())
+                    for _, reason in json.loads(issues)
                 )
-                or (reason in ("image_only", "no_text") and ocr_available())
-                for _, reason in json.loads(issues)
             ):
                 pending[sha] = ("label_history" if upgrade else fmt, count, title)
                 if count:

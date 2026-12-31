@@ -1174,6 +1174,39 @@ def test_unmapped_pdf_glyph_retains_the_rest_of_the_page_and_later_pages(tmp_pat
         assert json.loads(errors) == [["p.1", "unmapped_glyph"]]
 
 
+def test_offline_recovers_silent_pdf_digit_loss_from_the_same_bytes(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from oph_changelog.archive import extract
+
+    # KSCms-UHC can produce plausible Korean prose with all digits lost.
+    page = Mock()
+    page.extract_text.return_value = "코드 \ufffd\ufffd"
+    monkeypatch.setattr(extract, "PdfReader", lambda _: Mock(pages=[page]))
+    item = Entry(
+        "mfds_drugs", "https://nedrug.mfds.go.kr/cmn/edms/down/X", "허가서.pdf", kind="attachment"
+    )
+    body = pdf()
+    with open_archive(tmp_path, create=True) as store:
+        with store.db:
+            store.register(item)
+            monkeypatch.setattr(extract.subprocess, "check_output", Mock(side_effect=FileNotFoundError))
+            collect.read_document(store, item, body, "network")
+            assert store.db.execute("SELECT body FROM documents").fetchone()[0] == "코드 \ufffd\ufffd"
+            # Previous indexes did not report the reader's silent substitution.
+            store.db.execute("UPDATE objects SET errors='[]'")
+        reader = Mock(return_value="코드 42".encode())
+        monkeypatch.setattr(extract.subprocess, "check_output", reader)
+        for _ in range(2):
+            store.retry_extraction(["mfds_drugs"])
+        reader.assert_called_once()
+        assert reader.call_args.kwargs["input"] == body
+        assert [tuple(r) for r in store.db.execute("SELECT sha256,body FROM documents")] == [
+            (digest(body), "코드 42")
+        ]
+        assert store.db.execute("SELECT errors FROM objects").fetchone()[0] == "[]"
+
+
 def test_extensionless_word_document_does_not_go_to_the_hwp_reader(monkeypatch):
     from olefile import OleFileIO
 

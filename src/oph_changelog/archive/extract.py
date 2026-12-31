@@ -354,6 +354,15 @@ def ocr_available():
     return {b"kor", b"eng"}.issubset(languages.stdout.splitlines())
 
 
+def _poppler_text(blob, n):
+    return subprocess.check_output(
+        ["pdftotext", "-layout", "-f", str(n), "-l", str(n), "-", "-"],
+        input=blob,
+        timeout=60,
+        stderr=subprocess.DEVNULL,
+    ).decode(errors="replace")
+
+
 def _ocr(blob, page=None):
     # Rasterise one page at a time. Retain the original, never an OCR-derived PDF.
     if page:
@@ -544,12 +553,17 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
             except PyPdfError:
                 # Some safety letters exceed pypdf's per-stream token limit.
                 # Use a separate local reader for that page; keep pypdf's limits.
-                text = subprocess.check_output(
-                    ["pdftotext", "-layout", "-f", str(n), "-l", str(n), "-", "-"],
-                    input=blob,
-                    timeout=60,
-                    stderr=subprocess.DEVNULL,
-                ).decode(errors="replace")
+                text = _poppler_text(blob, n)
+            else:
+                # Unsupported CMaps can silently replace all digits. If the
+                # second reader is unavailable, retain the partially readable page.
+                if "\ufffd" in text:
+                    try:
+                        other = _poppler_text(blob, n)
+                        if other.strip() and "\ufffd" not in other:
+                            text = other
+                    except (FileNotFoundError, subprocess.SubprocessError) as exc:
+                        errors.append([f"{prefix}p.{n}", type(exc).__name__])
             if text.strip():
                 # A malformed ToUnicode map can yield lone UTF-16 surrogates.
                 # SQLite cannot store them. Preserve the missing glyph's position.
