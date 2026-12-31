@@ -450,7 +450,7 @@ def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path,
         assert "target=eflaw" in url
         stamp = parse_qs(urlsplit(url).query)["efYd"][0]
         return f"""<법령><기본정보><공포일자>20250321</공포일자><공포번호>00011</공포번호>
-        <시행일자>{stamp}</시행일자></기본정보><조문>안과</조문></법령>""".encode()
+        <법령명_한글>예시법</법령명_한글><시행일자>{stamp}</시행일자></기본정보><조문>안과</조문></법령>""".encode()
 
     monkeypatch.setattr(signals, "fetch_bytes", fetch)
     report = invoke("archive", "--source", source)
@@ -476,6 +476,26 @@ def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path,
     assert annex.url == "https://www.law.go.kr/flDownload.do?flSeq=11" and annex.parent == legal.id
     with pytest.raises(ValueError, match="wrong_rule_version"):
         list(law_document(legal, xml.replace(b">9<", b">8<")))
+
+
+def test_joint_ministerial_decree_requires_both_promulgation_numbers():
+    decree = Entry(
+        "law_history",
+        "https://www.law.go.kr/DRF/lawService.do?MST=4",
+        "합동 규칙",
+        "2021-01-01",
+        "2021-02-01",
+        "law",
+        meta={"number": "제 00009,00017호"},
+    )
+    raw = """<법령><기본정보><법령명_한글>합동 규칙</법령명_한글><공포번호>9</공포번호>
+        <공포일자>20210101</공포일자><시행일자>20210201</시행일자>
+        <공동부령정보><공동부령><공포번호>17</공포번호></공동부령></공동부령정보>
+        </기본정보></법령>""".encode()
+    assert list(law_document(decree, raw)) == []
+    for mismatch in (raw.replace(b">17<", b">18<"), raw.replace("합동".encode(), "다른".encode())):
+        with pytest.raises(ValueError, match="wrong_law_version"):
+            list(law_document(decree, mismatch))
 
 
 def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monkeypatch):

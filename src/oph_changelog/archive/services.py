@@ -285,14 +285,20 @@ def service_page(feed, raw):
 def law_document(item, raw):
     root = ET.fromstring(raw)
     if item.source == "law_history":
+        # A joint ministerial decree lists comma-separated numbers. XML
+        # separates the issuing ministry from its co-issuers.
+        expected = [int(n) for n in re.findall(r"\d+", item.meta["number"])]
+        issued = root.findall("기본정보/공포번호") + root.findall(
+            "기본정보/공동부령정보/공동부령/공포번호"
+        )
         if (
             root.tag != "법령"
+            or not expected
+            or [int(n.text) for n in issued if n.text] != expected
+            or root.findtext("기본정보/법령명_한글", "").split() != item.title.split()
             or day(root.findtext("기본정보/공포일자")) != item.published
             or day(root.findtext("기본정보/시행일자")) != item.effective
         ):
-            raise ValueError("wrong_law_version")
-        number = re.sub(r"\D", "", item.meta["number"]).lstrip("0")
-        if (root.findtext("기본정보/공포번호") or "").lstrip("0") != number:
             raise ValueError("wrong_law_version")
     elif root.findtext("행정규칙기본정보/행정규칙일련번호") != item.meta["serial"]:
         raise ValueError("wrong_rule_version")
