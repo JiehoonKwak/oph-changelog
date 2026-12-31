@@ -42,7 +42,8 @@ INDICATIONS = (
     "눈꺼풀",
     "안질환",
 )
-# Search the device item class, not just products already in the public ledger.
+# Device classes are distinct from indications. For strabismus use
+# 의료용입체경 (A28050.01). A class search for 사시 matches 검사시약 and 검사시스템.
 DEVICE_CLASSES = (
     "인공수정체",
     "녹내장",
@@ -70,7 +71,6 @@ DEVICE_CLASSES = (
     "동공",
     "결막",
     "공막",
-    "사시",
     "약시",
     "시신경",
     "수정체",
@@ -238,8 +238,6 @@ def mfds_page(feed, raw):
             if seq != cols[11] or not seq:
                 raise ValueError("permit_id_mismatch")
             url = at(DEVICE + "/search/data/MNU20237", itemNoFullname=cols[3])
-            # Searching 사시 also returns thousands of unrelated 검사시약.
-            relevant = feed.part != "사시" or "사시" in re.sub(r"검사\s*시약", "", cols[2])
             entries.append(
                 Entry(
                     source,
@@ -249,7 +247,7 @@ def mfds_page(feed, raw):
                     kind="permit",
                     meta={
                         "key": seq,
-                        "ophthalmic": relevant,
+                        "ophthalmic": True,
                         "permit": cols[3],
                         "state": cols[5],
                         "ended": cols[6],

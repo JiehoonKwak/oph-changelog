@@ -250,7 +250,7 @@ async def scan(store, client, feed, today, limit, refresh, pinned, linked_codes)
             == today
         ):
             return
-        if prev["status"] == "complete" or prev["error"] in (
+        if prev["status"] in ("complete", "prior_only") or prev["error"] in (
             "inventory_changed",
             "duplicate_page",
         ):
@@ -560,10 +560,11 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh, lin
                 for entry in pinned.values():
                     if not store.db.execute("SELECT 1 FROM inventory WHERE id=?", (entry.id,)).fetchone():
                         store.register(entry)
-            for feed in feeds(source, today):
+            plan = list(feeds(source, today))
+            for feed in plan:
                 await scan(store, client, feed, today, max_pages, refresh, pinned, linked_codes)
             with store.db:
-                store.reconcile(source)
+                store.reconcile(source, [feed.part for feed in plan])
             await download(store, client, source, cache, max_documents, refresh, pinned)
             # Several public services share a host but have separate quotas.
             # Include retries and failed responses, not only committed pages.
@@ -714,10 +715,12 @@ def coverage(db, selected):
     result = {}
     today = datetime.now(signals.KST).date().isoformat()
     for src in selected:
-        scans = [
-            dict(r) for r in db.execute("SELECT * FROM scans WHERE source=? ORDER BY partition", (src,))
-        ]
         expected = {feed.part for feed in feeds(src, today)}
+        scans = [
+            dict(r)
+            for r in db.execute("SELECT * FROM scans WHERE source=? ORDER BY partition", (src,))
+            if r["partition"] in expected and r["status"] != "prior_only"
+        ]
         missing = sorted(expected - {row["partition"] for row in scans})
         counts = dict(
             db.execute(

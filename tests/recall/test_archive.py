@@ -310,7 +310,8 @@ def test_changed_listing_rechecks_same_annex_url_and_preserves_history(invoke, m
     assert after == invoke("audit-gaps", *args, "--manifest")
 
 
-def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch):
+@pytest.mark.parametrize("replace_query", [False, True])
+def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch, replace_query):
     source = "mohw_notices"
     feed = Feed(source, "part", MOHW, 1, pagination="nPage")
     monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
@@ -341,7 +342,16 @@ def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch):
     assert invoke("archive", *args)["outcome"] == "updated"
     assert calls[feed.url(1)] == 1 and invoke("archive", *args)["outcome"] == "no_change"
     mode = "empty"
-    report = invoke("archive", *args, "--refresh")
+    if replace_query:
+        # Historic page memberships must not keep obsolete candidates current.
+        replacement = Feed(source, "new", MOHW, 1, pagination="nPage")
+        monkeypatch.setattr(collect, "feeds", lambda *_: [replacement])
+        report = invoke("archive", *args)
+        assert [s["partition"] for s in report["sources"][source]["partitions"]] == ["new"]
+        scans = [r for r in invoke("audit-gaps", *args[:2], "--manifest") if r["record"] == "scan"]
+        assert {r["partition"]: r["status"] for r in scans} == {"new": "complete", "part": "prior_only"}
+    else:
+        report = invoke("archive", *args, "--refresh")
     assert report["sources"][source]["inventory"] == {"prior_only": 2}
     assert report["outcome"] == "updated"
     assert len(invoke("audit-gaps", "--source", source, "--search", "망막")["search_hits"]) == 2
@@ -765,9 +775,6 @@ def test_mfds_device_permit_modal_and_public_viewer(invoke, monkeypatch):
     report = invoke("audit-gaps", *args)
     assert report["problems"][0]["error"] == "permit_id_mismatch"
     assert report["candidates"][0]["sha256"]
-    assay = next(f for f in mfds_feeds(feed.source) if f.part == "사시")
-    _, items = mfds_page(assay, listing.replace("인공수정체", "감염체검사시약").encode())
-    assert not items[0].meta["ophthalmic"]
 
 
 def test_mfds_order_published_tabs_and_distinct_dates(invoke, monkeypatch):
@@ -1084,6 +1091,7 @@ def test_device_class_names_in_permit_searches_and_spaced_annexes():
     from oph_changelog.archive.extract import terms
 
     names = (
+        "의료용 입체경",
         "검영기",
         "쉬머 스트립",
         "틈새등 현미경",
@@ -1097,6 +1105,9 @@ def test_device_class_names_in_permit_searches_and_spaced_annexes():
         assert any(term in name.replace(" ", "") for term in queries)
         assert terms(name)
     assert not terms("임상화학 검사시약")
+    for unrelated in ("감염체검사시약", "후두성능검사시스템"):
+        assert not any(term in unrelated for term in queries)
+    assert any(f.params.get("eeDocData") == "사시" for f in mfds_feeds("mfds_drugs"))
 
 
 def test_korean_homographs_in_billing_codes_and_regulations():

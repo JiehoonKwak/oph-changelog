@@ -263,10 +263,19 @@ class Store:
         )
         self.changes += result.rowcount
 
-    def reconcile(self, source):
+    def reconcile(self, source, partitions):
         """Retain missing listings as history, never interpret a failed feed as a withdrawal."""
+        if not partitions:
+            return
+        # A replaced query must not keep items in today's queue. Keep its
+        # receipts, including failures, in the private manifest.
+        self.db.execute(
+            """UPDATE scans SET status='prior_only' WHERE source=? AND status!='prior_only'
+               AND partition NOT IN (SELECT value FROM json_each(?))""",
+            (source, encode(partitions)),
+        )
         if self.db.execute(
-            "SELECT 1 FROM scans WHERE source=? AND status!='complete'", (source,)
+            "SELECT 1 FROM scans WHERE source=? AND status NOT IN ('complete','prior_only')", (source,)
         ).fetchone():
             return
         # In the anti-join SQLite otherwise prefers the covering primary key
@@ -277,7 +286,7 @@ class Store:
               AND EXISTS (SELECT 1 FROM members m WHERE m.source=i.source AND m.id=i.id)
               AND NOT EXISTS (
                 SELECT 1 FROM members m INDEXED BY observed JOIN scans s USING(source,partition,started)
-                WHERE m.source=i.source AND m.id=i.id)""",
+                WHERE m.source=i.source AND m.id=i.id AND s.status='complete')""",
             (source,),
         )
         self.changes += result.rowcount
