@@ -671,6 +671,49 @@ def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path,
         list(law_document(legal, xml.replace(b">9<", b">8<")))
 
 
+@pytest.mark.parametrize("limited", [False, True])
+def test_empty_statute_files_do_not_block_rule_history_but_rate_limits_do(
+    invoke, tmp_path, monkeypatch, limited
+):
+    # Both services use the same portal. Some versions have a working HWP
+    # but the paired PDF link consistently returns a zero-byte response.
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        for n in range(3):
+            url = f"https://www.law.go.kr/LSW/flDownload.do?flSeq={n}"
+            store.register(Entry("law_history", url, "별표.pdf", kind="attachment"))
+    feed = next(service_feeds("law_admrul_api"))
+    monkeypatch.setattr(collect, "feeds", lambda s, _: [feed] if s == feed.source else [])
+    monkeypatch.setattr(signals, "_env", lambda _: "test-only-key")
+
+    def fetch(url, **_):
+        if "flDownload" in url:
+            if limited:
+                raise signals._HttpFailure(22, 429, "limited")
+            return b""
+        if "lawSearch" in url:
+            return """<result><resultCode>00</resultCode><totalCnt>1</totalCnt><admrul>
+              <행정규칙일련번호>81</행정규칙일련번호><행정규칙명>시력 기준</행정규칙명>
+              <발령일자>20181201</발령일자><시행일자>20190101</시행일자>
+              <발령번호>제11호</발령번호><현행연혁구분>연혁</현행연혁구분>
+              </admrul></result>""".encode()
+        assert parse_qs(urlsplit(url).query)["ID"] == ["81"]
+        return """<규칙><행정규칙기본정보><행정규칙일련번호>81</행정규칙일련번호>
+            </행정규칙기본정보></규칙>""".encode()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    result = invoke("archive", "--source", "law")
+    assert result["outcome"] == "coverage_gap"
+    rule = result["sources"][feed.source]
+    if limited:
+        assert result["requests_by_source"][feed.source] == 0
+        assert rule["partitions"][0]["error"] == "source_paused"
+    else:
+        assert result["sources"]["law_history"]["failures"] == {"empty_response": 3}
+        assert result["requests_by_source"][feed.source] == 2
+        assert rule["complete"] and rule["inventory"] == {"ok": 1}
+        assert rule["partitions"][0]["oldest"] == "2018-12-01"
+
+
 def test_joint_ministerial_decree_requires_both_promulgation_numbers():
     decree = Entry(
         "law_history",

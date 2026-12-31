@@ -95,7 +95,8 @@ class Client:
         self.slots = slots
         self.last = 0
         self.requests = Counter()
-        self.unavailable = Counter()
+        self.failures = Counter()
+        self.rate_limited = set()
 
     async def get(self, url, credential="", *, post_json=None, referer=None):
         # A portal's rate limit should not occupy another portal's network slot.
@@ -107,7 +108,7 @@ class Client:
     def fetch(self, url, credential, post_json=None, referer=None):
         canonical(url)
         host = urlsplit(url).hostname
-        if self.unavailable[host] >= 3:
+        if host in self.rate_limited or self.failures[host] >= 3:
             raise ValueError("source_paused")
         token = None
         if credential:
@@ -136,7 +137,7 @@ class Client:
                 # HIRA reports a busy pool with HTTP 200 and application code 99.
                 if credential == "DATA_GO_KR_KEY" and b"<resultCode>99</resultCode>" in raw:
                     raise ValueError("service_busy")
-                self.unavailable[host] = 0
+                self.failures[host] = 0
                 return raw
             except (signals._HttpFailure, ValueError) as exc:
                 status = getattr(exc, "status", 0)
@@ -146,10 +147,12 @@ class Client:
                     timeout = 300
                 if status in (400, 401, 403, 404, 410):
                     if status in (401, 403):
-                        self.unavailable[host] += 1
+                        self.failures[host] += 1
                     raise
                 if attempt == 2:
-                    self.unavailable[host] += 3 if status == 429 else 1
+                    if status == 429:
+                        self.rate_limited.add(host)
+                    self.failures[host] += 1
                     raise
                 time.sleep((30 if getattr(exc, "status", 0) == 429 else 3) * 2**attempt)
 
@@ -583,6 +586,9 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh, lin
     async def publisher(sources):
         client = Client(slots)
         for source in sources:
+            # Broken files stop their own source. Keep the publisher's
+            # pacing and explicit HTTP 429 backoff across sibling services.
+            client.failures.clear()
             before = client.requests.total()
             pinned = {entry.id: entry for entry in landmarks(source)}
             if max_pages:
