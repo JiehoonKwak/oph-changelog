@@ -31,7 +31,7 @@ For new or changed download links, use the [attachment check](features/README.md
 
 - Covers: `web/**`, `content/**`, `data/**` @ 324ea5e
 - Tier: render
-- Positive control: `uv run oph compile && (cd web && npm run build && npm run test:ui)` builds all 12 static Astro routes and passes Playwright across `1440px` and `390px` in light and dark themes with zero console/page errors, zero horizontal overflow, accurate `as-of`/`known-at` transitions, DRG fee table/chart accuracy (`1,037,190`), and clickable precedent citation anchors.
+- Positive control: `(cd web && npm run build && npm run test:ui)` (after `uv run oph compile` above) builds all 12 static Astro routes and passes Playwright across `1440px` and `390px` in light and dark themes with zero console/page errors, zero horizontal overflow, accurate `as-of`/`known-at` transitions, DRG fee table/chart accuracy (`1,037,190`), and clickable precedent citation anchors.
 - Negative control: Simulated `upstream-failure` in a clean worktree (`test_real_cli_clean_checkout_with_baseline_and_astro_failure_render`) rejects compilation without `--baseline` and renders visible `수집 실패` + `시도` status on `/sources/index.html` with `--baseline`.
 
 ## 4. Feature Map & Controls

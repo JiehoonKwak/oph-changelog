@@ -12,7 +12,14 @@ from .compile_db import DB, as_of, compile_db, delta, populate, readonly
 from .freshness import SOURCES_PATH, check_sources
 from .models import Specialty, Tier
 from .personal_overlay import personal_query
-from .signals import SOURCE_REGISTRY, diff_clauses, fetch_signals, parse_notice
+from .signals import (
+    DEFAULT_MAX_PAGES,
+    DEFAULT_OVERLAP_DAYS,
+    SOURCE_REGISTRY,
+    diff_clauses,
+    fetch_signals,
+    parse_notice,
+)
 from .verify import (
     MAX_WRITES,
     check_cache,
@@ -67,7 +74,7 @@ def _parser():
     fetch.add_argument(
         "--since",
         type=date.fromisoformat,
-        help="Cutoff date YYYY-MM-DD (default: 14 days ago)",
+        help="Cutoff date YYYY-MM-DD (overrides per-source checkpoint when set; default: checkpoint - overlap or 14 days ago)",
     )
     fetch.add_argument(
         "--sources",
@@ -76,6 +83,38 @@ def _parser():
     )
     fetch.add_argument("--timeout", type=float, default=20.0)
     fetch.add_argument("--out", type=Path, help="Optional JSON output file path")
+    fetch.add_argument(
+        "--state",
+        type=Path,
+        help="Durable per-source checkpoint state JSON path (stored outside tracked Git)",
+    )
+    fetch.add_argument(
+        "--receipt",
+        type=Path,
+        help="Compact machine-readable orchestration receipt JSON path",
+    )
+    fetch.add_argument(
+        "--overlap-days",
+        type=int,
+        default=DEFAULT_OVERLAP_DAYS,
+        help=f"Days of overlap before each source's last_success_at (default: {DEFAULT_OVERLAP_DAYS})",
+    )
+    fetch.add_argument(
+        "--max-pages",
+        type=int,
+        default=DEFAULT_MAX_PAGES,
+        help=f"Maximum pages per paginated board before reporting a coverage gap (default: {DEFAULT_MAX_PAGES})",
+    )
+    fetch.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="Retry only failed sources or failed partitions recorded in --state",
+    )
+    fetch.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="Return non-zero exit code if any required source fails or has a coverage gap",
+    )
     parse_cmd = commands.add_parser("parse-notice")
     parse_cmd.set_defaults(func=_parse_notice)
     parse_cmd.add_argument("path", type=Path, help="Path to local cached HWP/ZIP/HTML")
@@ -218,12 +257,23 @@ def _fetch_signals(args):
         since=args.since,
         only=set(args.sources) if args.sources else None,
         timeout=args.timeout,
+        state_path=args.state,
+        receipt_path=args.receipt,
+        overlap_days=args.overlap_days,
+        max_pages=args.max_pages,
+        retry_failed=args.retry_failed,
     )
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(rendered + "\n", encoding="utf-8")
+        tmp = args.out.with_suffix(args.out.suffix + ".tmp")
+        tmp.write_text(rendered + "\n", encoding="utf-8")
+        tmp.replace(args.out)
     print(rendered)
+    receipt = result.get("receipt") or {}
+    if args.fail_on_error and not receipt.get("required_complete", True):
+        failed = ", ".join(receipt.get("required_failures") or [])
+        raise ValueError(f"required signal source failures or coverage gaps: {failed}")
 
 
 def _parse_notice(args):
@@ -267,7 +317,7 @@ def main():
     args = _parser().parse_args()
     try:
         args.func(args)
-    except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
+    except (ValueError, TypeError, KeyError, OSError, sqlite3.Error) as exc:
         print(f"oph: {exc}", file=sys.stderr)
         return 1
     return 0

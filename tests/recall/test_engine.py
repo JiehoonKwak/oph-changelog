@@ -342,6 +342,7 @@ def test_d1_preserves_predecessor_order_when_syncing_to_existing_schema(
 ):
     empty = tmp_path / "empty.db"
     with closing(sqlite3.connect(empty, uri=True)) as mirror:
+        mirror.execute("PRAGMA synchronous=OFF")
         mirror.executescript(
             "PRAGMA foreign_keys=ON;" + (snapshot.parent / "d1-schema.sql").read_text()
         )

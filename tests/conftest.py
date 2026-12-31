@@ -1,3 +1,4 @@
+import copy
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -10,9 +11,14 @@ from oph_changelog.compile_db import compile_db
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def catalog():
+@pytest.fixture(scope="session")
+def _base_catalog():
     return Catalog.read(ROOT / "data")
+
+
+@pytest.fixture
+def catalog(_base_catalog):
+    return copy.deepcopy(_base_catalog)
 
 
 @pytest.fixture
