@@ -256,6 +256,37 @@ def test_drg_zip_with_all_codes_can_lack_a_tier_in_one_schedule(invoke, tmp_path
     assert edition["codes_not_observed_by_sheet"] == {"night.xlsx#종합병원": ["C05100"]}
 
 
+def test_drg_direct_workbook_month_only_and_broken_day_heading(invoke, tmp_path):
+    # Early schedules were separate workbooks, and a later schedule has an
+    # unreadable day label in F1 despite a full row of amounts.
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "병원"
+    sheet.append(["DRG_NO", "구분", *(f"{n}일" for n in range(1, 31))])
+    sheet["F1"] = "`"
+    sheet.append(["C05100", "총액", *range(101, 131)])
+    data = BytesIO()
+    book.save(data)
+    entry = Entry("hira_drg", HIRA + "/bbsDummy.do?brdBltNo=22", "DRG 일자별 수가표 (2011년7월 적용)")
+    page = detail(
+        entry.title,
+        "2011-06-03",
+        "",
+        """<ul class="file_ulist"><li><a onclick="goDown('붙임','/files/example.xlsx')">파일</a></li></ul>""",
+    )
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        store.register(entry)
+        (child,) = collect.read_document(store, entry, page, "network")
+        collect.read_document(store, child, data.getvalue(), "network")
+    report = invoke("audit-gaps", "--source", "drg")
+    year = next(y for y in report["drg"]["years"] if y["year"] == 2011)
+    assert not year["zip_files"]
+    (schedule,) = year["standalone_files"]
+    assert schedule["basis"] == "2011-07" and schedule["codes"] == ["C05100"]
+    assert schedule["day_header_gaps"] == {"병원!F1": 4}
+    assert not next(x for x in report["candidates"] if x["kind"] == "post")["effective"]
+
+
 def test_number_is_evidence_not_an_event_key(invoke, monkeypatch):
     source = "mohw_notices"
 
