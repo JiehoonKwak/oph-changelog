@@ -2351,6 +2351,9 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
+    if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
+        pub = str(item.get("published_at") or "")
+        return f"{sid}:{_canonical_url_for_id(str(item.get('url') or ''))}:{pub}:{item.get('title', '')[:120]}"
     return f"{sid}:{_canonical_url_for_id(str(item.get('url') or ''))}:{item.get('title', '')[:80]}"
 
 

@@ -706,3 +706,38 @@ def test_court_deduplication_preserves_changed_scourt_summary_in_delta(monkeypat
     assert delta_row["case_key"] == "서울서부지방법원:2024나44829"
     assert delta_row["change_status"] == "changed"
     assert "요지 보완" in delta_row["alternate_title"]
+
+
+def test_mfds_same_title_different_dates_keep_distinct_identities_and_reach_no_change(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
+    xml = (
+        "<response><resultCode>00</resultCode><totalCount>2</totalCount><items>"
+        "<item><PRDUCT>인공수정체A</PRDUCT><RECALL_COMMAND_DATE>20261220</RECALL_COMMAND_DATE></item>"
+        "<item><PRDUCT>인공수정체A</PRDUCT><RECALL_COMMAND_DATE>20261229</RECALL_COMMAND_DATE></item>"
+        "</items></response>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: xml)
+    state_file = tmp_path / "state.json"
+
+    r1 = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        since=date(2026, 12, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    assert len(r1["signals"]) == 2
+    assert len({row["candidate_id"] for row in r1["signals"]}) == 2
+    assert r1["new_or_changed_count"] == 2
+
+    # Identical repeat run MUST classify as clean no-op rather than flapping 'changed'.
+    r2 = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        since=date(2026, 12, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r2["receipt"]["outcome"] == "no_change"
+    assert r2["receipt"]["is_clean_no_op"] is True
+    assert r2["new_or_changed_count"] == 0
