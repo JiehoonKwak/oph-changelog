@@ -615,7 +615,7 @@
   "migs/1487264-3.xlsx": "mohw-2025-151-cataract-list",
   "ctr/12391-1.xlsx": "hira-drg-materials-12391",
   "acts/2026-279-2.pdf": "mohw-2026-279-criteria",
-  "acts/hira-12469-2.pdf": "hira-12469-2026-252-qa",
+  "acts/2026-252-12.pdf": "mohw-2026-252-qa",
   "acts/hira-ipl-46044.html": "hira-ipl-46044",
   "copay/2026-298-2.pdf": "mohw-2026-298-copay-pdf",
   "copay/nhis-11016331-371478.xlsx": "nhis-registration-2027-01",
@@ -646,5 +646,6 @@
   "courts/law-209218.html": "law-209218",
   "courts/scourt-8414.pdf": "scourt-8414-pdf",
   "courts/scourt-8414.html": "scourt-8414-post",
-  "drg/12478-7.hwp": "hira-12478-drg-qa-2027"
+  "drg/12478-7.hwp": "hira-12478-drg-qa-2027",
+  "acts/hira-12469-2.pdf": "hira-12469-2026-252-qa"
 }
