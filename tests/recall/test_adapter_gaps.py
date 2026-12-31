@@ -37,6 +37,71 @@ CAPTURED_FDA_DRUG_COMM_ROW = (
     '</a></td></tr>'
 )
 
+CAPTURED_FDA_DRUG_COMM_2DIGIT_YEAR_ROW = (
+    '<tr><td>9-1-21</td>'
+    '<td><a href="/drugs/drug-safety-communications/jak-inhibitors-warning">'
+    'FDA requires warnings about increased risk of serious heart-related events for JAK inhibitors'
+    '</a></td></tr>'
+)
+
+
+def _healthy_fda_pages(iol_status: str = "Early Alert - FDA Collecting Information") -> dict[str, str]:
+    return {
+        signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL: (
+            "<table><tbody>"
+            f"{CAPTURED_FDA_WATCHMAN_ROW}"
+            '<tr><td>12/28/2026</td>'
+            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector">'
+            'Early Alert: Example Corp Recalls Toric Intraocular Lens Injector</a></td>'
+            '<td>Ophthalmic Devices</td>'
+            f'<td>{iol_status}</td></tr>'
+            '<tr><td>01/31/2025</td>'
+            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
+            '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+            "</tbody></table>"
+        ),
+        signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL: (
+            "<table><tbody>"
+            f"{CAPTURED_FDA_DEVICE_COMM_ROW}"
+            '<tr><td>12/20/2026</td>'
+            '<td><a href="/medical-devices/safety-communications/corneal-crosslinking-warning">'
+            'Update on Corneal Cross-Linking Ultraviolet System: FDA Safety Communication</a></td>'
+            '<td>Ophthalmic Devices</td></tr>'
+            '<tr><td>10/25/2024</td>'
+            '<td><a href="/medical-devices/safety-communications/old-comm">Old Comm</a></td>'
+            '<td>General</td></tr>'
+            "</tbody></table>"
+        ),
+        signals.FDA_DRUG_SAFETY_COMMUNICATIONS_URL: (
+            "<table><tbody>"
+            f"{CAPTURED_FDA_DRUG_COMM_ROW}"
+            f"{CAPTURED_FDA_DRUG_COMM_2DIGIT_YEAR_ROW}"
+            "</tbody></table>"
+        ),
+        signals.FDA_MEDWATCH_RSS_URL: (
+            "<rss><channel>"
+            "<item>"
+            "<title>Early Alert: Boston Scientific Removes WATCHMAN FLX Left Atrial Appendage Closure Device with Delivery System</title>"
+            "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-boston-scientific-removes-watchman-flx-left-atrial-appendage-closure-device-delivery</link>"
+            "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Cardiology device early alert.</description>"
+            "</item>"
+            "<item>"
+            "<title>Toric Intraocular Lens Injector Recall (MedWatch summary)</title>"
+            "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector</link>"
+            "<pubDate>Mon, 28 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Duplicate RSS entry without table status column.</description>"
+            "</item>"
+            "<item>"
+            "<title>Sterile Ophthalmic Eye Drops Voluntary Recall</title>"
+            "<link>https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/sterile-ophthalmic-eye-drops</link>"
+            "<pubDate>Wed, 30 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Contamination risk in ophthalmic drops.</description>"
+            "</item>"
+            "</channel></rss>"
+        ),
+    }
+
 
 def test_fda_device_recalls_early_alerts_parser_preserves_watchman_and_lifecycle_status():
     html = (
@@ -80,65 +145,7 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     iol_status = {"value": "Early Alert - FDA Collecting Information"}
 
     def fake_get(url, *, timeout=20.0, encoding="utf-8"):
-        if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL:
-            return (
-                "<table><tbody>"
-                f"{CAPTURED_FDA_WATCHMAN_ROW}"
-                '<tr><td>12/28/2026</td>'
-                '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector">'
-                'Early Alert: Example Corp Recalls Toric Intraocular Lens Injector</a></td>'
-                '<td>Ophthalmic Devices</td>'
-                f'<td>{iol_status["value"]}</td></tr>'
-                '<tr><td>01/31/2025</td>'
-                '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
-                '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
-                "</tbody></table>"
-            )
-        if url == signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL:
-            return (
-                "<table><tbody>"
-                f"{CAPTURED_FDA_DEVICE_COMM_ROW}"
-                '<tr><td>12/20/2026</td>'
-                '<td><a href="/medical-devices/safety-communications/corneal-crosslinking-warning">'
-                'Update on Corneal Cross-Linking Ultraviolet System: FDA Safety Communication</a></td>'
-                '<td>Ophthalmic Devices</td></tr>'
-                '<tr><td>10/25/2024</td>'
-                '<td><a href="/medical-devices/safety-communications/old-comm">Old Comm</a></td>'
-                '<td>General</td></tr>'
-                "</tbody></table>"
-            )
-        if url == signals.FDA_DRUG_SAFETY_COMMUNICATIONS_URL:
-            return (
-                "<table><tbody>"
-                f"{CAPTURED_FDA_DRUG_COMM_ROW}"
-                '<tr><td>01-15-2024</td>'
-                '<td><a href="/drugs/drug-safety-communications/old-drug">Old Drug</a></td></tr>'
-                "</tbody></table>"
-            )
-        if url == signals.FDA_MEDWATCH_RSS_URL:
-            return (
-                "<rss><channel>"
-                "<item>"
-                "<title>Early Alert: Boston Scientific Removes WATCHMAN FLX Left Atrial Appendage Closure Device with Delivery System</title>"
-                "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-boston-scientific-removes-watchman-flx-left-atrial-appendage-closure-device-delivery</link>"
-                "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
-                "<description>Cardiology device early alert.</description>"
-                "</item>"
-                "<item>"
-                "<title>Early Alert: Example Corp Recalls Toric Intraocular Lens Injector</title>"
-                "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector</link>"
-                "<pubDate>Mon, 28 Dec 2026 00:00:00 EST</pubDate>"
-                "<description>Duplicate RSS entry without table status column.</description>"
-                "</item>"
-                "<item>"
-                "<title>Sterile Ophthalmic Eye Drops Voluntary Recall</title>"
-                "<link>https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/sterile-ophthalmic-eye-drops</link>"
-                "<pubDate>Wed, 30 Dec 2026 00:00:00 EST</pubDate>"
-                "<description>Contamination risk in ophthalmic drops.</description>"
-                "</item>"
-                "</channel></rss>"
-            )
-        raise AssertionError(f"unexpected FDA URL: {url}")
+        return _healthy_fda_pages(iol_status["value"])[url]
 
     monkeypatch.setattr(signals, "_http_get", fake_get)
     state_file = tmp_path / "state.json"
@@ -155,13 +162,13 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     assert src["enumeration"]["coverage_complete"] is True
     assert src["enumeration"]["partitions_total"] == 4
     assert src["enumeration"]["partitions_succeeded"] == 4
+    # Confirms 2-digit year '9-1-21' parses cleanly as 2021-09-01.
+    assert src["enumeration"]["oldest_seen_date"] == "2021-09-01"
 
     by_url = {row["url"]: row for row in r1["signals"]}
-    # Non-ophthalmic WATCHMAN FLX and LED face masks MUST be excluded.
     assert not any("WATCHMAN" in row["title"] for row in r1["signals"])
     assert not any("CryoGlow" in row["title"] for row in r1["signals"])
 
-    # All 4 distinct ophthalmic signals are retained with distinct alert_kind, and RSS duplicate preserves table status.
     assert len(by_url) == 4
     iol_row = by_url[
         "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector"
@@ -215,6 +222,125 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     assert "oldest" in (src3["coverage_gap"] or "").lower()
 
 
+def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_dates(
+    monkeypatch, tmp_path
+):
+    seed_ts = "2026-12-30T00:00:00Z"
+
+    cases = [
+        (
+            "apology_or_changed_html",
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+            "<html><body><h1>Access Denied</h1><p>Please try again later.</p></body></html>",
+        ),
+        (
+            "missing_status_column",
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+            '<table><tbody><tr><td>12/29/2026</td><td><a href="/a">Changed 2-col table</a></td></tr></tbody></table>',
+        ),
+        (
+            "unparseable_date",
+            signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL,
+            '<table><tbody><tr><td>TBD</td><td><a href="/b">Corneal Alert</a></td><td>Ophthalmic</td></tr></tbody></table>',
+        ),
+        (
+            "empty_rss",
+            signals.FDA_MEDWATCH_RSS_URL,
+            "<rss><channel><title>Empty</title></channel></rss>",
+        ),
+    ]
+
+    for label, broken_url, broken_body in cases:
+        state_file = tmp_path / f"state_{label}.json"
+        state_file.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "sources": {
+                        "fda_medwatch": {
+                            "last_success_at": seed_ts,
+                            "last_attempt_at": seed_ts,
+                            "last_status": "ok",
+                            "seen": {},
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        pages = _healthy_fda_pages()
+        pages[broken_url] = broken_body
+        monkeypatch.setattr(signals, "_http_get", lambda url, _p=pages, **kw: _p[url])
+
+        report = signals.fetch_signals(
+            only={"fda_medwatch"},
+            since=date(2026, 12, 1),
+            state_path=state_file,
+            now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+        )
+        src = report["receipt"]["sources"]["fda_medwatch"]
+        assert src["status"] == "coverage_gap", f"{label} MUST fail closed as coverage_gap"
+        assert src["enumeration"]["coverage_complete"] is False, label
+        assert src["last_success_at"] == seed_ts, f"{label} MUST NOT advance watermark"
+        assert report["receipt"]["is_clean_no_op"] is False, label
+        assert report["receipt"]["required_complete"] is False, label
+
+
+def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_rss(
+    monkeypatch, tmp_path
+):
+    state_file = tmp_path / "state.json"
+    fail_early_alerts = {"flag": True}
+    fetched_urls: list[str] = []
+    pages = _healthy_fda_pages()
+
+    def fake_get(url, *, timeout=20.0, encoding="utf-8"):
+        fetched_urls.append(url)
+        if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and fail_early_alerts["flag"]:
+            raise signals._HttpFailure(28, 0, "")
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", fake_get)
+
+    # Run 1: Early Alerts table times out, while MedWatch RSS succeeds and caches the duplicate RSS row.
+    r1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 11, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    s1 = r1["receipt"]["sources"]["fda_medwatch"]
+    assert s1["status"] == "partial_failure"
+    assert s1["enumeration"]["failed_partitions"] == ["device_recalls_early_alerts"]
+    assert s1["enumeration"]["coverage_complete"] is False
+
+    # Run 2 (--retry-failed): re-fetches ONLY device_recalls_early_alerts; merged result MUST upgrade RSS duplicate.
+    fail_early_alerts["flag"] = False
+    fetched_urls.clear()
+    r2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=state_file,
+        retry_failed=True,
+        now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
+    )
+    assert fetched_urls == [signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL]
+    s2 = r2["receipt"]["sources"]["fda_medwatch"]
+    assert s2["status"] == "ok"
+    assert s2["enumeration"]["coverage_complete"] is True
+    assert s2["enumeration"]["partitions_succeeded"] == 4
+
+    iol_url = (
+        "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
+        "early-alert-iol-injector"
+    )
+    iol_matches = [row for row in r2["signals"] if row["url"] == iol_url]
+    assert len(iol_matches) == 1
+    assert iol_matches[0]["alert_kind"] == "device_recall_or_early_alert"
+    assert iol_matches[0]["status"] == "Early Alert - FDA Collecting Information"
+    assert iol_matches[0]["lifecycle_stage"] == "early_alert"
+    assert iol_matches[0]["product_area"] == "Ophthalmic Devices"
+
+
 def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_accept_header(monkeypatch):
     seen_req: dict[str, object] = {}
 
@@ -257,141 +383,104 @@ def _mfds_xml(total_count: int, items: list[dict[str, str]]) -> str:
     return f"<response><resultCode>00</resultCode><totalCount>{total_count}</totalCount><items>{body}</items></response>"
 
 
-def test_mfds_device_recall_uses_item_list_reverse_tail_and_ophthalmic_partitions(
+def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminated_hoya_status(
     monkeypatch, tmp_path
 ):
     spec = signals.SOURCE_REGISTRY["mfds_device_recall_api"]
     assert "MdlpRtrvlSleStpgeInfoService04/getItemNameList04" in spec.url
     assert "15059114" not in spec.url
+    assert signals.MFDS_DEVICE_RECALL_PAGE_SIZE == 500
 
     monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
-    hoya_state = {"report": "종료보고", "state": "보고완료"}
-    requested_pages: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 2)
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 10)
+    hoya_state = {"code": "2", "name": "보고완료"}
+    requested: list[tuple[str, str, str]] = []
 
     def fake_get(url, *, timeout=20.0, encoding="utf-8"):
         qs = dict(parse_qsl(urlsplit(url).query))
         page = qs.get("pageNo", "1")
-        rows = qs.get("numOfRows", "100")
+        rows = qs.get("numOfRows", "")
         item_name = qs.get("item_name", "")
-        requested_pages.append((item_name, page, rows))
+        requested.append((item_name, page, rows))
+        assert not item_name, "single-path full scan should not rely on item_name partition heuristics"
 
-        if item_name:
-            if item_name == "인공수정체":
-                return _mfds_xml(
-                    1,
-                    [
-                        {
-                            "DEPT_RECEIPT_NO": "202600242485",
-                            "RECALL_ITEM_SEQ": "1",
-                            "ITEM_NAME": "다초점인공수정체",
-                            "MEA_CLASS_NO": "B04140.02",
-                            "MEA_CLASS_NAME": "다초점 인공 수정체",
-                            "GRADE": "4",
-                            "RECALL_REPORT_NAME": hoya_state["report"],
-                            "REPORT_STATE_NAME": hoya_state["state"],
-                            "REPORT_SUBMIT_DATE": "20261224121400",
-                            "REPORT_KIND_NAME": "영업자회수보고",
-                        }
-                    ],
-                )
-            if item_name == "콘택트렌즈":
-                # Older 2024 filing updated in-place in Dec 2026 (sits far before tail pages).
-                return _mfds_xml(
-                    1,
-                    [
-                        {
-                            "DEPT_RECEIPT_NO": "202400012345",
-                            "RECALL_ITEM_SEQ": "1",
-                            "ITEM_NAME": "매일착용소프트콘택트렌즈",
-                            "MEA_CLASS_NO": "A78010.02",
-                            "RECALL_REPORT_NAME": "종료보고",
-                            "REPORT_STATE_NAME": "승인",
-                            "REPORT_SUBMIT_DATE": "20261228100000",
-                            "REPORT_KIND_NAME": "영업자회수보고",
-                        }
-                    ],
-                )
-            return _mfds_xml(0, [])
-
-        # Unfiltered ascending list: 7171 total -> 72 pages.
-        if rows == "1" and page == "1":
+        if page == "1":
+            # Page 1 has an OLD 2021 generic-named receipt whose REPORT_SUBMIT_DATE updated in-place in Dec 2026!
+            # It sits BEFORE page 2 (all 2024 dates), so any reverse-tail early stop would miss it.
             return _mfds_xml(
-                7171,
+                6,
                 [
                     {
-                        "DEPT_RECEIPT_NO": "201000000001",
+                        "DEPT_RECEIPT_NO": "202100087188",
                         "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "구형기기",
-                        "REPORT_SUBMIT_DATE": "20100105090000",
-                    }
+                        "ITEM_NAME": "일회용수술팩",
+                        "EE_CONT": "백내장 수술용 멸균 팩",
+                        "RECALL_REPORT_CODE": "20",
+                        "RECALL_REPORT_NAME": "종료보고",
+                        "REPORT_STATE_CODE": "2",
+                        "REPORT_STATE_NAME": "보고완료",
+                        "REPORT_SUBMIT_DATE": "20261229100000",
+                    },
+                    {
+                        "DEPT_RECEIPT_NO": "202200010001",
+                        "RECALL_ITEM_SEQ": "1",
+                        "ITEM_NAME": "일반진단기기A",
+                        "REPORT_SUBMIT_DATE": "20220315090000",
+                    },
                 ],
             )
-        if page == "72":
+        if page == "2":
+            # Page 2 has strictly older dates (< since) — proves full scan does NOT early-stop before page 1.
             return _mfds_xml(
-                7171,
+                6,
+                [
+                    {
+                        "DEPT_RECEIPT_NO": "202400050001",
+                        "RECALL_ITEM_SEQ": "1",
+                        "ITEM_NAME": "일반진단기기B",
+                        "REPORT_SUBMIT_DATE": "20240501100000",
+                    },
+                    {
+                        "DEPT_RECEIPT_NO": "202400060002",
+                        "RECALL_ITEM_SEQ": "1",
+                        "ITEM_NAME": "일반진단기기C",
+                        "REPORT_SUBMIT_DATE": "20240601100000",
+                    },
+                ],
+            )
+        if page == "3":
+            return _mfds_xml(
+                6,
                 [
                     {
                         "DEPT_RECEIPT_NO": "202600242485",
                         "RECALL_ITEM_SEQ": "1",
                         "ITEM_NAME": "다초점인공수정체",
                         "MEA_CLASS_NO": "B04140.02",
-                        "RECALL_REPORT_NAME": hoya_state["report"],
-                        "REPORT_STATE_NAME": hoya_state["state"],
+                        "MEA_CLASS_NAME": "다초점 인공 수정체",
+                        "GRADE": "4",
+                        "RECALL_REPORT_CODE": "20",
+                        "RECALL_REPORT_NAME": "종료보고",
+                        "REPORT_STATE_CODE": hoya_state["code"],
+                        "REPORT_STATE_NAME": hoya_state["name"],
                         "REPORT_SUBMIT_DATE": "20261224121400",
-                    },
-                    {
-                        "DEPT_RECEIPT_NO": "202600260001",
-                        "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "일회용수술팩",
-                        "EE_CONT": "백내장 수술용 멸균 팩",
-                        "RECALL_REPORT_NAME": "계획보고",
-                        "REPORT_STATE_NAME": "승인",
-                        "REPORT_SUBMIT_DATE": "20261227093000",
-                    },
-                    {
-                        "DEPT_RECEIPT_NO": "202600270293",
-                        "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "개인용온열기",
-                        "RECALL_REPORT_NAME": "계획보고",
-                        "REPORT_STATE_NAME": "보고완료",
-                        "REPORT_SUBMIT_DATE": "20261231100439",
+                        "REPORT_KIND_NAME": "영업자회수보고",
                     },
                     {
                         "DEPT_RECEIPT_NO": "202600263592",
                         "RECALL_ITEM_SEQ": "1",
                         "ITEM_NAME": "일반면역검사시약",
                         "EE_CONT": "혈청 검사시 정성 분석용 시약",
+                        "RECALL_REPORT_CODE": "10",
                         "RECALL_REPORT_NAME": "계획보고",
+                        "REPORT_STATE_CODE": "3",
                         "REPORT_STATE_NAME": "승인",
                         "REPORT_SUBMIT_DATE": "20261223100000",
                     },
                 ],
             )
-        if page == "71":
-            return _mfds_xml(
-                7171,
-                [
-                    {
-                        "DEPT_RECEIPT_NO": "202600102929",
-                        "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "일반진단기기A",
-                        "REPORT_SUBMIT_DATE": "20260612100000",
-                    },
-                    {
-                        "DEPT_RECEIPT_NO": "202600150000",
-                        "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "일반진단기기B",
-                        "REPORT_SUBMIT_DATE": "20261015100000",
-                    },
-                    {
-                        "DEPT_RECEIPT_NO": "202600200000",
-                        "RECALL_ITEM_SEQ": "1",
-                        "ITEM_NAME": "일반진단기기C",
-                        "REPORT_SUBMIT_DATE": "20261110100000",
-                    },
-                ],
-            )
-        raise AssertionError(f"should not walk deep middle pages: page={page}")
+        raise AssertionError(f"unexpected page={page}")
 
     monkeypatch.setattr(signals, "_http_get", fake_get)
     state_file = tmp_path / "state.json"
@@ -400,102 +489,129 @@ def test_mfds_device_recall_uses_item_list_reverse_tail_and_ophthalmic_partition
         only={"mfds_device_recall_api"},
         since=date(2026, 12, 18),
         state_path=state_file,
-        max_pages=5,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
     assert not r1["errors"]
     src = r1["receipt"]["sources"]["mfds_device_recall_api"]
     assert src["status"] == "ok"
     assert src["enumeration"]["coverage_complete"] is True
+    assert src["enumeration"]["pages_fetched"] == 3
+    assert src["enumeration"]["rows_scanned"] == 6
+    assert [p for _, p, _ in requested] == ["1", "2", "3"]
+    assert all(rows == "2" for _, _, rows in requested)
 
     by_receipt = {row["dept_receipt_no"]: row for row in r1["signals"]}
-    assert set(by_receipt.keys()) == {"202600242485", "202600260001", "202400012345"}
+    # Catches BOTH hidden Page 1 older-receipt update AND Page 3 HOYA, while excluding 검사시약 false positive.
+    assert set(by_receipt.keys()) == {"202100087188", "202600242485"}
 
     hoya = by_receipt["202600242485"]
     assert hoya["title"] == "다초점인공수정체"
     assert hoya["published_at"] == "2026-12-24"
-    assert hoya["status"] == "종료보고 / 보고완료"
     assert hoya["url"] == "https://emedi.mfds.go.kr/recall/view/MNU20278?deptReceiptNo=202600242485"
     assert hoya["candidate_id"] == "mfds_device_recall_api:202600242485:1"
+    # API 종료보고 + 보고완료 MUST NOT be classified as approved/publicly terminated recall.
+    assert hoya["api_closure_approved"] is False
+    assert "미승인" in hoya["status"]
 
-    # Unfiltered tail scan MUST start from last page (72) backwards, never forward pages 2..5.
-    unfiltered_pages = [p for term, p, rows in requested_pages if not term and rows == "100"]
-    assert unfiltered_pages == ["72", "71"]
-
-    # Lifecycle update on existing receipt keeps same candidate_id and surfaces as 'changed'.
-    hoya_state["state"] = "승인"
+    # Later MFDS approval (보고완료 -> 승인) keeps candidate_id and surfaces as 'changed'.
+    hoya_state["code"] = "3"
+    hoya_state["name"] = "승인"
     r2 = signals.fetch_signals(
         only={"mfds_device_recall_api"},
         since=date(2026, 12, 18),
         state_path=state_file,
-        max_pages=5,
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
     assert [row["dept_receipt_no"] for row in r2["new_or_changed_signals"]] == ["202600242485"]
     changed = r2["new_or_changed_signals"][0]
     assert changed["candidate_id"] == hoya["candidate_id"]
     assert changed["change_status"] == "changed"
-    assert changed["status"] == "종료보고 / 승인"
+    assert changed["api_closure_approved"] is True
+    assert "미승인" not in changed["status"]
 
 
-def test_mfds_device_recall_never_silently_marks_complete_when_tail_hits_max_pages(
+def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pagination(
     monkeypatch, tmp_path
 ):
     monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
-    state_file = tmp_path / "state.json"
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 2)
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 2)
     seed_ts = "2026-12-29T00:00:00Z"
-    state_file.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "sources": {
-                    "mfds_device_recall_api": {
-                        "last_success_at": seed_ts,
-                        "last_attempt_at": seed_ts,
-                        "last_status": "ok",
-                        "seen": {},
-                    }
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
 
-    def fake_get(url, *, timeout=20.0, encoding="utf-8"):
-        qs = dict(parse_qsl(urlsplit(url).query))
-        if qs.get("item_name"):
-            return _mfds_xml(0, [])
-        if qs.get("numOfRows") == "1":
-            return _mfds_xml(500, [{"DEPT_RECEIPT_NO": "201000000001", "ITEM_NAME": "구형", "REPORT_SUBMIT_DATE": "20100101000000"}])
-        # Every tail page still has all dates >= since (2026-12-20) so max_pages=2 cannot cross cutoff!
-        return _mfds_xml(
-            500,
-            [
+    def _run_case(label: str, responder):
+        state_file = tmp_path / f"mfds_{label}.json"
+        state_file.write_text(
+            json.dumps(
                 {
-                    "DEPT_RECEIPT_NO": f"2026002{qs.get('pageNo')}0000",
-                    "RECALL_ITEM_SEQ": "1",
-                    "ITEM_NAME": "일반기기",
-                    "REPORT_SUBMIT_DATE": "20261229120000",
+                    "schema_version": 1,
+                    "sources": {
+                        "mfds_device_recall_api": {
+                            "last_success_at": seed_ts,
+                            "last_attempt_at": seed_ts,
+                            "last_status": "ok",
+                            "seen": {},
+                        }
+                    },
                 }
-            ],
+            ),
+            encoding="utf-8",
         )
+        monkeypatch.setattr(signals, "_http_get", responder)
+        report = signals.fetch_signals(
+            only={"mfds_device_recall_api"},
+            since=date(2026, 12, 18),
+            state_path=state_file,
+            now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+        )
+        src = report["receipt"]["sources"]["mfds_device_recall_api"]
+        assert src["status"] == "coverage_gap", label
+        assert src["enumeration"]["coverage_complete"] is False, label
+        assert src["last_success_at"] == seed_ts, label
+        assert report["receipt"]["required_complete"] is False, label
+        assert report["receipt"]["is_clean_no_op"] is False, label
+        return src
 
-    monkeypatch.setattr(signals, "_http_get", fake_get)
+    # Case 1: totalCount=0 with empty items
+    _run_case("empty_total", lambda url, **kw: _mfds_xml(0, []))
 
-    report = signals.fetch_signals(
-        only={"mfds_device_recall_api"},
-        since=date(2026, 12, 20),
-        state_path=state_file,
-        max_pages=2,
-        now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+    # Case 2: totalCount=10 requires 5 pages > MFDS_DEVICE_RECALL_MAX_PAGES=2
+    _run_case(
+        "exceeds_max_pages",
+        lambda url, **kw: _mfds_xml(
+            10,
+            [
+                {"DEPT_RECEIPT_NO": f"2026000{dict(parse_qsl(urlsplit(url).query))['pageNo']}1", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"DEPT_RECEIPT_NO": f"2026000{dict(parse_qsl(urlsplit(url).query))['pageNo']}2", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반B", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        ),
     )
-    src = report["receipt"]["sources"]["mfds_device_recall_api"]
-    assert src["status"] == "coverage_gap"
-    assert src["enumeration"]["coverage_complete"] is False
-    assert "max_pages=2" in (src["coverage_gap"] or "")
-    assert src["last_success_at"] == seed_ts
-    assert report["receipt"]["required_complete"] is False
-    assert report["receipt"]["is_clean_no_op"] is False
+
+    # Case 3: totalCount=4 claims 2 pages, but page 2 returns empty items (inconsistent pagination)
+    def short_page2(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        if page == "1":
+            return _mfds_xml(
+                4,
+                [
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반B", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        return _mfds_xml(4, [])
+
+    _run_case("short_page2", short_page2)
+
+    # Case 4: totalCount=4 claims 4 distinct rows, but page 2 repeats page 1 keys (distinct_keys < totalCount)
+    _run_case(
+        "duplicate_pages",
+        lambda url, **kw: _mfds_xml(
+            4,
+            [
+                {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반B", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        ),
+    )
 
 
 def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path):
