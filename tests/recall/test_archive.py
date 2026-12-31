@@ -231,6 +231,30 @@ def ministry_post(number, title, body):
     <div class="contents">{body}</div></div>""".encode()
 
 
+def test_drg_zip_with_all_codes_can_lack_a_tier_in_one_schedule(invoke, tmp_path):
+    # In one 2023 night schedule the general hospital tab starts at G09701.
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    path = cache / "일자별수가(2023.01.01).zip"
+    path.with_name(path.name + ".url").write_text("https://www.hira.or.kr/cms/inform/01/demo.zip")
+    with ZipFile(path, "w") as bundle_file:
+        for name in ("day", "night"):
+            book = Workbook()
+            book.active.title = "의원"
+            book.active.append(["C05100", "전체", 100])
+            hospital = book.create_sheet("종합병원")
+            hospital.append(["C05100" if name == "day" else "G09701", "전체", 150])
+            out = BytesIO()
+            book.save(out)
+            bundle_file.writestr(name + ".xlsx", out.getvalue())
+    invoke("archive", "--source", "drg", "--offline", "--cache-dir", str(cache))
+    years = invoke("audit-gaps", "--source", "drg")["drg"]["years"]
+    (edition,) = next(row["zip_files"] for row in years if row["year"] == 2023)
+    assert edition["codes"] == ["C05100"]
+    assert edition["sheets_with_rows"] == 3
+    assert edition["codes_not_observed_by_sheet"] == {"night.xlsx#종합병원": ["C05100"]}
+
+
 def test_number_is_evidence_not_an_event_key(invoke, monkeypatch):
     source = "mohw_notices"
 

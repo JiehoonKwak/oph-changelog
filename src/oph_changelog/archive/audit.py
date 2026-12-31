@@ -123,6 +123,38 @@ def _aliases(rows, children):
     return alias
 
 
+def _daily_coverage(db, versions):
+    # A code elsewhere in the ZIP cannot stand in for a missing facility
+    # sheet. Compare schedules within the same edition, never across years.
+    sheets = defaultdict(lambda: defaultdict(set))
+    daily = re.compile(r"(?m)^\s*(C05\d{3})\t(?:[^\n]*?\t)?(?:총액|전체|보험자|본인)\t[\d,]+")
+    for sha, locator, text in db.execute(
+        """SELECT sha256,locator,body FROM documents WHERE documents MATCH 'C05*'
+           AND locator LIKE '%.xls%#%' AND sha256 IN (SELECT value FROM json_each(?))""",
+        (encode([v["sha256"] for v in versions]),),
+    ):
+        if matches := daily.findall(text):
+            member, _, tier = locator.rsplit("!", 1)[0].rpartition("#")
+            sheets[sha][member, tier].update(matches)
+    result = {}
+    for sha, observed in sheets.items():
+        codes = set.union(*observed.values())
+        members = sorted({name for name, _ in observed})
+        tiers = sorted({tier for _, tier in observed})
+        result[sha] = {
+            "codes": sorted(codes),
+            "workbooks_with_rows": len(members),
+            "sheets_with_rows": len(observed),
+            "codes_not_observed_by_sheet": {
+                f"{name}#{tier}": sorted(missing)
+                for name in members
+                for tier in tiers
+                if (missing := codes - observed.get((name, tier), set()))
+            },
+        }
+    return result
+
+
 def _daily_tables(db, catalog):
     """C05 daily payer rows, excluding label lists, base-point sheets and explanatory PDFs."""
     # A corrected ZIP can replace an older one under the same address. Use
@@ -136,20 +168,12 @@ def _daily_tables(db, catalog):
         WHERE i.source='hira_drg' AND o.format='zip'
         ORDER BY v.id,v.retrieved_at,v.sha256,v.metadata
     """).fetchall()
-    codes = defaultdict(set)
-    daily = re.compile(r"(?m)^\s*(C05\d{3})\t(?:[^\n]*?\t)?(?:총액|전체|보험자|본인)\t[\d,]+")
-    for sha, text in db.execute(
-        """SELECT sha256,body FROM documents WHERE documents MATCH 'C05*'
-           AND locator LIKE '%.xls%#%' AND sha256 IN (SELECT value FROM json_each(?))""",
-        (encode([v["sha256"] for v in versions]),),
-    ):
-        if matches := daily.findall(text):
-            codes[sha].update(matches)
+    coverage = _daily_coverage(db, versions)
     archived = defaultdict(dict)
     undated = []
     for version in versions:
         sha = version["sha256"]
-        if sha not in codes:
+        if sha not in coverage:
             continue
         item = json.loads(version["metadata"])
         try:
@@ -164,7 +188,7 @@ def _daily_tables(db, catalog):
             {
                 "basis": basis,
                 "sha256": sha,
-                "codes": sorted(codes[sha]),
+                **coverage[sha],
                 "urls": [],
                 "extraction_gaps": json.loads(version["errors"]),
                 "observations": [],
