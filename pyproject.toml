@@ -30,3 +30,6 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 addopts = ["-n", "auto", "--maxprocesses=8", "--dist", "worksteal"]
+markers = [
+    "raw_cache: recall tests that exercise local raw-cache attachments when present",
+]

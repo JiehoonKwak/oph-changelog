@@ -128,6 +128,7 @@ def test_vabysmo_pfs_listing_and_criteria(snapshot):
         assert all(e["locators"] and len(e["sha256"]) == 64 for e in citations.values())
 
 
+@pytest.mark.raw_cache
 @pytest.mark.parametrize(
     ("name", "pmid", "nct", "treated", "enrolled"),
     [

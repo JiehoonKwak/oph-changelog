@@ -397,6 +397,7 @@ def test_external_markdown_never_changes_public_snapshot(tmp_path, snapshot):
         personal_query(notes, date(2026, 11, 5), database=snapshot)
 
 
+@pytest.mark.raw_cache
 def test_evidence_cache_matches(catalog):
     check_cache(catalog, ROOT)
     manifest = json.loads((ROOT / "tests/fixtures/provenance.json").read_text())
@@ -421,6 +422,7 @@ def test_evidence_cache_matches(catalog):
             )
 
 
+@pytest.mark.raw_cache
 def test_mfds_change_is_dated_from_approval_not_filing(catalog):
     approved = catalog.events["mfds-review-20260000172"].lifecycle_dates.effective_from
     assert approved == date(2026, 2, 26)
