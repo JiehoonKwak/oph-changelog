@@ -565,23 +565,26 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh, lin
         for source in sources:
             before = client.requests.total()
             pinned = {entry.id: entry for entry in landmarks(source)}
-            with store.db:
-                for entry in pinned.values():
-                    if not store.db.execute("SELECT 1 FROM inventory WHERE id=?", (entry.id,)).fetchone():
-                        store.register(entry)
-                # Same-day scans are reused. Newly recognised posts must still
-                # enter the queue without refreshing every page and attachment.
-                for row in store.db.execute(
-                    "SELECT * FROM inventory WHERE source=? AND kind='post' AND status='listed'",
-                    (source,),
-                ):
-                    if include_post(entry := store.entry(row), pinned):
-                        store.register(entry)
-            plan = list(feeds(source, today))
-            for feed in plan:
-                await scan(store, client, feed, today, max_pages, refresh, pinned, linked_codes)
-            with store.db:
-                store.reconcile(source, [feed.part for feed in plan])
+            if max_pages:
+                with store.db:
+                    for entry in pinned.values():
+                        if not store.db.execute(
+                            "SELECT 1 FROM inventory WHERE id=?", (entry.id,)
+                        ).fetchone():
+                            store.register(entry)
+                    # Same-day scans are reused. Newly recognised posts must still
+                    # enter the queue without refreshing every page and attachment.
+                    for row in store.db.execute(
+                        "SELECT * FROM inventory WHERE source=? AND kind='post' AND status='listed'",
+                        (source,),
+                    ):
+                        if include_post(entry := store.entry(row), pinned):
+                            store.register(entry)
+                plan = list(feeds(source, today))
+                for feed in plan:
+                    await scan(store, client, feed, today, max_pages, refresh, pinned, linked_codes)
+                with store.db:
+                    store.reconcile(source, [feed.part for feed in plan])
             await download(store, client, source, cache, max_documents, refresh, pinned)
             # Several public services share a host but have separate quotas.
             # Include retries and failed responses, not only committed pages.
@@ -613,7 +616,8 @@ def collect(
     refresh=False,
 ):
     selected = selected_sources(sources)
-    with open_archive(root, create=not offline or bool(cache_dir), write=True) as store:
+    create = bool(cache_dir) if offline else bool(max_pages)
+    with open_archive(root, create=create, write=True) as store:
         db = store.db
         before = db.execute("SELECT count(*) FROM versions").fetchone()[0]
         cache = {}
@@ -701,6 +705,8 @@ def collect(
             if offline
             else "coverage_gap"
             if not complete
+            else "queue_only"
+            if not max_pages
             else "updated"
             if added or store.changes
             else "no_change"

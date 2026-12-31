@@ -129,7 +129,10 @@ def _parser():
                 action="store_true",
                 help="Check stored hashes, retry extraction and import any local cache without network access",
             )
-            cmd.add_argument("--max-pages", type=int, default=10000, help="Per partition in this run")
+            cmd.add_argument(
+                "--max-pages", type=int, default=10000,
+                help="Pages per partition, or 0 to drain the existing document queue only",
+            )
             cmd.add_argument("--max-documents", type=int, default=100000, help="Per source in this run")
             cmd.add_argument(
                 "--refresh", action="store_true", help="Start new scans and recheck original bytes"
@@ -310,8 +313,10 @@ def _fetch_signals(args):
 def _archive(args):
     from .archive.collect import collect
 
-    if args.max_pages < 1 or args.max_documents < 0:
-        raise ValueError("max-pages must be positive and max-documents non-negative")
+    if args.max_pages < 0 or args.max_documents < 0:
+        raise ValueError("max-pages and max-documents must be non-negative")
+    if args.refresh and not args.max_pages:
+        raise ValueError("--refresh requires a positive page limit")
     if args.offline and args.refresh:
         raise ValueError("--offline excludes --refresh")
     result = collect(

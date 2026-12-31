@@ -1290,7 +1290,7 @@ def test_ministry_signal_only_in_an_unlabeled_annex(invoke, monkeypatch):
     assert {x["url"] for x in invoke("audit-gaps", *args)["candidates"]} == {first, file}
 
 
-def test_small_batches_reach_other_permits_before_supplemental_files(invoke, monkeypatch):
+def test_small_batches_reach_other_permits_before_supplemental_files(invoke, monkeypatch, tmp_path):
     src = "mfds_devices"
     feed = next(mfds_feeds(src))
     monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
@@ -1331,9 +1331,20 @@ def test_small_batches_reach_other_permits_before_supplemental_files(invoke, mon
         return pdf()
 
     monkeypatch.setattr(signals, "fetch_bytes", fetch)
-    for i in range(4):
-        invoke("archive", "--source", src, "--max-documents", "1")
+    args = ("--source", src, "--max-documents", "1")
+    assert invoke("archive", *args)["outcome"] == "coverage_gap"
+    # The remaining queue can take several days. Continuing today's download
+    # must not claim to have rechecked the registry after the date changes.
+    yesterday = "2024-01-01T05:00:00+00:00"
+    with open_archive(tmp_path / "local", write=True) as store, store.db:
+        store.db.execute("UPDATE scans SET checked_at=?", (yesterday,))
+    for outcome in ("coverage_gap", "coverage_gap", "queue_only"):
+        result = invoke("archive", *args, "--max-pages", "0")
+        assert result["outcome"] == outcome and sum(result["requests"].values()) == 1
+        assert result["sources"][src]["partitions"][0]["checked_at"] == yesterday
     assert seen == ["91", "92", "file", "file"]
+    assert invoke("archive", *args, "--max-pages", "0")["requests"] == {}
+    assert invoke("archive", *args)["outcome"] == "no_change"
 
 
 def test_hira_fee_and_criteria_books_are_reconcilable_without_mirroring_casebooks():
