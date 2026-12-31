@@ -520,6 +520,14 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                     )
     elif fmt == "pdf":
         logging.getLogger("pypdf").setLevel(logging.ERROR)
+        # eMedi sometimes sends an entire 8 KiB buffer for the last partial
+        # read. Only discard a proven repeat after the last trailer for parsing.
+        block = 8192
+        end = blob.rfind(b"%%EOF", -block)
+        if end >= block and len(blob) % block == 0:
+            tail = end + len(b"%%EOF")
+            if blob[tail:] == blob[tail - block : -block]:
+                blob = blob[:tail]
         for n, page in enumerate(PdfReader(BytesIO(blob)).pages, 1):
             try:
                 text = page.extract_text()

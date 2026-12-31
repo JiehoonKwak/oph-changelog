@@ -418,6 +418,7 @@ class Store:
                     "TimeoutExpired",
                     "CalledProcessError",
                     "CalamineError",
+                    "PdfReadError",
                     "LimitReachedError",
                     "unknown_format",
                     "ValueError",

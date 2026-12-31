@@ -931,6 +931,18 @@ def test_hearing_filter_and_transient_form_are_checked(invoke, monkeypatch, tmp_
     assert mismatch["sources"][source]["partitions"][0]["error"] == "hearing_filter_ignored"
 
 
+def test_device_viewer_repeats_the_unused_part_of_its_last_transfer_block():
+    # The trailing % in the repeated buffer looks like a truncated second trailer.
+    content = pdf().rstrip()
+    prefix, trailer = content.split(b"startxref")
+    previous = (prefix + b"%").ljust(8185, b"a") + b"\n%x\n%y%"
+    final = b"\nstartxref" + trailer
+    original = previous + final
+    wire = original + previous[len(final) :]
+    assert len(wire) == 16384 and digest(wire) != digest(original)
+    assert "C05100" in dict(chunks(wire, "pdf", []))["p.1"]
+
+
 def test_pdf_stream_failure_keeps_page_and_separate_ocr_provenance(monkeypatch):
     from pypdf.errors import PyPdfError
 
