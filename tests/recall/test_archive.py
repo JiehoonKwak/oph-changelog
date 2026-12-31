@@ -853,6 +853,31 @@ def test_systemic_indication_finds_pack_codes_even_when_prices_arrive_first(invo
     assert invoke("archive", *args, "--offline")["versions_added"] == 0
 
 
+def test_empty_attachments_do_not_start_every_resume_or_fail_an_unattempted_item(
+    invoke, monkeypatch, tmp_path
+):
+    source = "mfds_drugs"
+    prefix = "https://nedrug.mfds.go.kr/cmn/edms/down/"
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        for code in "1234":
+            store.register(Entry(source, prefix + code, "허가서.pdf", kind="attachment"))
+    seen = []
+
+    def fetch(url, **_):
+        seen.append(url[-1])
+        return pdf() if url.endswith("4") else b""
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", source, "--max-pages", "0")
+    first = invoke("archive", *args)["sources"][source]
+    assert first["inventory"] == {"failed": 3, "queued": 1}
+    assert first["failures"] == {"empty_response": 3}
+    for code in "412":
+        seen.clear()
+        invoke("archive", *args, "--max-documents", "1")
+        assert set(seen) == {code}
+
+
 def test_mfds_pagination_and_embedded_history():
     device = next(mfds_feeds("mfds_devices"))
     second = parse_qs(urlsplit(device.url(2)).query, keep_blank_values=True)

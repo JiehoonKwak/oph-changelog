@@ -448,7 +448,9 @@ async def download(store, client, source, cache, limit, refresh, pinned):
         return any(name in title for name in ingredients)
 
     def rank(row):
-        if row["error"] in ("http_404", "http_410", "transport_failure", "incomplete_transfer"):
+        # A few broken files can exhaust a portal's retries before a bounded
+        # run reaches any new work. Retry failures last, oldest attempt first.
+        if row["status"] == "failed":
             return 7
         if source == "mfds_devices" and row["kind"] == "attachment":
             return 3 if json.loads(row["meta"]).get("category") in ("A05", "A08") else 6
@@ -483,7 +485,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
 
     pending = db.execute(
         """SELECT * FROM inventory WHERE source=? AND kind!='cached' AND status IN ('queued','failed')
-                          ORDER BY rowid""",
+                          ORDER BY CASE WHEN status='failed' THEN checked_at END, rowid""",
         (source,),
     )
     queue = deque(row["id"] for row in sorted(pending, key=rank))
@@ -548,6 +550,9 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             BadZipFile,
             ET.ParseError,
         ) as exc:
+            if str(exc) == "source_paused":
+                # The circuit was already open. This URL was never requested.
+                break
             with db:
                 db.execute(
                     "UPDATE inventory SET status='failed',error=?,checked_at=? WHERE id=?",
@@ -562,7 +567,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             if (
                 consecutive >= 3
                 or getattr(exc, "status", None) in (429, 403)
-                or str(exc) in ("source_paused", "credential_unavailable")
+                or str(exc) == "credential_unavailable"
             ):
                 break
 
