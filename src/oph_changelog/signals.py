@@ -10,15 +10,19 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
+import urllib.error
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -43,6 +47,8 @@ OPHTHO_KO_KEYWORDS = (
     "안구내",
     "백내장",
     "인공수정체",
+    "수정체",
+    "콘택트렌즈",
     "녹내장",
     "안압",
     "각막",
@@ -96,6 +102,13 @@ OPHTHO_EN_KEYWORDS = (
     "cornea",
     "uveitis",
     "optic neuritis",
+    "optic neuropath",
+    "naion",
+    "ocular",
+    "eye condition",
+    "vision loss",
+    "vitreous",
+    "contact lens",
     "tafluprost",
     "omidenepag",
     "netarsudil",
@@ -155,6 +168,33 @@ DEFAULT_MAX_PAGES = 10
 RECEIPT_SCHEMA_VERSION = 1
 KST = ZoneInfo("Asia/Seoul")
 NHIS_COPAY_NOTICES_URL = "https://www.nhis.or.kr/nhis/together/wbhaea01000m01.do"
+FDA_DEVICE_RECALLS_EARLY_ALERTS_URL = (
+    "https://www.fda.gov/medical-devices/medical-device-safety/"
+    "medical-device-recalls-and-early-alerts"
+)
+FDA_DEVICE_SAFETY_COMMUNICATIONS_URL = (
+    "https://www.fda.gov/medical-devices/medical-device-safety/safety-communications"
+)
+FDA_DRUG_SAFETY_COMMUNICATIONS_URL = (
+    "https://www.fda.gov/drugs/drug-safety-and-availability/drug-safety-communications"
+)
+FDA_MEDWATCH_RSS_URL = (
+    "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml"
+)
+MFDS_DEVICE_RECALL_VIEW_URL = "https://emedi.mfds.go.kr/recall/view/MNU20278"
+MFDS_DEVICE_RECALL_ITEM_TERMS = (
+    "인공수정체",
+    "수정체",
+    "콘택트렌즈",
+    "안과",
+    "각막",
+    "안구내",
+    "망막",
+    "녹내장",
+    "백내장",
+    "유리체",
+    "안압",
+)
 
 
 SOURCE_REGISTRY: dict[str, SourceSpec] = {
@@ -315,13 +355,13 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
     ),
     "mfds_device_recall_api": SourceSpec(
         "mfds_device_recall_api",
-        "식약처 의료기기 회수·판매중지(OpenAPI/RSS)",
+        "식약처 의료기기 회수·판매중지(품목 OpenAPI)",
         "kr_safety",
-        "https://apis.data.go.kr/1471000/MdlpRtrvlSleStpgeInfoService04/getCompanyNameList04",
+        "https://apis.data.go.kr/1471000/MdlpRtrvlSleStpgeInfoService04/getItemNameList04",
         "cc0",
         False,
         "DATA_GO_KR_KEY",
-        "인공수정체·점탄물질·수술팩 제조번호 단위 리콜; 미설정 시 RSS 폴백",
+        "공공데이터포털 15056785(getItemNameList04) 오름차순 접수번호 말단 역순 스캔 + 안과 품목명 파티션 수집; 세부 제조번호는 연결된 의료기기안심책방 상세 공고에서 확인",
         required=True,
         freshness_source_id="mfds",
     ),
@@ -329,11 +369,11 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "neca_nhta",
         "NECA 신의료기술·혁신의료기술 평가결과",
         "kr_device_hta",
-        "https://nhta.neca.re.kr/nhta/notice/nhtaU0401L.ecg?boardno=all",
+        "https://hta.neca.re.kr/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpList.do",
         "proprietary_metadata_only",
         True,
         None,
-        "AI 안저 SaMD·소아근시 DTx·신장비 합법 비급여 vs 임의비급여 경계",
+        "AI 안저 SaMD·소아근시 DTx·신장비 합법 비급여 vs 임의비급여 경계. 구 nhta.neca.re.kr 폐쇄 후 hta.neca.re.kr 이전; NECA WAF가 비브라우저 수집기 UA에 HTTP 400 반환 시 optional gap 유지",
         required=False,
     ),
     "mfds_devices": SourceSpec(
@@ -419,13 +459,13 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
     ),
     "fda_medwatch": SourceSpec(
         "fda_medwatch",
-        "FDA MedWatch Safety Alerts RSS",
+        "FDA 안전성 정보(의료기기 Early Alert·리콜·안전성 서한·MedWatch RSS)",
         "intl_safety",
-        "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml",
+        FDA_MEDWATCH_RSS_URL,
         "cc0",
         False,
         None,
-        "안과 안전성 경고·리콜 실시간 RSS",
+        "의료기기 리콜·Early Alert 표, 의료기기·의약품 안전성 서한 표와 MedWatch RSS(탐색 보조)를 구분 수집하며 Early Alert/Recall Confirmed 상태 보존",
         required=True,
     ),
     "ema_medicines": SourceSpec(
@@ -537,6 +577,35 @@ class _HttpFailure(RuntimeError):
         self.body = body
 
 
+def _fetch_bytes_urllib(url: str, *, timeout: float = 20.0) -> bytes:
+    """Fetch HTTPS bytes with Python OpenSSL + honest collector headers (needed for www.fda.gov Akamai)."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https":
+        raise _HttpFailure(1, 0, "")
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": COLLECTOR_AGENT,
+            "Accept": "*/*",
+            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except OSError:
+            body = ""
+        raise _HttpFailure(22, int(exc.code or 0), body) from None
+    except TimeoutError:
+        raise _HttpFailure(28, 0, "") from None
+    except urllib.error.URLError:
+        raise _HttpFailure(56, 0, "") from None
+
+
 def fetch_bytes(
     url: str,
     *,
@@ -545,6 +614,12 @@ def fetch_bytes(
     referer: str | None = None,
 ) -> bytes:
     """Use system TLS trust and preserve the original bytes for attachment digests."""
+    if (
+        post_json is None
+        and referer is None
+        and urllib.parse.urlsplit(url).hostname == "www.fda.gov"
+    ):
+        return _fetch_bytes_urllib(url, timeout=timeout)
     config = f"url = {json.dumps(url, ensure_ascii=False)}\n"
     if post_json is not None:
         config += f"json = {json.dumps(json.dumps(post_json))}\n"
@@ -596,8 +671,13 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    # Adjacent syllables in credentials (회계사시험) and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
-    low = re.sub(r"사\s*시험|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과", "", text.lower())
+    # Adjacent syllables in credentials (회계사시험), reagents/timing (검사시약, 검사시, 심사시),
+    # and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
+    low = re.sub(
+        r"사\s*시험|(?:검사|조사|심사)\s*시약?|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과",
+        "",
+        text.lower(),
+    )
     return [kw for kw in keywords if kw.lower() in low]
 
 
@@ -660,31 +740,244 @@ def _fetch_pubmed_tier1(
     return out
 
 
-def _fetch_fda_medwatch(
-    timeout: float, *, outcome: _SourceOutcome | None = None
+_FDA_MDY_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[/\-]\s*(\d{1,2})\s*[/\-]\s*(20\d{2})(?!\d)")
+
+
+def _parse_fda_date(raw: str) -> date | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if iso := _extract_first_date(text):
+        return iso
+    if m := _FDA_MDY_RE.search(text):
+        try:
+            return date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            return None
+    try:
+        return parsedate_to_datetime(text).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _classify_fda_lifecycle(status: str, title: str = "") -> str:
+    low = (status or "").lower()
+    if "early alert" in low:
+        return "early_alert"
+    if "recall confirmed" in low:
+        return "recall_confirmed"
+    if "correction" in low:
+        return "correction"
+    if "safety communication" in low:
+        return "safety_communication"
+    title_low = (title or "").lower()
+    if "early alert" in title_low:
+        return "early_alert"
+    if "safety communication" in title_low:
+        return "safety_communication"
+    return ""
+
+
+def _parse_fda_device_recalls_early_alerts(
+    html: str, *, base_url: str = FDA_DEVICE_RECALLS_EARLY_ALERTS_URL
 ) -> list[dict[str, Any]]:
-    meta = outcome if outcome is not None else _SourceOutcome()
-    meta.mode = "rss"
-    xml_text = _http_get(SOURCE_REGISTRY["fda_medwatch"].url, timeout=timeout)
+    soup = BeautifulSoup(html, "html.parser")
+    out: list[dict[str, Any]] = []
+    for tr in soup.select("table tbody tr"):
+        tds = tr.find_all("td")
+        if len(tds) < 2:
+            continue
+        a = tds[1].find("a", href=True) or tr.find("a", href=True)
+        if a is None:
+            continue
+        date_raw = " ".join(tds[0].get_text(" ", strip=True).split())
+        parsed_dt = _parse_fda_date(date_raw)
+        title = " ".join(a.get_text(" ", strip=True).split())
+        if not title:
+            continue
+        product_area = " ".join(tds[2].get_text(" ", strip=True).split()) if len(tds) >= 3 else ""
+        status = " ".join(tds[3].get_text(" ", strip=True).split()) if len(tds) >= 4 else ""
+        out.append(
+            {
+                "source_id": "fda_medwatch",
+                "alert_kind": "device_recall_or_early_alert",
+                "title": title,
+                "published_at": parsed_dt.isoformat() if parsed_dt else date_raw,
+                "url": urllib.parse.urljoin(base_url, str(a["href"])),
+                "product_area": product_area,
+                "status": status,
+                "lifecycle_stage": _classify_fda_lifecycle(status, title),
+            }
+        )
+    return out
+
+
+def _parse_fda_safety_communications(
+    html: str, *, base_url: str, alert_kind: str
+) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(html, "html.parser")
+    out: list[dict[str, Any]] = []
+    for tr in soup.select("table tbody tr"):
+        tds = tr.find_all("td")
+        if len(tds) < 2:
+            continue
+        a = tds[1].find("a", href=True) or tr.find("a", href=True)
+        if a is None:
+            continue
+        date_raw = " ".join(tds[0].get_text(" ", strip=True).split())
+        parsed_dt = _parse_fda_date(date_raw)
+        title = " ".join(a.get_text(" ", strip=True).split())
+        if not title:
+            continue
+        product_area = " ".join(tds[2].get_text(" ", strip=True).split()) if len(tds) >= 3 else ""
+        item: dict[str, Any] = {
+            "source_id": "fda_medwatch",
+            "alert_kind": alert_kind,
+            "title": title,
+            "published_at": parsed_dt.isoformat() if parsed_dt else date_raw,
+            "url": urllib.parse.urljoin(base_url, str(a["href"])),
+            "status": "FDA Safety Communication",
+            "lifecycle_stage": "safety_communication",
+        }
+        if product_area:
+            item["product_area"] = product_area
+        out.append(item)
+    return out
+
+
+def _parse_fda_medwatch_rss(xml_text: str) -> list[dict[str, Any]]:
     root = ET.fromstring(xml_text)
-    items = root.findall(".//item")
-    meta.rows_scanned = len(items)
-    out = []
-    for item in items:
+    out: list[dict[str, Any]] = []
+    for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()
         desc = (item.findtext("description") or "").strip()
-        hits = _matches(f"{title} {desc}", OPHTHO_EN_KEYWORDS)
-        if hits:
-            out.append(
-                {
-                    "source_id": "fda_medwatch",
-                    "title": title,
-                    "published_at": (item.findtext("pubDate") or "").strip(),
-                    "url": (item.findtext("link") or "").strip(),
-                    "matched_keywords": hits[:5],
-                }
-            )
+        pub_raw = (item.findtext("pubDate") or "").strip()
+        parsed_dt = _parse_fda_date(pub_raw)
+        lifecycle = _classify_fda_lifecycle("", title)
+        row: dict[str, Any] = {
+            "source_id": "fda_medwatch",
+            "alert_kind": "medwatch_rss",
+            "title": title,
+            "published_at": parsed_dt.isoformat() if parsed_dt else pub_raw,
+            "url": (item.findtext("link") or "").strip(),
+            "_description": desc,
+        }
+        if lifecycle:
+            row["lifecycle_stage"] = lifecycle
+            row["status"] = "Early Alert" if lifecycle == "early_alert" else "FDA Safety Communication"
+        out.append(row)
     return out
+
+
+_FDA_STREAMS: tuple[tuple[str, str, bool], ...] = (
+    ("device_recalls_early_alerts", FDA_DEVICE_RECALLS_EARLY_ALERTS_URL, True),
+    ("device_safety_communications", FDA_DEVICE_SAFETY_COMMUNICATIONS_URL, True),
+    ("drug_safety_communications", FDA_DRUG_SAFETY_COMMUNICATIONS_URL, True),
+    ("medwatch_rss", FDA_MEDWATCH_RSS_URL, False),
+)
+
+
+def _fetch_fda_medwatch(
+    since: date,
+    timeout: float,
+    *,
+    only_partitions: set[str] | None = None,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "date_range"
+    streams = (
+        tuple(s for s in _FDA_STREAMS if s[0] in only_partitions)
+        if only_partitions is not None
+        else _FDA_STREAMS
+    )
+    meta.partitions_total = len(_FDA_STREAMS)
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+
+    by_url: dict[str, dict[str, Any]] = {}
+    failures: list[str] = []
+    first_exc: Exception | None = None
+    archive_gaps: list[str] = []
+
+    for part_id, url, is_primary_table in streams:
+        try:
+            body = _http_get(url, timeout=timeout)
+            meta.pages_fetched += 1
+            if part_id == "device_recalls_early_alerts":
+                parsed = _parse_fda_device_recalls_early_alerts(body, base_url=url)
+            elif part_id == "device_safety_communications":
+                parsed = _parse_fda_safety_communications(
+                    body, base_url=url, alert_kind="device_safety_communication"
+                )
+            elif part_id == "drug_safety_communications":
+                parsed = _parse_fda_safety_communications(
+                    body, base_url=url, alert_kind="drug_safety_communication"
+                )
+            else:
+                parsed = _parse_fda_medwatch_rss(body)
+        except Exception as exc:  # noqa: BLE001 — isolate per-stream failure
+            if first_exc is None:
+                first_exc = exc
+            failures.append(f"{part_id}: {exc}")
+            meta.failed_partitions.append(part_id)
+            continue
+
+        meta.rows_scanned += len(parsed)
+        meta.succeeded_partitions.append(part_id)
+        table_oldest: date | None = None
+        part_hits: list[dict[str, Any]] = []
+
+        for raw_row in parsed:
+            row_dt = _parse_fda_date(str(raw_row.get("published_at") or ""))
+            if row_dt is not None:
+                _record_date_bounds(meta, row_dt)
+                if table_oldest is None or row_dt < table_oldest:
+                    table_oldest = row_dt
+                if row_dt < since:
+                    continue
+            blob = " ".join(
+                str(raw_row.get(k) or "")
+                for k in ("title", "product_area", "_description")
+            )
+            hits = _matches(blob, OPHTHO_EN_KEYWORDS)
+            if not hits:
+                continue
+            emitted = {k: v for k, v in raw_row.items() if not k.startswith("_") and v != ""}
+            emitted["matched_keywords"] = hits[:5]
+            part_hits.append(emitted)
+
+            canon = _canonical_url_for_id(str(emitted.get("url") or ""))
+            existing = by_url.get(canon)
+            if existing is None or (
+                existing.get("alert_kind") == "medwatch_rss"
+                and emitted.get("alert_kind") != "medwatch_rss"
+            ):
+                by_url[canon] = emitted
+            elif existing is not None:
+                kws = sorted(
+                    set(existing.get("matched_keywords") or [])
+                    | set(emitted.get("matched_keywords") or [])
+                )
+                if kws:
+                    existing["matched_keywords"] = kws
+
+        meta.partial_by_partition[part_id] = part_hits
+        if is_primary_table and table_oldest is not None and since < table_oldest:
+            archive_gaps.append(
+                f"{part_id} oldest active row {table_oldest.isoformat()} > cutoff {since.isoformat()}"
+            )
+
+    meta.partitions_succeeded = len(meta.succeeded_partitions)
+    if failures:
+        if not meta.succeeded_partitions and first_exc is not None:
+            raise first_exc
+        meta.error = "; ".join(failures[:3])
+        meta.coverage_complete = False
+    if archive_gaps:
+        meta.coverage_complete = False
+        meta.coverage_gap = "fda_medwatch archive boundary: " + "; ".join(archive_gaps)
+    return list(by_url.values())
 
 
 def _fetch_openfda_drugs(
@@ -940,6 +1233,244 @@ def _fetch_mfds_xml(
     return out
 
 
+def _parse_mfds_date(raw: str) -> date | None:
+    cleaned = re.sub(r"[^0-9]", "", raw or "")
+    if len(cleaned) >= 8 and (parsed := _parse_kr_date(cleaned[:8])):
+        return parsed
+    return _extract_first_date(raw)
+
+
+def _fetch_data_go_kr_page(
+    endpoint: str,
+    key: str,
+    timeout: float,
+    query: dict[str, str],
+    *,
+    page: int,
+    rows: int = 100,
+) -> tuple[int, list[ET.Element]]:
+    params = urllib.parse.urlencode(
+        {"serviceKey": urllib.parse.unquote(key), "numOfRows": rows, "pageNo": page, **query}
+    )
+    root = ET.fromstring(_http_get(f"{endpoint}?{params}", timeout=timeout))
+    code = root.findtext(".//resultCode") or root.findtext(".//returnReasonCode")
+    if code and code != "00":
+        raise RuntimeError(f"data.go.kr error {code if code.isdecimal() else 'unknown'}")
+    items = root.findall(".//item")
+    total_text = (root.findtext(".//totalCount") or "").strip()
+    total = int(total_text) if total_text.isdigit() else len(items)
+    return total, items
+
+
+def _parse_mfds_device_item(
+    item: ET.Element, endpoint: str
+) -> tuple[date | None, dict[str, Any] | None]:
+    pub_raw = next(
+        (
+            (item.findtext(tag) or "").strip()
+            for tag in ("REPORT_SUBMIT_DATE", "RECALL_COMMAND_DATE", "COMMAND_DATE")
+            if item.findtext(tag)
+        ),
+        "",
+    )
+    parsed_pub = _parse_mfds_date(pub_raw)
+    blob = " ".join((el.text or "").strip() for el in item)
+    hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+    if not hits:
+        return parsed_pub, None
+
+    dept_receipt_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
+    recall_item_seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip()
+    title = next(
+        (
+            (item.findtext(tag) or "").strip()
+            for tag in ("ITEM_NAME", "PRDUCT", "MEA_CLASS_NAME", "MODEL_NAME", "RTRVL_RESN_CN")
+            if item.findtext(tag)
+        ),
+        blob[:120],
+    )
+    recall_report_name = (item.findtext("RECALL_REPORT_NAME") or "").strip()
+    report_state_name = (item.findtext("REPORT_STATE_NAME") or "").strip()
+    status = " / ".join(part for part in (recall_report_name, report_state_name) if part)
+
+    row: dict[str, Any] = {
+        "source_id": "mfds_device_recall_api",
+        "title": title,
+        "published_at": parsed_pub.isoformat() if parsed_pub else pub_raw,
+        "url": (
+            f"{MFDS_DEVICE_RECALL_VIEW_URL}?deptReceiptNo={dept_receipt_no}"
+            if dept_receipt_no
+            else endpoint
+        ),
+        "matched_keywords": hits[:5],
+    }
+    if dept_receipt_no:
+        row["dept_receipt_no"] = dept_receipt_no
+        row["recall_item_seq"] = recall_item_seq or "1"
+    if status:
+        row["status"] = status
+    for field_name, tag in (
+        ("mea_class_no", "MEA_CLASS_NO"),
+        ("mea_class_name", "MEA_CLASS_NAME"),
+        ("grade", "GRADE"),
+        ("recall_report_name", "RECALL_REPORT_NAME"),
+        ("report_state_name", "REPORT_STATE_NAME"),
+        ("report_kind_name", "REPORT_KIND_NAME"),
+        ("meddev_item_seq", "MEDDEV_ITEM_SEQ"),
+        ("meddev_entp_seq", "MEDDEV_ENTP_SEQ"),
+    ):
+        val = (item.findtext(tag) or "").strip()
+        if val:
+            row[field_name] = val
+    return parsed_pub, row
+
+
+def _fetch_mfds_device_recalls(
+    endpoint: str,
+    timeout: float,
+    *,
+    since: date,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    only_partitions: set[str] | None = None,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch MFDS device recalls (15056785 getItemNameList04) via reverse tail + ophthalmic item_name partitions.
+
+    MdlpRtrvlSleStpgeInfoService04 returns records ordered ascending by DEPT_RECEIPT_NO without date/sort
+    parameters, while REPORT_SUBMIT_DATE updates in-place on lifecycle transitions (계획보고 -> 종료보고).
+    Scanning backwards from the last page captures newly filed recalls regardless of ITEM_NAME, and full
+    item_name partitions capture both new filings and older-receipt status updates for ophthalmic devices.
+    """
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "date_range"
+    key = _env("DATA_GO_KR_KEY")
+    if not key:
+        raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
+
+    limit_pages = max(1, max_pages)
+    all_partitions = ("tail_reverse",) + tuple(
+        f"item_name:{term}" for term in MFDS_DEVICE_RECALL_ITEM_TERMS
+    )
+    selected_partitions = (
+        tuple(p for p in all_partitions if p in only_partitions)
+        if only_partitions is not None
+        else all_partitions
+    )
+    meta.partitions_total = len(all_partitions)
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+
+    all_rows: list[dict[str, Any]] = []
+    failures: list[str] = []
+    first_exc: Exception | None = None
+    gaps: list[str] = []
+
+    for part_id in selected_partitions:
+        part_rows: list[dict[str, Any]] = []
+        try:
+            if part_id == "tail_reverse":
+                total_count, probe_items = _fetch_data_go_kr_page(
+                    endpoint, key, timeout, {}, page=1, rows=1
+                )
+                meta.pages_fetched += 1
+                if total_count == 0 and not probe_items:
+                    gaps.append("tail_reverse unfiltered probe returned totalCount=0")
+                else:
+                    last_page = max(1, math.ceil(total_count / 100))
+                    stopped_cleanly = False
+                    last_median: date | None = None
+                    stop_page = last_page
+
+                    for tail_pages_scanned, page_idx in enumerate(
+                        range(last_page, max(0, last_page - limit_pages), -1), start=1
+                    ):
+                        stop_page = page_idx
+                        _, items = _fetch_data_go_kr_page(
+                            endpoint, key, timeout, {}, page=page_idx, rows=100
+                        )
+                        meta.pages_fetched += 1
+                        meta.rows_scanned += len(items)
+                        page_dates: list[date] = []
+
+                        for item in items:
+                            parsed_pub, row = _parse_mfds_device_item(item, endpoint)
+                            if parsed_pub is not None:
+                                page_dates.append(parsed_pub)
+                                _record_date_bounds(meta, parsed_pub)
+                            if row is not None and (parsed_pub is None or parsed_pub >= since):
+                                part_rows.append(row)
+
+                        if page_idx == 1 or not items:
+                            stopped_cleanly = True
+                            break
+                        if page_dates:
+                            sorted_dates = sorted(page_dates)
+                            page_min = sorted_dates[0]
+                            page_med = sorted_dates[len(sorted_dates) // 2]
+                            page_max = sorted_dates[-1]
+                            last_median = page_med
+                            if page_max < since or (
+                                tail_pages_scanned >= 2
+                                and page_med < since
+                                and page_min < since
+                            ):
+                                stopped_cleanly = True
+                                break
+
+                    if not stopped_cleanly:
+                        med_str = last_median.isoformat() if last_median else "unknown"
+                        gaps.append(
+                            f"mfds_device_recall_api tail_reverse hit max_pages={limit_pages} "
+                            f"before reaching cutoff {since.isoformat()} "
+                            f"(stopped_page={stop_page}/{last_page}, median_date={med_str})"
+                        )
+            else:
+                term = part_id.split(":", 1)[1]
+                stats: dict[str, Any] = {}
+                for item in _data_go_kr_items_tracked(
+                    endpoint,
+                    key,
+                    timeout,
+                    {"item_name": term},
+                    max_pages=limit_pages,
+                    stats=stats,
+                ):
+                    parsed_pub, row = _parse_mfds_device_item(item, endpoint)
+                    if parsed_pub is not None:
+                        _record_date_bounds(meta, parsed_pub)
+                    if row is not None and (parsed_pub is None or parsed_pub >= since):
+                        part_rows.append(row)
+                meta.pages_fetched += int(stats.get("pages_fetched") or 0)
+                meta.rows_scanned += int(stats.get("rows_scanned") or 0)
+                if stats.get("truncated"):
+                    gaps.append(
+                        f"mfds_device_recall_api {part_id} hit max_pages={limit_pages} "
+                        f"(scanned={stats.get('rows_scanned')}, total={stats.get('total_count')})"
+                    )
+        except Exception as exc:  # noqa: BLE001 — isolate per-partition failure
+            if first_exc is None:
+                first_exc = exc
+            failures.append(f"{part_id}: {exc}")
+            meta.failed_partitions.append(part_id)
+            continue
+
+        meta.succeeded_partitions.append(part_id)
+        deduped_part = _deduplicate_partition_rows(part_rows)
+        meta.partial_by_partition[part_id] = deduped_part
+        all_rows.extend(deduped_part)
+
+    meta.partitions_succeeded = len(meta.succeeded_partitions)
+    if failures:
+        if not meta.succeeded_partitions and first_exc is not None:
+            raise first_exc
+        meta.error = "; ".join(failures[:3])
+        meta.coverage_complete = False
+    if gaps:
+        meta.coverage_complete = False
+        meta.coverage_gap = "; ".join(gaps[:3])
+    return _deduplicate_partition_rows(all_rows)
+
+
 # The HIRA API returns gnlNmCd but accepts product names as the search filter.
 _DORZOLAMIDE_TIMOLOL = {
     "538300COS", "538400COS", "541500COS", "541600COS", "541700COS", "541900COS",
@@ -1125,6 +1656,8 @@ def _fetch_hira_master(
 _COURT_PREC_QUERIES = (
     "백내장",
     "인공수정체",
+    "수정체",
+    "콘택트렌즈",
     "녹내장",
     "망막박리",
     "황반원공",
@@ -1150,6 +1683,8 @@ _AMBIGUOUS_COURT_QUERIES = frozenset({"안과의사", "안과의원", "안과병
 _SCOURT_MAJOR_QUERIES = (
     "백내장",
     "인공수정체",
+    "수정체",
+    "콘택트렌즈",
     "녹내장",
     "망막",
     "안내염",
@@ -2215,7 +2750,9 @@ def _fetch_one_source(
         if sid == "pubmed_tier1":
             items = _fetch_pubmed_tier1(cutoff, timeout, outcome=meta)
         elif sid == "fda_medwatch":
-            items = _fetch_fda_medwatch(timeout, outcome=meta)
+            items = _fetch_fda_medwatch(
+                cutoff, timeout, only_partitions=only_partitions, outcome=meta
+            )
         elif sid == "openfda_drugs":
             items = _fetch_openfda_drugs(cutoff, timeout, outcome=meta)
         elif sid == "ema_medicines":
@@ -2244,15 +2781,12 @@ def _fetch_one_source(
                 outcome=meta,
             )
         elif sid == "mfds_device_recall_api":
-            items = _fetch_mfds_xml(
-                sid,
+            items = _fetch_mfds_device_recalls(
                 spec.url,
-                ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
-                ("RECALL_COMMAND_DATE", "COMMAND_DATE"),
                 timeout,
                 since=cutoff,
-                max_pages=min(max_pages, 5),
-                fallback_rss="plc0139",
+                max_pages=max_pages,
+                only_partitions=only_partitions,
                 outcome=meta,
             )
         elif sid == "hira_case_reviews":
@@ -2362,6 +2896,8 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
+    if sid == "mfds_device_recall_api" and item.get("dept_receipt_no"):
+        return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item.get('recall_item_seq') or '1'}"
     if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
         pub = str(item.get("published_at") or "")
         return f"{sid}:{_canonical_url_for_id(str(item.get('url') or ''))}:{pub}:{item.get('title', '')[:120]}"
