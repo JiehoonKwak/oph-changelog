@@ -4,12 +4,12 @@
 
 `oph-changelog` is a **Korean ophthalmology clinical decision changelog & Living Reference**—not a generic news crawler. Its core job is tracking high-impact changes across the four layers that actually affect clinical and billing decisions in Korea: **clinical evidence ↔ MFDS approval ↔ HIRA coverage, review precedents, and fees ↔ real-world practice (including indemnity/medical dispute pitfalls)**.
 
-- **Public-safe files**: `VISION.md`, `AGENTS.md`, `data/AGENTS.md`, `content/AGENTS.md`, `README.md`, `LICENSE` (`MIT-No-Claude-1.0`), `data/`, `content/`, `src/`, `tests/`, `web/`, `worker/`, `.github/`, `.agents/checks.toml`, `.agents/skills/`.
+- **Public-safe files**: `VISION.md`, `AGENTS.md`, `data/AGENTS.md`, `content/AGENTS.md`, `web/AGENTS.md`, `README.md`, `LICENSE` (`MIT-No-Claude-1.0`), `docs/`, `data/`, `content/`, `src/`, `tests/`, `web/`, `worker/`, `.github/`, `.gitattributes`, `.agents/checks.toml`, `.agents/skills/`.
 - **Never commit to GitHub**: `/synced/`, local interview records, raw upstream binaries (`.hwp`, `.pdf`, `.xlsx`, `.zip`), personal overlay notes (`oph-personal`), or local machine paths/hostnames/session IDs. Full-text KOGL-4 / copyrighted guidelines (AAO PPP, AJCC, NCCN, 건정심 PDF, FSS/K-MEDI casebooks) belong exclusively in the separate private `oph-personal` repository; this public repository stores only metadata, structured numeric facts, and official links.
 - **License & Provider Boundary**: Original work is `MIT-No-Claude-1.0` (Source-Available). Keep Anthropic / Claude SDKs, Actions, review bots, and API calls out of this repository, and keep Anthropic / Claude crawler & MCP blocking enforced in `web/public/robots.txt` and `worker/src/index.ts`.
-- **Free Tier & Tooling**: GitHub Public + Cloudflare Free Tier (Pages + incremental ophthalmology-only D1 upsert + Workers `/mcp`, no R2). Use `uv` for Python; use `rhwp export-tables --json` for HIRA 2-column drug notice HWPs and CP949 filename decoding for HIRA ZIP archives.
+- **Free Tier & Tooling**: GitHub Public + Cloudflare Free Tier (Pages + incremental ophthalmology-only D1 upsert + Workers `/mcp`, no R2).
 - **Project CLI & Skills**:
-  - CLI (`uv run oph ...`): `verify`, `compile`, `check-sources`, `fetch-signals`, `parse-notice`, `diff-clauses`, `query`, `personal-query`.
+  - CLI (`uv run oph ...`): `verify`, `compile`, `check-sources`, `sources`, `fetch-signals`, `parse-notice`, `diff-clauses`, `query`, `personal-query`.
   - Curation SOP: `.agents/skills/oph-curate/SKILL.md`
   - Verification skill: `.agents/skills/verify-oph-changelog/SKILL.md`
 

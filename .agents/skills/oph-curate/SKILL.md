@@ -43,7 +43,7 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
    ```
    Branch on `receipt.outcome`: `no_change` (`is_clean_no_op: true`) requires zero new/changed candidates and 100% complete coverage across all sources; `failed` or `candidates_found_with_gaps` indicates required-source errors or bounded pagination `coverage_gap`s that never masquerade as a clean no-op. Interpret `new_or_changed_signals` rather than reimplementing collection. Inspect available sources, `required` tiers, and key requirements with `uv run oph sources`.
 3. **Cache & parse primary artifacts locally** strictly outside tracked Git (never commit `.hwp`, `.pdf`, `.xlsx`, or `.zip` files):
-   - For direct HIRA board or attachment fetches, always use the repository's `COLLECTOR_AGENT` (`oph-changelog-collector/0.2`) / `fetch_bytes`—never bare `Mozilla/5.0` or `python-requests` defaults, which HIRA's WAF silently tarpits.
+   - For direct HIRA board or attachment fetches, always use the repository's `signals.COLLECTOR_AGENT` / `fetch_bytes`—never bare `Mozilla/5.0` or `python-requests` defaults, which HIRA's WAF silently tarpits.
    - Parse cached HIRA 2-column HWPs (`rhwp export-tables --json`), DRG ZIP/XLSX, or HTML notices/cases:
      ```sh
      uv run oph parse-notice <local-cache-path>/<file>
