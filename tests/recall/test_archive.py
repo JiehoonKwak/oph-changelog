@@ -1053,6 +1053,24 @@ def test_eye_exam_block_and_mixed_dressings_are_distinct_from_unrelated_items():
     assert not classified("hira_material_api", "mdivCd:250211", "M2", "SYNTHETIC DRESSING")
 
 
+def test_expanded_drg_selection_reuses_same_day_inventory(invoke, monkeypatch):
+    src = "hira_drg"
+    legacy = next(f for f in collect.feeds(src, "") if f.part == "legacy")
+    monkeypatch.setattr(collect, "feeds", lambda *_: [legacy])
+    index = 'this.addArticle("123", "백내장 수가 자료", "2012.06.08");'.encode()
+    pages = {
+        legacy.url(1): index,
+        HIRA + "/cms/inform/01/123_27106.html": detail("백내장 수가 자료", "2012-06-08", "안내"),
+    }
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: pages.pop(url))
+    with monkeypatch.context() as previous:
+        previous.setattr(collect, "priority", lambda _: False)
+        assert invoke("archive", "--source", src)["sources"][src]["inventory"] == {"listed": 1}
+    assert invoke("archive", "--source", src)["sources"][src]["inventory"] == {"ok": 1}
+    assert not pages
+    assert invoke("archive", "--source", src)["outcome"] == "no_change"
+
+
 def test_known_notice_survives_a_nondescriptive_listing(invoke, monkeypatch):
     src = "mohw_notices"
     feed = next(collect.feeds(src, ""))

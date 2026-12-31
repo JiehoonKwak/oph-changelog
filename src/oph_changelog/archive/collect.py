@@ -154,15 +154,19 @@ class Client:
                 time.sleep((30 if getattr(exc, "status", 0) == 429 else 3) * 2**attempt)
 
 
+def include_post(item, pinned):
+    # A generic ministry posting can hide an entire specialty in an annex.
+    # Only the HIRA news and resources boards are scoped to DRG announcements.
+    return item.source != "hira_drg" or priority(item) or item.id in pinned
+
+
 def register_listing(store, item, observed, pinned=()):
     if item.meta.get("ophthalmic") is False:
         # A previous edition could have matched, e.g. a revised code name.
         if store.db.execute("SELECT 1 FROM inventory WHERE id=?", (item.id,)).fetchone():
             store.register(item, queue=False)
         return  # The original page and row membership remain auditable.
-    # The ministry's generic titles can hide an entire specialty in an annex.
-    # Only the HIRA news board is scoped to DRG-related announcements.
-    store.register(item, queue=item.source != "hira_drg" or priority(item) or item.id in pinned)
+    store.register(item, queue=include_post(item, pinned))
     if item.kind == "row":
         store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
 
@@ -564,6 +568,14 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh, lin
             with store.db:
                 for entry in pinned.values():
                     if not store.db.execute("SELECT 1 FROM inventory WHERE id=?", (entry.id,)).fetchone():
+                        store.register(entry)
+                # Same-day scans are reused. Newly recognised posts must still
+                # enter the queue without refreshing every page and attachment.
+                for row in store.db.execute(
+                    "SELECT * FROM inventory WHERE source=? AND kind='post' AND status='listed'",
+                    (source,),
+                ):
+                    if include_post(entry := store.entry(row), pinned):
                         store.register(entry)
             plan = list(feeds(source, today))
             for feed in plan:
