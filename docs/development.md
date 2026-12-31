@@ -22,6 +22,68 @@ uv run oph query --as-of 2027-01-01 --code C05100 --facility 의원
 - **수가 조회**: 심평원 일자별 수가표의 `C05100`, `C05101` 등을 수록했습니다. 기본값은 입원 1일, 기본 시간대, 본인부담 20%이며 `--stay-days`, `--modifier 야간공휴`, `--copay` 옵션으로 바꿀 수 있습니다. 총액과 보험자·본인부담액은 각각 원표에서 읽습니다. 다만 2023년 종합병원 야간·공휴일 20% 표에 빠진 두 질병군은 심평원 진료비 조회 결과로 보완했습니다. 조회 결과에는 총진료비와 본인부담금만 있어 보험자 부담금은 둘의 차액으로 표시합니다(`insurer_calculation`). 이 자료는 조회 결과를 생성한 2026년 12월 29일부터 확인할 수 있습니다. 기준점수와 환산지수의 곱은 비교용이며 실제 청구액이나 순이익을 뜻하지 않습니다.
 - **개인 메모 결합**: 별도의 로컬 메모와 함께 조회하려면 [개인 메모 연결 안내](personal-overlay.md)를 참고하세요.
 
+## 비공개 원천 보관과 누락 점검
+
+`archive`는 원천 자료를 비공개로 보관하고 `audit-gaps`는 이 자료를 현재 체크아웃의 공개 원장과 대조합니다. 두 명령 모두 공개 데이터나 웹, D1, MCP를 갱신하지 않습니다. 검색 결과는 검토 후보이며 고시의 시행, 임상적 변화, 청구 가능 여부를 확정하지 않습니다.
+
+### 처음 실행할 때
+
+저장소 밖의 영구 보관 디렉터리를 `ARCHIVE_DIR`로 지정합니다. 원본과 검색 색인, 내려받은 목록, 감사 결과를 모두 비공개로 유지하세요. Git이 추적할 수 있는 위치와 빌드·배포 경로는 거부합니다. 기존 캐시가 있으면 해당 디렉터리를 `CACHE_DIR`로 지정합니다. 공공데이터포털은 `DATA_GO_KR_KEY`, 국가법령정보센터는 `MOLEG_OC`를 기존 수집기와 같은 방식으로 읽습니다. 키가 없는 원천은 `credential_unavailable`로 남습니다.
+
+```sh
+umask 077
+test -n "$ARCHIVE_DIR" || exit 1
+uv sync --locked
+uv run oph archive --archive-dir "$ARCHIVE_DIR" --source drg --max-pages 2 --max-documents 20
+uv run oph archive --archive-dir "$ARCHIVE_DIR" --source drg --fail-on-gap
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --source drg
+```
+
+`--source`를 생략하면 아래 여섯 그룹을 모두 훑습니다. 그룹명과 개별 원천명은 반복 지정할 수 있습니다. 전체 수집은 여러 번 나눠 진행할 수 있고 저장 공간과 시간이 많이 듭니다. `--max-pages`는 조회 조건별 페이지 수, `--max-documents`는 원천별 게시물·첨부 요청 대상 수를 제한합니다. `--max-documents 0`은 목록만 수집합니다. 같은 보관소에는 한 번에 한 프로세스만 기록할 수 있습니다. 감사와 검색은 수집 중에도 일관된 읽기 전용 스냅샷을 사용합니다.
+
+| 그룹 | 조회 범위와 해석 |
+| --- | --- |
+| `drg` | 심평원 구 공지 목록과 현 게시판의 질병군 공지, 직접 확인할 과거 공고와 설명 자료를 조회합니다. 일자별 ZIP 안의 C05 계열 지급 행을 확인해 기준일별로 집계합니다. 설명 PDF, 점수표, 코드 이름만 나열한 파일은 원 수가표로 세지 않습니다. |
+| `hira` | 공개심의사례, 심사지침, 고시, 행정해석, 심사사례지침, 항암제공고 탭을 각각 조회합니다. 공개심의사례와 심사사례지침은 원문과 첨부를 저장하거나 전문 색인하지 않고 식별자, 해시, 일치 단서만 남깁니다. |
+| `mohw` | 복지부 법령 게시판 전체 목록에서 제목·미리보기와 폭넓은 제도·수가 분류로 상세 조회 대상을 고릅니다. 국민참여입법센터의 보건복지부 행정예고 검색 결과에는 소속 기관도 포함되므로 발령 기관과 의견 접수 기간을 별도로 기록합니다. |
+| `mfds` | 의약품안전나라의 안과용제 분류, ATC, 제형·품목명, 기존 품목, 변경명령의 현행·구 게시판과 안전성 서한을 조회합니다. 의료기기안심책방의 품목명별 허가 정보와 공개 뷰어의 파일, 식약처 공지·공고, 안전성 서한·환자안전 정보를 대조합니다. 공지나 사전예고가 곧 변경명령을 뜻하지 않습니다. 품목의 허가일과 상세 정보의 관찰 시점도 다릅니다. |
+| `data_go_kr` | 약제급여목록과 비포괄 행위수가는 숫자·영문 코드 첫 글자별로 조회합니다. 치료재료는 부분 코드 조회가 되지 않아 안과 관련 중분류, 혼합 분류, 품목명과 개별 코드를 사용합니다. 원 응답과 선별한 코드 행을 함께 보관합니다. 적용일이 없는 행은 미상으로 둡니다. |
+| `law` | 국가법령정보센터에서 관련 법령명과 행정규칙명별로 연혁을 조회합니다. 한 공포번호 아래 여러 시행일이 있으면 각 판본을 구분합니다. 목록 응답이 인증 정보를 되돌려줄 수 있어 목록 원본은 해시와 식별 정보만 남깁니다. |
+
+조회어·코드와 게시판 선택은 [공고](../src/oph_changelog/archive/boards.py), [식약처](../src/oph_changelog/archive/mfds.py), [공공 API와 연혁](../src/oph_changelog/archive/services.py)에서 확인할 수 있습니다. 각 기관이 현재 노출하는 조회 범위에는 한계가 있습니다. 비공개·삭제 자료, 다른 명칭으로 등록된 자료, 안과 단서가 첨부에만 있는 비선별 공지는 남은 사각지대입니다.
+
+### 이어받기와 무결성 확인
+
+완료한 목록은 한국 날짜 기준 같은 날에는 다시 받지 않습니다. 다른 날에는 목록을 새로 확인하고, 새 항목과 목록이 바뀐 항목 및 실패분을 처리합니다. 중간에 끊기면 같은 명령으로 마지막으로 확정한 페이지 다음부터 진행합니다. 조회 도중 총건수가 달라지거나 페이지가 반복되면 해당 조건을 실패로 남기고 다음 실행에서 처음부터 다시 조회합니다. 목록이 실패해도 기존 자료는 보존합니다. 제목이나 URL이 그대로인 첨부의 내용까지 다시 확인하려면 `--refresh`를 사용합니다. 같은 포털의 요청은 순차적으로 보내며 일시적 오류에는 대기 시간을 늘립니다. 다른 정기 수집과 겹치지 않게 실행하세요.
+
+```sh
+uv run oph archive --archive-dir "$ARCHIVE_DIR" --offline --cache-dir "$CACHE_DIR"
+uv run oph archive --archive-dir "$ARCHIVE_DIR" --offline --fail-on-gap
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --manifest > "$ARCHIVE_DIR/manifest.tmp" &&
+  mv "$ARCHIVE_DIR/manifest.tmp" "$ARCHIVE_DIR/manifest.jsonl"
+```
+
+- 캐시는 공개 근거의 SHA-256과 일치하는 파일 또는 공식 원문 URL을 `파일명.url`에 기록한 파일만 식별합니다. 출처가 모호한 파일을 파일명만으로 연결하지 않습니다. 온라인 실행에 `--cache-dir`을 붙이면 확인한 파일을 재사용합니다. `--offline`은 네트워크 요청 없이 보관한 원본과 목록 해시를 확인하고 의존성 문제 등으로 빠진 색인을 다시 시도합니다.
+- `objects/`에는 같은 SHA-256의 파일이 한 번만 저장됩니다. `archive.db`에는 원천별 목록과 페이지, 게시물·첨부의 관계, 이전 판본, FTS5 검색 색인과 검토 기록이 있습니다. `--manifest`는 조회 상태, 페이지, 항목별 출처 페이지, 목록과 판본을 JSON Lines로 내보냅니다. `origin=index`의 해시는 정규화한 행의 해시이고 원 응답의 해시는 `page_sha256`입니다. `local_import`의 시각은 원래 수집 시각이 알려지지 않은 캐시를 가져온 시각입니다.
+- HWP·HWPX는 `rhwp export-text --json`과 `rhwp export-tables --json`을 모두 사용합니다. ZIP은 CP949와 UTF-8 파일명을 지원합니다. 글자층이 없는 PDF와 이미지에는 로컬에 Poppler의 `pdftoppm`과 한국어·영어 데이터가 설치된 Tesseract가 있으면 OCR을 적용합니다. `ocr:` 위치는 원본을 열어 확인하세요. OCR에서 읽은 고시번호는 대조에 쓰지 않습니다.
+- `coverage_gap`은 조회 실패, 수집 한도, 미처리 항목 또는 추출 문제를 뜻합니다. `--fail-on-gap`은 결과를 출력한 뒤 이 상태에서 실패 코드로 종료합니다. `cache_only`는 로컬 검사 결과입니다. `no_change`와 원천별 `complete`는 지정한 조회 조건과 확인 시점에만 해당합니다. 과거 전체의 무변경이나 전수 확보를 보장하지 않습니다.
+
+### 누락 후보 검토
+
+```sh
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" > "$ARCHIVE_DIR/audit.json"
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --source mohw --search "2017-222"
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --search "BI0200EB"
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --drop "$CANDIDATE_ID" --reason "$REASON"
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --restore "$CANDIDATE_ID"
+```
+
+`sources`에서 조회별 총건수와 실제 확인 건수, 날짜 범위, 미조회 조건과 오류를 먼저 보세요. 검색 조건이 겹치므로 합계를 고유 항목 수로 해석하지 않습니다. `listed`는 목록만 확인한 항목, `metadata_only`는 원문 보관을 제한한 항목, `prior_only`는 이전 목록에서만 확인한 항목입니다. `queued`와 `failed`는 확인이 끝나지 않았습니다. `problems`에는 파일과 추출 오류가 나옵니다.
+
+`by_year`는 게시일, 게시일이 없으면 적용일로 집계합니다. `gold.by_year`와 `gold.missing`은 반대로 공개 근거를 기준으로 동일한 공식 URL과 SHA-256이 보관 이력에 있는지 보여 줍니다. `drg.years`는 수가표 기준일에 따라 공개 수가와 분리해 비교합니다. `unverified`는 확인한 일자별 ZIP이 없다는 뜻입니다.
+
+`candidates`와 `--search`에서는 제목, 날짜, 본문, 시트·셀과 이전 판본을 확인할 수 있습니다. 일자별 수가표가 새로 게시됐다는 이유만으로 백내장 수가가 달라졌다고 판단하지 않습니다. 발령번호 오기, 정정문이 인용한 다른 고시, 같은 시행일의 서로 다른 공고는 별지와 원문을 확인합니다. `related_events`는 인용 후보일 뿐입니다. 검토에서 제외한 후보는 해당 판본에만 숨기며 원문이나 첨부가 바뀌면 다시 표시합니다.
+
 ## 웹과 Worker 로컬 실행
 
 먼저 `uv run oph compile`로 빌드 산출물을 만들어야 합니다. 웹과 Worker에는 Node.js 24와 npm을 사용합니다.

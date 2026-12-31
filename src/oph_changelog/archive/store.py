@@ -1,0 +1,424 @@
+"""Private, single-writer ledger. Objects are immutable and shared by digest."""
+
+import fcntl
+import json
+import os
+import re
+import sqlite3
+import subprocess
+from contextlib import closing, contextmanager, nullcontext
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from hashlib import file_digest, sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .extract import EXTRACTION_ERRORS, chunks, notice_numbers, ocr_available, terms
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS inventory(
+ id TEXT PRIMARY KEY, source TEXT, kind TEXT, parent TEXT, url TEXT,
+ title TEXT, published TEXT, effective TEXT, meta TEXT, status TEXT, signature TEXT,
+ sha256 TEXT, checked_at TEXT, error TEXT
+);
+CREATE INDEX IF NOT EXISTS queue ON inventory(source,status,kind);
+CREATE INDEX IF NOT EXISTS children ON inventory(parent);
+CREATE INDEX IF NOT EXISTS byte_references ON inventory(sha256);
+CREATE TABLE IF NOT EXISTS versions(
+ id TEXT, sha256 TEXT, retrieved_at TEXT, origin TEXT, metadata TEXT,
+ PRIMARY KEY(id,sha256,metadata)
+);
+CREATE TABLE IF NOT EXISTS objects(
+ sha256 TEXT PRIMARY KEY, size INTEGER, format TEXT, indexed INTEGER,
+ matches TEXT, numbers TEXT, errors TEXT
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(sha256 UNINDEXED, locator UNINDEXED, body);
+CREATE TABLE IF NOT EXISTS scans(
+ source TEXT, partition TEXT, started TEXT, checked_at TEXT, status TEXT,
+ page INTEGER, scanned INTEGER, total INTEGER, oldest TEXT, newest TEXT, error TEXT,
+ PRIMARY KEY(source,partition)
+);
+CREATE TABLE IF NOT EXISTS pages(
+ source TEXT, partition TEXT, started TEXT, page INTEGER, url TEXT, retrieved_at TEXT,
+ sha256 TEXT, size INTEGER, stored INTEGER, total INTEGER, rows INTEGER,
+ PRIMARY KEY(source,partition,started,page)
+);
+CREATE TABLE IF NOT EXISTS members(
+ source TEXT, partition TEXT, started TEXT, id TEXT, page INTEGER,
+ PRIMARY KEY(source,partition,started,id)
+);
+CREATE INDEX IF NOT EXISTS observed ON members(source,id);
+CREATE TABLE IF NOT EXISTS triage(
+ id TEXT, version TEXT, reason TEXT, decided_at TEXT, PRIMARY KEY(id,version)
+);
+"""
+
+
+def now():
+    return datetime.now(UTC).isoformat()
+
+
+def digest(data: bytes) -> str:
+    return sha256(data).hexdigest()
+
+
+def encode(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def canonical(url: str) -> str:
+    parsed = urlsplit(url)
+    # Do not persist credentials, redirects to unrelated hosts or paging state.
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname
+        not in {
+            "www.hira.or.kr",
+            "www.mohw.go.kr",
+            "www.epeople.go.kr",
+            "www.mfds.go.kr",
+            "emedi.mfds.go.kr",
+            "nedrug.mfds.go.kr",
+            "apis.data.go.kr",
+            "www.law.go.kr",
+            "opinion.lawmaking.go.kr",
+        }
+        or parsed.netloc != parsed.hostname
+    ):
+        raise ValueError("untrusted_source")
+    pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    if any(
+        re.search(
+            r"^(oc|servicekey|key|token|api[_-]?key|access_token|auth|password)$",
+            k,
+            re.IGNORECASE,
+        )
+        for k, _ in pairs
+    ):
+        raise ValueError("credential_in_url")
+    ignored = {
+        "nPage",
+        "pageIndex",
+        "pageIndex2",
+        "tag",
+        "limit",
+        "pageNum",
+        "searchYn",
+    }
+    return urlunsplit(
+        parsed._replace(
+            query=urlencode(sorted((k, v) for k, v in pairs if k not in ignored)),
+            fragment="",
+        )
+    )
+
+
+@dataclass
+class Entry:
+    source: str
+    url: str
+    title: str
+    published: str = ""
+    effective: str = ""
+    kind: str = "post"
+    parent: str = ""
+    meta: dict = field(default_factory=dict)
+
+    @property
+    def id(self):
+        identity = self.meta.get("key") or canonical(self.url)
+        return self.source + ":" + digest(encode([self.parent, identity]).encode())[:24]
+
+
+def private_root(root: Path) -> Path:
+    root = root.expanduser().resolve()
+    parent = next(p for p in [root, *root.parents] if p.exists())
+    git = subprocess.run(
+        ["git", "-C", parent, "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    if not git.returncode:
+        top = Path(git.stdout.strip()).resolve()
+        relative = root.relative_to(top)
+        if (
+            not relative.parts
+            or relative.parts[0]
+            in {
+                ".git",
+                ".github",
+                "build",
+                "web",
+                "worker",
+                "data",
+                "content",
+                "src",
+                "tests",
+            }
+            or subprocess.run(
+                ["git", "-C", top, "check-ignore", "-q", "--", str(relative) + "/"], check=False
+            ).returncode
+        ):
+            raise ValueError("archive-dir must be external or a Git-ignored private directory")
+    if ".git" in root.parts:
+        raise ValueError("invalid archive directory")
+    return root
+
+
+@contextmanager
+def open_archive(root: Path, *, create=False, write=False):
+    root = private_root(root)
+    if create:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    database = root / "archive.db"
+    if not create and not database.is_file():
+        raise ValueError("archive.db not found")
+    if database.is_symlink() or (root / "objects").is_symlink():
+        raise ValueError("archive paths cannot be symlinks")
+    with (root / ".archive.lock").open("a") if write or create else nullcontext() as lock:
+        if write or create:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("archive already has a writer") from None
+        with closing(
+            sqlite3.connect(
+                database.as_uri() + ("?mode=rwc" if write or create else "?mode=ro"),
+                uri=True,
+            )
+        ) as db:
+            db.row_factory = sqlite3.Row
+            if create:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.executescript(SCHEMA)
+                database.chmod(0o600)
+            yield Store(root, db)
+
+
+class Store:
+    def __init__(self, root, db):
+        self.root, self.db = root, db
+        self.changes = 0
+
+    def path(self, sha):
+        return self.root / "objects" / sha[:2] / sha
+
+    def save(self, blob):
+        sha = digest(blob)
+        path = self.path(sha)
+        if not path.exists() or digest(path.read_bytes()) != sha:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                tmp.write(blob)
+            os.replace(tmp.name, path)
+        return sha
+
+    def register(self, item: Entry, *, queue=True):
+        canonical(item.url)
+        result = self.db.execute(
+            """
+          INSERT INTO inventory(id,source,kind,parent,url,title,published,effective,meta,status,signature)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET
+            kind=excluded.kind,status=excluded.status,signature=excluded.signature,
+            url=excluded.url,title=excluded.title, published=excluded.published,
+            effective=excluded.effective, meta=excluded.meta
+          WHERE signature!=excluded.signature OR inventory.status='prior_only'
+        """,
+            (
+                item.id,
+                item.source,
+                item.kind,
+                item.parent,
+                item.url,
+                item.title,
+                item.published,
+                item.effective,
+                encode(item.meta),
+                "queued" if queue else "listed",
+                digest(encode(asdict(item)).encode()),
+            ),
+        )
+        self.changes += result.rowcount
+
+    def reconcile(self, source):
+        """Retain missing listings as history, never interpret a failed feed as a withdrawal."""
+        if self.db.execute(
+            "SELECT 1 FROM scans WHERE source=? AND status!='complete'", (source,)
+        ).fetchone():
+            return
+        result = self.db.execute(
+            """UPDATE inventory AS i SET status='prior_only'
+            WHERE i.source=? AND i.status!='prior_only'
+              AND EXISTS (SELECT 1 FROM members m WHERE m.source=i.source AND m.id=i.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM members m JOIN scans s USING(source,partition,started)
+                WHERE m.source=i.source AND m.id=i.id)""",
+            (source,),
+        )
+        self.changes += result.rowcount
+        if result.rowcount:
+            self.retire_children(source)
+
+    def retire_children(self, source):
+        """An order can own earlier stages that have attachments of their own."""
+        self.db.execute(
+            """WITH RECURSIVE retired(id) AS (
+                 SELECT id FROM inventory WHERE source=? AND status='prior_only'
+                 UNION SELECT i.id FROM inventory i JOIN retired r ON i.parent=r.id)
+               UPDATE inventory SET status='prior_only'
+               WHERE id IN retired AND status!='prior_only'""",
+            (source,),
+        )
+
+    def version(self, item: Entry, sha: str, origin: str, *, retrieved=None, status="ok"):
+        at = retrieved or now()
+        if not retrieved and origin == "cache":
+            origin = "local_import"
+        metadata = encode(asdict(item))
+        inserted = self.db.execute(
+            "INSERT OR IGNORE INTO versions VALUES (?,?,?,?,?)",
+            (item.id, sha, at, origin, metadata),
+        )
+        if item.kind == "row" and inserted.rowcount:
+            self.db.execute("INSERT INTO documents VALUES(?,?,?)", (sha, "row", metadata))
+        self.db.execute(
+            """UPDATE inventory SET sha256=?,
+                       checked_at=CASE WHEN ? IN ('cache','local_import') AND sha256=? THEN checked_at ELSE ? END,
+                       status=?,error=NULL,
+                       title=?, published=?, effective=?, meta=? WHERE id=?""",
+            (
+                sha,
+                origin,
+                sha,
+                at,
+                status,
+                item.title,
+                item.published,
+                item.effective,
+                encode(item.meta),
+                item.id,
+            ),
+        )
+
+    def index(self, blob: bytes, fmt: str, *, retry=False) -> str:
+        sha = self.save(blob)
+        previous = self.db.execute("SELECT errors,indexed FROM objects WHERE sha256=?", (sha,)).fetchone()
+        if previous and (not retry or previous["errors"] == "[]"):
+            return sha
+        errors, matches, numbers, count = [], set(), set(), 0
+        try:
+            for locator, body in chunks(blob, fmt, errors):
+                if not body.strip():
+                    continue
+                self.db.execute("INSERT INTO documents VALUES(?,?,?)", (sha, locator, body))
+                count += 1
+                found = terms(body)
+                matches.update(found)
+                if "ocr:" in locator:
+                    if found:
+                        matches.add("ocr_unverified")
+                else:
+                    numbers.update(notice_numbers(body))
+        except EXTRACTION_ERRORS as exc:
+            errors.append([fmt, type(exc).__name__])
+        if not count and not errors:
+            errors.append([fmt, "no_text"])
+        self.db.execute(
+            "INSERT OR REPLACE INTO objects VALUES(?,?,?,?,?,?,?)",
+            (
+                sha,
+                len(blob),
+                fmt,
+                count,
+                encode(sorted(matches)),
+                encode(sorted(numbers)),
+                encode(errors),
+            ),
+        )
+        return sha
+
+    def retry_extraction(self, sources):
+        """Recover local dependency failures without downloading a second copy."""
+        pending = {}
+        partial = []
+        for sha, fmt, count, issues, title in self.db.execute(
+            """SELECT o.sha256,o.format,o.indexed,o.errors,min(i.title) FROM objects o
+               JOIN inventory i USING(sha256) WHERE o.errors!='[]'
+               AND i.source IN (SELECT value FROM json_each(?)) GROUP BY o.sha256""",
+            (encode(sources),),
+        ):
+            if any(
+                reason
+                in (
+                    "DependencyError",
+                    "FileNotFoundError",
+                    "TimeoutExpired",
+                    "CalledProcessError",
+                    "CalamineError",
+                )
+                or (reason in ("image_only", "no_text", "unknown_format") and ocr_available())
+                for _, reason in json.loads(issues)
+            ):
+                pending[sha] = ("doc" if fmt == "hwp" and title.lower().endswith(".doc") else fmt, count)
+                if count:
+                    partial.append(sha)
+        # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single pass.
+        spans = {}
+        if partial:
+            spans = {
+                sha: (a, b)
+                for sha, a, b in self.db.execute(
+                    """SELECT sha256,min(rowid),max(rowid) FROM documents
+                   WHERE sha256 IN (SELECT value FROM json_each(?)) GROUP BY sha256""",
+                    (encode(partial),),
+                )
+            }
+        for sha, (fmt, count) in pending.items():
+            path = self.path(sha)
+            if not path.is_file() or digest(raw := path.read_bytes()) != sha:
+                continue
+            with self.db:
+                if sha in spans:
+                    self.db.execute(
+                        "DELETE FROM documents WHERE rowid BETWEEN ? AND ? AND sha256=?",
+                        (*spans[sha], sha),
+                    )
+                self.index(raw, fmt, retry=True)
+                if (
+                    count
+                    > self.db.execute("SELECT indexed FROM objects WHERE sha256=?", (sha,)).fetchone()[0]
+                ):
+                    self.db.rollback()
+
+    def check_objects(self, sources):
+        """Check both complete source pages and files, including older revisions."""
+        problems = []
+        checked = 0
+        rows = self.db.execute(
+            """
+            SELECT DISTINCT sha256 FROM pages WHERE stored AND source IN (SELECT value FROM json_each(?))
+            UNION
+            SELECT v.sha256 FROM versions v JOIN inventory i USING(id)
+            JOIN objects o ON o.sha256=v.sha256 WHERE i.source IN (SELECT value FROM json_each(?))
+        """,
+            (encode(sources), encode(sources)),
+        )
+        for (sha,) in rows:
+            checked += 1
+            path = self.path(sha)
+            if not path.is_file():
+                problems.append([sha, "missing"])
+            else:
+                with path.open("rb") as fh:
+                    if file_digest(fh, "sha256").hexdigest() != sha:
+                        problems.append([sha, "checksum_mismatch"])
+        return {"checked": checked, "problems": problems}
+
+    def entry(self, row) -> Entry:
+        return Entry(
+            **{k: row[k] for k in Entry.__annotations__ if k != "meta"},
+            meta=json.loads(row["meta"]),
+        )

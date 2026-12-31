@@ -1,0 +1,473 @@
+"""Extract text with stable locators. No member-controlled names reach disk."""
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+from collections.abc import Iterator
+from contextlib import closing
+from functools import cache, partial
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unicodedata import normalize
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
+
+from bs4 import BeautifulSoup
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+from pypdf import PdfReader
+from pypdf.errors import DependencyError, PyPdfError
+from python_calamine import CalamineError, CalamineWorkbook
+
+from ..signals import OPHTHO_EN_KEYWORDS, OPHTHO_KO_KEYWORDS
+
+EXTRACTION_ERRORS = (
+    BadZipFile,
+    AttributeError,
+    InvalidFileException,
+    ValueError,
+    RuntimeError,
+    TypeError,
+    KeyError,
+    IndexError,
+    OverflowError,
+    ElementTree.ParseError,
+    FileNotFoundError,
+    subprocess.SubprocessError,
+    PyPdfError,
+    DependencyError,
+    CalamineError,
+)
+
+# Discovery terms, never criteria for a clinical assertion. Keep general tables
+# even when the ophthalmic signal is only present in an annex.
+EYE_TERMS = (
+    OPHTHO_KO_KEYWORDS
+    + OPHTHO_EN_KEYWORDS
+    + (
+        "점안",
+        "안연고",
+        "안와",
+        "안구",
+        "안저",
+        "안검",
+        "누도",
+        "누관",
+        "누낭",
+        "누점",
+        "누선",
+        "비루관",
+        "첩모",
+        "검판",
+        "익상편",
+        "검열반",
+        "맥립종",
+        "산립종",
+        "외안각",
+        "내안각",
+        "공막이물",
+        "전방천자",
+        "전방세척",
+        "안축장",
+        "세극등",
+        "섬유주",
+        "여과포",
+        "전방각",
+        "시각유발",
+        "후발백내장",
+        "안진검사",
+        "플루오레세인",
+        "안경렌즈",
+        "각막지형",
+        "눈물길",
+        "눈꺼풀",
+        "안구돌출",
+        "의안",
+        "수정체",
+        "시야검사",
+        "시력",
+        "색각",
+        "시기능",
+        "시유발",
+        "시신경",
+        "눈물",
+        "공막",
+        "황반변성",
+        "망막전위",
+        "사시수술",
+        "안근",
+        "유리체강",
+        "렌즈",
+        "각결막",
+        "안내삽입",
+        "레이저홍채",
+        "홍채",
+        "굴절검사",
+        "동공",
+        "단안",
+        "양안",
+        "각도경",
+        "시신경척수염",
+        "산동",
+        "검안",
+        "외안",
+        "시각장애",
+        "굴절교정",
+        "안내주사",
+        "안내이물",
+        "안내각",
+        "안성형",
+        "안내염",
+        "아이덴젤트",
+        "아멜리부",
+        "비오뷰",
+        "아필리부",
+        "루센비에스",
+        "럭스터나",
+        "rpe65",
+        "voretigene",
+        "vegf",
+        "intracameral",
+        "eyelid",
+        "panoptix",
+        "trabecul",
+        "ocular",
+        "lacrimal",
+        "conjunctiv",
+        "keratop",
+        "vitrectom",
+        "optic nerve",
+        "visual field",
+        "strabism",
+        "amblyop",
+        "orbital",
+        "macugen",
+        "dorzolamide",
+        "travoprost",
+        "bimatoprost",
+        "latanoprost",
+        "brimonidine",
+    )
+)
+# 안과 in "대안과", 사시 in "검사시" and short ICD fragments inside product
+# codes are particularly noisy in long legal documents.
+_BOUNDARY = re.compile(r"\b(?:안과|사시)|\b(?:h[0-5]\d|c05\d{3}|의안|공막|안근|외안)\b")
+_WORDS = tuple(
+    dict.fromkeys(
+        x.lower()
+        for x in EYE_TERMS
+        if x not in {"안과", "사시", "H00", "H35", "H40", "의안", "공막", "안근", "외안"}
+    )
+)
+NUMBER = re.compile(r"(?<!\d)((?:19|20)\d{2,3})\s*[-–]\s*(\d{1,4})\s*호")
+FORMATS = {
+    "alz",
+    "doc",
+    "docx",
+    "ppt",
+    "pptx",
+    "html",
+    "htm",
+    "xml",
+    "json",
+    "hwp",
+    "hwpx",
+    "pdf",
+    "xls",
+    "xlsx",
+    "zip",
+}
+
+
+def terms(text: str) -> list[str]:
+    text = text.lower()
+    return sorted({m[0] for m in _BOUNDARY.finditer(text)} | {w for w in _WORDS if w in text})
+
+
+def notice_numbers(text: str) -> list[str]:
+    return sorted({f"{year}-{seq}" for year, seq in NUMBER.findall(text)})
+
+
+def html(blob: bytes) -> BeautifulSoup:
+    try:
+        text = blob.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = blob.decode("cp949", errors="replace")
+    return BeautifulSoup(text, "html.parser")
+
+
+def clean(node) -> str:
+    return " ".join(node.get_text(" ", strip=True).split())
+
+
+def file_type(blob: bytes, title: str) -> str:
+    ext = Path(title).suffix.lower().lstrip(".")
+    if blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+        return "image"
+    if blob.startswith(b"%PDF-"):
+        return "pdf"
+    if blob.startswith(b"ALZ\x01"):
+        return "alz"
+    if blob.startswith(b"PK\x03\x04"):
+        with ZipFile(BytesIO(blob), metadata_encoding="cp949") as z:
+            names = set(z.namelist())
+            if "xl/workbook.xml" in names:
+                return "xlsx"
+            if "Contents/content.hpf" in names or "Contents/section0.xml" in names:
+                return "hwpx"
+            if "word/document.xml" in names or "ppt/presentation.xml" in names:
+                return "office"
+        return "zip"
+    if blob.startswith(b"\xd0\xcf\x11\xe0"):
+        if ext == "doc":
+            return "doc"
+        if ext == "ppt":
+            return "legacy_office"
+        return "xls" if ext in ("xls", "xlsx") else "hwp"
+    if ext == "json" and blob.lstrip().startswith(b"{") and "mebItemInfo" in json.loads(blob):
+        return "json"
+    if ext in FORMATS - {"html", "htm", "xml"}:
+        raise ValueError("unexpected_attachment_body")
+    if ext == "xml":
+        return "xml"
+    if re.search(rb"<(?:!doctype html|html|table|div|article|body)\b", blob[:4096], re.IGNORECASE):
+        return "html"
+    raise ValueError("unknown_format")
+
+
+def _sheets(blob, fmt):
+    try:
+        book = CalamineWorkbook.from_filelike(BytesIO(blob))
+    except CalamineError:
+        if fmt != "xlsx":
+            raise
+        # Some legacy MFDS XLSX files omit the part Calamine uses for
+        # format detection but are readable through the OOXML relationships.
+        with closing(load_workbook(BytesIO(blob), read_only=True, data_only=True)) as fallback:
+            for sheet in fallback:
+                yield sheet.title, 0, sheet.iter_rows(values_only=True)
+        return
+    with book:
+        for name in book.sheet_names:
+            sheet = book.get_sheet_by_name(name, load_merged_cells=False)
+            if sheet.start is not None:
+                yield name, sheet.start[1], sheet.iter_rows()
+
+
+@cache
+def ocr_available():
+    if not shutil.which("tesseract") or not shutil.which("pdftoppm"):
+        return False
+    languages = subprocess.run(["tesseract", "--list-langs"], capture_output=True, check=False)
+    return {b"kor", b"eng"}.issubset(languages.stdout.splitlines())
+
+
+def _ocr(blob, page=None):
+    # Rasterise one page at a time. Retain the original, never an OCR-derived PDF.
+    if page:
+        blob = subprocess.check_output(
+            [
+                "pdftoppm",
+                "-scale-to",
+                "2400",
+                "-gray",
+                "-f",
+                str(page),
+                "-l",
+                str(page),
+                "-singlefile",
+                "-",
+            ],
+            input=blob,
+            timeout=60,
+            stderr=subprocess.DEVNULL,
+        )
+    return subprocess.check_output(
+        ["tesseract", "stdin", "stdout", "-l", "kor+eng"],
+        input=blob,
+        timeout=90,
+        stderr=subprocess.DEVNULL,
+    ).decode()
+
+
+def _members(blob, fmt):
+    if fmt == "zip":
+        with ZipFile(BytesIO(blob), metadata_encoding="cp949") as bundle:
+            for member in bundle.infolist():
+                if not member.is_dir():
+                    yield member.filename, member.file_size, partial(bundle.read, member)
+        return
+    # Legacy MFDS change orders include ALZip bundles. Select by numeric index
+    # and pipe to stdout. Archive-supplied paths must never become local files.
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "order.alz"
+        path.write_bytes(blob)
+        run = partial(
+            subprocess.check_output, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120
+        )
+        index = json.loads(run(["lsar", "-j", "-nr", "-e", "cp949", path]))
+        for entry in index["lsarContents"]:
+            if entry.get("XADIsDirectory"):
+                continue
+            if entry.get("XADIsEncrypted") or entry.get("XADIsLink"):
+                raise ValueError("unsupported_member")
+            command = ["unar", "-nr", "-q", "-o", "-", "-e", "cp949", "-i", path, str(entry["XADIndex"])]
+            yield entry["XADFileName"], entry["XADFileSize"], partial(run, command)
+
+
+# A partially readable bundle must still expose failures for individual members.
+def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[tuple[str, str]]:
+    if fmt in ("zip", "alz"):
+        if depth >= 3:
+            raise ValueError("nested_archive_limit")
+        for name, size, read in _members(blob, fmt):
+            if name.startswith("__MACOSX/") or name.endswith(".DS_Store"):
+                continue
+            path = prefix + normalize("NFC", name)
+            try:
+                if size > 256 * 1024 * 1024:
+                    raise ValueError("large_member")
+                raw = read()
+                kind = file_type(raw, path)
+                extracted = False
+                for locator, body in chunks(raw, kind, errors, path + "#", depth + 1):
+                    extracted |= bool(body.strip())
+                    yield locator, body
+                if not extracted:
+                    errors.append([path, "no_text"])
+            except EXTRACTION_ERRORS as exc:
+                errors.append(
+                    [
+                        path,
+                        str(exc)
+                        if isinstance(exc, ValueError)
+                        and str(exc)
+                        in (
+                            "large_member",
+                            "unknown_format",
+                            "nested_archive_limit",
+                        )
+                        else type(exc).__name__,
+                    ]
+                )
+    elif fmt == "doc":
+        if shutil.which("textutil"):
+            args = [
+                "textutil",
+                "-format",
+                "doc",
+                "-convert",
+                "txt",
+                "-encoding",
+                "UTF-8",
+                "-stdin",
+                "-stdout",
+                "-noload",
+            ]
+        else:
+            args = ["antiword", "-"]
+        text = subprocess.check_output(args, input=blob, timeout=60, stderr=subprocess.DEVNULL)
+        yield prefix + "doc", text.decode()
+    elif fmt == "legacy_office":
+        errors.append([prefix or fmt, "unsupported_legacy_office"])
+    elif fmt == "office":
+        with ZipFile(BytesIO(blob)) as bundle:
+            for name in bundle.namelist():
+                if name == "word/document.xml" or re.fullmatch(r"ppt/slides/slide\d+.xml", name):
+                    yield (
+                        prefix + name,
+                        " ".join(ElementTree.fromstring(bundle.read(name)).itertext()),
+                    )
+    elif fmt in ("xls", "xlsx"):
+        for name, offset, rows in _sheets(blob, fmt):
+            lines = []
+            for n, row in enumerate(rows, 1):
+                cells = [
+                    ""
+                    if x is None
+                    else str(int(x))
+                    if isinstance(x, float) and x.is_integer()
+                    else str(x).replace("\n", " ").replace("\t", " ").replace("\r", " ")
+                    for x in row
+                ]
+                lines.append("\t" * offset + "\t".join(cells).rstrip())
+                if n % 250 == 0:
+                    yield f"{prefix}{name}!{n - 249}:{n}", "\n".join(lines)
+                    lines.clear()
+            if lines:
+                yield f"{prefix}{name}!{n - len(lines) + 1}:{n}", "\n".join(lines)
+    elif fmt in ("hwp", "hwpx"):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / ("document." + fmt)
+            path.write_bytes(blob)
+            for action in ("export-text", "export-tables"):
+                out = subprocess.check_output(
+                    ["rhwp", action, "--json", path],
+                    timeout=120,
+                    stderr=subprocess.DEVNULL,
+                )
+                data = json.loads(out)
+                for page in data.get("pages", []):
+                    yield f"{prefix}page[{page['page']}]", page["text"]
+                for table in data.get("tables", []):
+                    yield (
+                        f"{prefix}table[{table['index']}]",
+                        "\n".join(
+                            f"{cell['row']},{cell['col']}\t{cell['text']}" for cell in table["cells"]
+                        ),
+                    )
+    elif fmt == "pdf":
+        logging.getLogger("pypdf").setLevel(logging.ERROR)
+        for n, page in enumerate(PdfReader(BytesIO(blob)).pages, 1):
+            if (text := page.extract_text()).strip():
+                yield f"{prefix}p.{n}", text
+            elif "/Resources" in page and page["/Resources"].get("/XObject"):
+                if ocr_available():
+                    yield f"{prefix}ocr:p.{n}", _ocr(blob, n)
+                else:
+                    errors.append([f"{prefix}p.{n}", "image_only"])
+    elif fmt == "image":
+        if ocr_available():
+            yield prefix + "ocr:image", _ocr(blob)
+        else:
+            errors.append([prefix + "image", "image_only"])
+    elif fmt == "json":
+        # Index permit fields, not company contacts or incident reports.
+        fields = json.loads(blob)["mebItemInfo"]
+        for field in (
+            "meddevItemSeq",
+            "meddevItemNo",
+            "itemName",
+            "meaClassNo",
+            "brandName",
+            "mebTypeName",
+            "grade",
+            "permitDate",
+            "cancelwithdwDate",
+            "usePurpose",
+        ):
+            if fields.get(field):
+                yield prefix + "mebItemInfo." + field, str(fields[field])
+    elif fmt == "xml":
+        yield prefix + "xml", " ".join(ElementTree.fromstring(blob).itertext())
+    else:
+        soup = html(blob)
+        for link in soup.select("#hist_list a[data-docdata]"):
+            stamp = clean(link)
+            try:
+                version = ElementTree.fromstring(link["data-docdata"])
+                yield prefix + stamp, " ".join(version.itertext())
+            except ElementTree.ParseError:
+                errors.append([stamp, "invalid_label"])
+        main = (
+            soup.select_one(
+                ".viewCont, .tbl_view, .board_view, #view, #con_body, #content, article, #ptcpAdmPpVo, .bbs_view01, main"
+            )
+            or soup
+        )
+        for el in main.select("script,style,nav,footer,.prev_next,.board_pager"):
+            el.decompose()
+        yield prefix + "html", clean(main)

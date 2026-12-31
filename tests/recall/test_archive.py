@@ -1,0 +1,667 @@
+"""Synthetic publisher responses. No live services, keys or original attachments."""
+
+import json
+import sys
+from collections import Counter
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
+
+import pytest
+from openpyxl import Workbook
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+from oph_changelog import cli, signals
+from oph_changelog.archive import collect
+from oph_changelog.archive.boards import HIRA, MOHW, Feed, at, posting
+from oph_changelog.archive.extract import chunks
+from oph_changelog.archive.mfds import mfds_feeds, mfds_page
+from oph_changelog.archive.services import law_document, service_feeds, service_page
+from oph_changelog.archive.store import Entry, digest, open_archive, private_root
+
+
+@pytest.fixture
+def invoke(monkeypatch, tmp_path, capsys):
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(collect.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(collect.time, "sleep", lambda _: None)
+    monkeypatch.setattr(collect, "landmarks", lambda _: ())
+
+    def command(name, *args, rc=0):
+        monkeypatch.setattr(sys, "argv", ["oph", name, "--archive-dir", str(tmp_path / "local"), *args])
+        result = cli.main()
+        output = capsys.readouterr()
+        assert result == rc, output.err
+        if "--manifest" in args:
+            return [json.loads(line) for line in output.out.splitlines()]
+        return json.loads(output.out) if output.out else output.err
+
+    return command
+
+
+def workbook(*values):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "의원"
+    sheet.append(values)
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def bundle(rows, filename="수가.xlsx"):
+    # Legacy archives store CP949 bytes without setting the UTF-8 flag.
+    name = filename.encode("cp949")
+    placeholder = b"X" * len(name)
+    out = BytesIO()
+    with ZipFile(out, "w") as z:
+        z.writestr(placeholder.decode(), workbook(*rows))
+    return out.getvalue().replace(placeholder, name)
+
+
+def pdf():
+    writer = PdfWriter()
+    page = writer.add_blank_page(180, 180)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    body = DecodedStreamObject()
+    body.set_data(b"BT /F1 12 Tf 10 80 Td (C05100 explanation) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(body)
+    result = BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+def detail(title, stamp, body, link=""):
+    return f"""<div class="viewCont"><p class="title">{title}</p>
+      <ul class="writer"><li>제2026-279호</li><li>게시일 {stamp}</li></ul>
+      <div class="view">{body}</div>{link}</div>""".encode()
+
+
+def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_path):
+    # January and October are snapshots. Their existence makes no new public event.
+    annual = "(질병군) 일자별 수가표"
+    postings = [
+        (1352533, 6275, annual + "(2017.1.1. 기준)", "2016-12-29", "20170101"),
+        (1356640, 6547, annual + "(2017.10.1.기준)", "2017-09-29", "20171001"),
+        (1351578, 6205, annual + "(2016.11.1. 기준)", "2016-10-27", "20161101"),
+        (1351635, 0, "고시 제2016-202호 정정", "2016-10-31", "correction"),
+    ]
+    legacy, modern = [], []
+    data = {}
+    urls = {}
+    for cms, bbs, title, posted, key in postings:
+        legacy.append(f'this.addArticle("{cms}", "{title}", "{posted.replace("-", ".")}");')
+        if bbs:
+            modern.append(f"""<tr><td class="col-tit"><a href="?brdBltNo={bbs}">{title}</a></td>
+              <td class="col-date">{posted}</td></tr>""")
+        data[key] = bundle(("C05100", "총액", 100, "baseline") if bbs else ("C05100", "인공수정체 명칭"))
+        for number in filter(bool, (cms, bbs)):
+            urls[number] = detail(
+                title,
+                posted,
+                "시행일 2016.11.1. 인공수정체 9종 정정"
+                if not bbs
+                else "소아부담 일부"
+                if key == "20171001"
+                else "",
+                f"""<ul class="file_ulist"><li><a onclick="goDown('일자별수가({key})','/files/{key}-{number}.zip ')">파일</a></li></ul>""",
+            )
+
+    def fake_fetch(url, **_):
+        calls.append(url)
+        path = urlsplit(url).path
+        if path.endswith("data.js"):
+            return "".join(legacy).encode()
+        if path.endswith("note.pdf"):
+            return pdf()
+        if path.endswith(".html"):
+            return urls[int(Path(path).stem.split("_")[0])]
+        if path.endswith("bbsDummy.do") and "brdBltNo" in url:
+            return urls[int(parse_qs(urlsplit(url).query)["brdBltNo"][0])]
+        if path.endswith(".zip"):
+            return data[Path(path).stem.split("-")[0]]
+        return ('<p class="total-txt">3건</p><table>' + "".join(modern) + "</table>").encode()
+
+    calls = []
+    monkeypatch.setattr(signals, "fetch_bytes", fake_fetch)
+    monkeypatch.setattr(
+        collect, "landmarks", lambda s: [Entry(s, HIRA + "/note.pdf", "2014.pdf", kind="explanation")]
+    )
+    gold = [
+        Path("data/events/events.jsonl"),
+        Path("data/events/artifacts.jsonl"),
+        Path("data/fees/drg.csv"),
+    ]
+    before = [digest(path.read_bytes()) for path in gold]
+    args = ("--source", "drg")
+    receipt = invoke("archive", *args)
+    assert receipt["outcome"] == "updated" and receipt["versions_added"] == 15
+    calls.clear()
+    assert invoke("archive", *args)["outcome"] == "no_change"
+    assert not calls
+    report = invoke("audit-gaps", *args)
+    assert report == invoke("audit-gaps", *args)
+    years = {x["year"]: x for x in report["drg"]["years"]}
+    assert years[2014]["archive_status"] == "unverified"
+    assert len(years[2016]["zip_files"]) == 1
+    assert [r["basis"] for r in years[2017]["zip_files"]] == ["2017-01-01", "2017-10-01"]
+    assert all(len(r["urls"]) == 2 and not r["gold_fee_artifacts"] for r in years[2017]["zip_files"])
+    posts = [x for x in report["candidates"] if x["kind"] == "post"]
+    assert len([x for x in posts if x["effective"] == "2016-11-01"]) == 2
+    january = next(x for x in posts if "brdBltNo=6275&" in x["url"])
+    assert "1352533_" in january["aliases"][0]["url"]
+    assert january["published"] == "2016-12-29" and not january["gold_event"]
+    assert not any(p["gold_event"] for p in posts)
+    hit = invoke("audit-gaps", *args, "--search", "explanation")["search_hits"][0]
+    assert hit["locators"] == ["p.1"]
+    key = january["id"]
+    assert "reason" in invoke("audit-gaps", *args, "--drop", key, rc=1)
+
+    def drop():
+        return invoke("audit-gaps", *args, "--drop", key, "--reason", "reviewed snapshot")
+
+    assert key not in {x["id"] for x in drop()["candidates"]}
+    assert key not in {x["id"] for x in invoke("audit-gaps", *args)["candidates"]}
+    assert key in {x["id"] for x in invoke("audit-gaps", *args, "--restore", key)["candidates"]}
+    drop()
+    data["20170101"] = bundle(("C05100", "총액", 101, "revised"))
+    invoke("archive", *args, "--refresh")
+    assert key in {x["id"] for x in invoke("audit-gaps", *args)["candidates"]}
+    old = invoke("audit-gaps", *args, "--search", "baseline")["search_hits"]
+    assert any(x["status"] == "previous" and x["locators"] == ["수가.xlsx#의원!1:1"] for x in old)
+    assert before == [digest(path.read_bytes()) for path in gold]
+    with open_archive(tmp_path / "local") as store:
+        assert (
+            store.db.execute("SELECT count(*) FROM documents WHERE documents MATCH 'revised'").fetchone()[
+                0
+            ]
+            == 1
+        )
+
+
+def ministry_list(*ids, total=None):
+    rows = "".join(
+        f"""<tr><td data-label="제목"><a href="?list_no={n}">치료재료 급여</a></td>
+                  <td data-label="등록일">2018.11.29</td></tr>"""
+        for n in ids
+    )
+    return (
+        f'<div class="total">{len(ids) if total is None else total}건</div><table>{rows}</table>'.encode()
+    )
+
+
+def ministry_post(number, title, body):
+    return f"""<div class="board_view"><p class="title">{title}</p><ul class="info">
+    <li class="date">2018.11.29</li><li>발령번호<span>{number}호</span></li></ul>
+    <div class="contents">{body}</div></div>""".encode()
+
+
+def test_number_is_evidence_not_an_event_key(invoke, monkeypatch):
+    source = "mohw_notices"
+
+    def page(n):
+        return at(MOHW, act="view", list_no=n)
+
+    def annex(n):
+        return f"https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no={n}&seq=2"
+
+    def file(n, title):
+        return f'<a href="{annex(n)}" title="{title}">파일</a>'
+
+    responses = {
+        next(collect.feeds(source, "")).url(1): ministry_list(343072, 346779, 346823),
+        page(343072): ministry_post(
+            "20017-222", "합성 시험 고시", "제2017-222호" + file(343072, "(2017-222호) 시험.xlsx")
+        ),
+        page(346779): ministry_post("2018-248", "치료재료 개정", file(346779, "(2018-248) 별지.xlsx")),
+        page(346823): ministry_post(
+            "2018-256", "치료재료 정정", "제2018-249호" + file(346823, "정정 별지.xlsx")
+        ),
+        annex(343072): workbook("인공수정체"),
+        annex(346779): workbook("PanOptix Toric", "BI020EB"),
+        annex(346823): workbook("PanOptix Toric", "BI0200EB"),
+    }
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: responses[url])
+    invoke("archive", "--source", source)
+    rows = invoke("audit-gaps", "--source", source)["candidates"]
+    malformed = next(x for x in rows if x["issued_number"] == "20017-222호")
+    assert malformed["flags"] == ["malformed_issued_number", "number_mismatch"]
+    correction = next(x for x in rows if x["issued_number"] == "2018-256호")
+    assert "correction_requires_annex_check" in correction["flags"]
+    assert "2018-249" in correction["references"] and correction["gold_event"] is None
+
+    def find(term):
+        return invoke("audit-gaps", "--source", source, "--search", term)["search_hits"]
+
+    assert {x["url"] for x in find("PanOptix Toric") if x["locators"]} == {annex(346779), annex(346823)}
+    assert find("BI0200EB")[0]["parent"] == correction["id"]
+    assert find("BI0200EB")[0]["cells"] == ["의원!B1"]
+    assert len(find("2018-11-29")) == 6
+    assert any(x["url"] == page(346779) for x in find("치료재료 개정"))
+
+
+def test_changed_listing_rechecks_same_annex_url_and_preserves_history(invoke, monkeypatch, tmp_path):
+    source = "mohw_notices"
+    feed = next(collect.feeds(source, ""))
+    post = at(MOHW, act="view", list_no=123)
+    link = "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=123&seq=1"
+    responses = {
+        feed.url(1): ministry_list(123),
+        post: ministry_post("2018-1", "치료재료", f'<a href="{link}" title="치료재료.xlsx">파일</a>'),
+        link: workbook("인공수정체", "originalcode"),
+    }
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: responses[url])
+    args = ("--source", source)
+    invoke("archive", *args)
+    with open_archive(tmp_path / "local", write=True) as store:
+        with store.db:
+            store.db.execute("UPDATE scans SET checked_at='2019-01-01T00:00:00+00:00'")
+        # Readers share a snapshot without taking the writer lock.
+        before = invoke("audit-gaps", *args, "--manifest")
+    responses[feed.url(1)] = responses[feed.url(1)].replace("급여".encode(), "급여 정정".encode())
+    responses[link] = workbook("인공수정체", "replacementcode")
+    assert invoke("archive", *args)["versions_added"] == 1
+    assert [
+        h["status"] for h in invoke("audit-gaps", *args, "--search", "originalcode")["search_hits"]
+    ] == ["previous"]
+    after = invoke("audit-gaps", *args, "--manifest")
+    assert len([r for r in after if r["record"] == "page"]) == 2
+    assert {r["page_sha256"] for r in after if r["record"] == "member"} == {
+        r["sha256"] for r in after if r["record"] == "page"
+    }
+    assert all(r in after for r in before if r["record"] == "version")
+    assert "originalcode" not in str(after)
+    assert invoke("archive", *args)["requests"] == {}
+    assert after == invoke("audit-gaps", *args, "--manifest")
+
+
+def test_paged_resume_and_failure_is_never_no_change(invoke, monkeypatch):
+    source = "mohw_notices"
+    feed = Feed(source, "part", MOHW, 1, pagination="nPage")
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    calls = Counter()
+    mode = "failure"
+
+    def fetch(url, **_):
+        calls[url] += 1
+        if mode == "empty":
+            return ministry_list()
+        if url == feed.url(1):
+            return ministry_list(100, total=2)
+        if url == feed.url(2):
+            if mode == "failure":
+                raise signals._HttpFailure(22, 503, "sensitive upstream error")
+            return ministry_list(101, total=2)
+        return ministry_post("2018-1", "치료재료", "망막")
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", source, "--max-pages", "1")
+    first = invoke("archive", *args)
+    assert first["sources"][source]["partitions"][0]["error"] == "page_limit"
+    failed = invoke("archive", *args, "--fail-on-gap", rc=1)
+    assert failed["sources"][source]["partitions"][0]["error"] == "http_503"
+    assert "sensitive" not in str(failed)
+    assert calls[feed.url(1)] == 1 and calls[feed.url(2)] == 3
+    mode = "resume"
+    assert invoke("archive", *args)["outcome"] == "updated"
+    assert calls[feed.url(1)] == 1 and invoke("archive", *args)["outcome"] == "no_change"
+    mode = "empty"
+    report = invoke("archive", *args, "--refresh")
+    assert report["sources"][source]["inventory"] == {"prior_only": 2}
+    assert report["outcome"] == "updated"
+    assert len(invoke("audit-gaps", "--source", source, "--search", "망막")["search_hits"]) == 2
+
+
+def test_cache_import_lock_checksums_and_incomplete_members(invoke, tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    path = cache / "synthetic.zip"
+    raw = bundle(("S5070", "망막"))
+    path.write_bytes(raw)
+    path.with_name(path.name + ".url").write_text(
+        "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=7&seq=2"
+    )
+    (cache / "unattributed.pdf").write_bytes(pdf())
+
+    def no_network(*args, **kwargs):
+        pytest.fail("offline import attempted a network request")
+
+    monkeypatch.setattr(signals, "fetch_bytes", no_network)
+    archive = tmp_path / "local"
+    args = ("--source", "mohw_notices", "--offline", "--cache-dir", str(cache))
+    first = invoke("archive", *args)
+    assert first["cache_matches"] == first["versions_added"] == 1
+    manifest = invoke("audit-gaps", "--manifest")
+    assert invoke("archive", *args)["versions_added"] == 0
+    assert manifest == invoke("audit-gaps", "--manifest")
+    with open_archive(archive, write=True) as store:
+        assert "writer" in invoke("archive", *args, rc=1)
+        assert (
+            store.db.execute("SELECT count(*) FROM documents WHERE documents MATCH 'S5070'").fetchone()[0]
+            == 1
+        )
+        stored = store.path(digest(raw))
+        assert stored.read_bytes() == raw
+        stored.write_bytes(b"damage")
+    bad = invoke("archive", "--offline", "--fail-on-gap", rc=1)
+    assert bad["integrity"]["problems"] == [[digest(raw), "checksum_mismatch"]]
+    assert invoke("archive", *args)["integrity"]["problems"] == []
+    assert stored.read_bytes() == raw
+    mixed = BytesIO()
+    with ZipFile(mixed, "w") as zipped:
+        zipped.writestr("nested.zip", raw)
+        zipped.writestr("bad.xlsx", b"broken")
+    errors = []
+    parts = list(chunks(mixed.getvalue(), "zip", errors))
+    assert parts[0][0] == "nested.zip#수가.xlsx#의원!1:1"
+    assert errors[0][0] == "bad.xlsx"
+    for candidate in ("data/unsafe", "web/dist/unsafe", "build", "tests/not-ignored"):
+        with pytest.raises(ValueError, match="external"):
+            private_root(Path(candidate))
+
+
+def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tmp_path):
+    source = "hira_case_reviews"
+    release = next(collect.feeds(source, "2026-12-31"))
+    body = "synthetic-private-decision-contents"
+
+    def fetch(url, **_):
+        if url.startswith(release.endpoint):
+            return b"""<div id="searchLy"><li class="on">TAB(1)</li></div>
+            <p class="total-txt">1BOX</p>
+            <table><tr><td class="col-tit">
+            <a onclick="viewInsuAdtCrtr('20261201','2','0010','1')">decision</a></td>
+            <td class="col-date">2026-12-01</td></tr></table>""".replace(
+                b"TAB", "심의사례공개".encode()
+            ).replace(b"BOX", "건".encode())
+        if "/download.do" in url:
+            assert parse_qs(urlsplit(url).query)["fnm"] == ["review 'quoted' example.xlsx"]
+            return workbook("각막", body)
+        return detail(
+            "decision",
+            "2026-12-01",
+            "망막 " + body,
+            """<div class="fileBox"><button class="btn_file" onclick="Header.goDown1('src','review 'quoted' example.xlsx')"></button></div>""",
+        )
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    result = invoke("archive", "--source", source)
+    assert result["sources"][source]["inventory"] == {"metadata_only": 2}
+    assert not (tmp_path / "local/objects").exists()
+    assert body.encode() not in (tmp_path / "local/archive.db").read_bytes()
+    candidates = invoke("audit-gaps", "--source", source)["candidates"]
+    assert len(candidates) == 2 and any("각막" in x["signals"] for x in candidates)
+    assert body not in str(candidates)
+
+
+def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path, monkeypatch):
+    source = "law_history"
+    f = next(service_feeds(source))
+    token = "test-only-access-id"
+    monkeypatch.setattr(signals, "_env", lambda _: token)
+    monkeypatch.setattr(collect, "feeds", lambda *_: [f])
+
+    def fetch(url, **_):
+        assert parse_qs(urlsplit(url).query)["OC"] == [token]
+        if "lawSearch" in url:
+            rows = "".join(
+                f"""<tr><td>1</td><td><a href="?MST=99&amp;OC={token}&amp;efYd={stamp}">예시법</a></td>
+            <td>기관</td><td>일부</td><td>법률</td><td>제 11호</td><td>2025-03-21</td><td>{stamp}</td>
+            <td>연혁</td></tr>"""
+                for stamp in ("20250321", "20250501")
+            )
+            return f'<div class="num">총 2건</div><table><tbody>{rows}</tbody></table>'.encode()
+        assert "target=eflaw" in url
+        stamp = parse_qs(urlsplit(url).query)["efYd"][0]
+        return f"""<법령><기본정보><공포일자>20250321</공포일자><공포번호>00011</공포번호>
+        <시행일자>{stamp}</시행일자></기본정보><조문>안과</조문></법령>""".encode()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    report = invoke("archive", "--source", source)
+    assert report["versions_added"] == 2
+    hits = invoke("audit-gaps", "--source", source, "--search", "안과")["search_hits"]
+    assert {x["effective"] for x in hits} == {"2025-03-21", "2025-05-01"}
+    assert len({x["sha256"] for x in hits}) == 2
+    assert token not in str(report) + str(hits)
+    assert not any(
+        token.encode() in p.read_bytes() for p in (tmp_path / "local").rglob("*") if p.is_file()
+    )
+    legal = Entry(
+        "law_admrul_api",
+        "https://www.law.go.kr/DRF/lawService.do?ID=9",
+        "규칙",
+        kind="law",
+        meta={"serial": "9"},
+    )
+    xml = """<규칙><행정규칙기본정보><행정규칙일련번호>9</행정규칙일련번호></행정규칙기본정보>
+        <첨부파일><첨부파일명>시험.hwp</첨부파일명>
+        <첨부파일링크>http://law.go.kr/flDownload.do?flSeq=11</첨부파일링크></첨부파일></규칙>""".encode()
+    (annex,) = law_document(legal, xml)
+    assert annex.url == "https://www.law.go.kr/flDownload.do?flSeq=11" and annex.parent == legal.id
+    with pytest.raises(ValueError, match="wrong_rule_version"):
+        list(law_document(legal, xml.replace(b">9<", b">8<")))
+
+
+def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monkeypatch):
+    source = "hira_fee_api"
+    feed = next(service_feeds(source))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    monkeypatch.setattr(signals, "_env", lambda _: "test-only-api-key")
+
+    def xml(items):
+        return f"""<response><header><resultCode>00</resultCode></header>
+         <body><totalCount>2</totalCount><items>{items}</items></body></response>""".encode()
+
+    items = "".join(
+        f"""<item><mdfeeCd>S5070</mdfeeCd><korNm>수정체 시험</korNm>
+          <adtStaDd>{date}</adtStaDd><cvalPnt>1</cvalPnt></item>"""
+        for date in ("20240101", "20250101")
+    )
+    payload = xml(items)
+
+    def fetch(url, **_):
+        assert "serviceKey=" in url
+        return payload
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", source)
+    result = invoke("archive", *args)
+    assert result["versions_added"] == 2 and result["sources"][source]["complete"]
+    hits = invoke("audit-gaps", *args, "--search", "S5070")["search_hits"]
+    assert {x["effective"] for x in hits} == {"2024-01-01", "2025-01-01"}
+    assert all(x["locators"] == ["row"] for x in hits)
+    payload = xml(items.replace("2025", "2024"))
+    repeated = invoke("archive", *args, "--refresh")
+    assert repeated["sources"][source]["partitions"][0]["error"] == "duplicate_page"
+    payload = b"<response><resultCode>99</resultCode></response>"
+    busy = invoke("archive", *args)
+    assert busy["outcome"] == "coverage_gap" and busy["requests"]["apis.data.go.kr"] == 3
+    assert busy["sources"][source]["inventory"] == {"ok": 2}
+    payload = b"<result>test-only-api-key</result>"
+    failed = invoke("archive", *args)
+    assert "test-only-api-key" not in str(failed)
+    assert failed["sources"][source]["partitions"][0]["error"] == "credential_echo"
+    for src, fields in (
+        ("hira_material_api", "<mcatCd>M1</mcatCd><mdivCd>250098</mdivCd>"),
+        ("hira_drug_price_api", "<mdsCd>600</mdsCd><meftDivNo>131</meftDivNo>"),
+    ):
+        f = next(service_feeds(src))
+        _, rows = service_page(f, xml("<item>" + fields + "</item>"))
+        assert rows[0].meta["ophthalmic"]
+    mixed = next(f for f in service_feeds("hira_material_api") if f.part == "mdivCd:037029")
+    _, rows = service_page(
+        mixed,
+        xml(
+            "".join(
+                f"<item><mcatCd>{code}</mcatCd><mdivCd>037029</mdivCd><itmNm>{name}</itmNm></item>"
+                for code, name in (("M1", "안와골절"), ("M2", "턱관절"))
+            )
+        ),
+    )
+    assert [r.meta["ophthalmic"] for r in rows] == [True, False]
+
+
+def test_mfds_pagination_and_embedded_history():
+    device = next(mfds_feeds("mfds_devices"))
+    second = parse_qs(urlsplit(device.url(2)).query, keep_blank_values=True)
+    assert second["searchYn"] == [""] and second["nowPageNum"] == ["10"] and second["pageNum"] == ["2"]
+    cols = [""] * 27
+    cols[2], cols[3], cols[5], cols[10], cols[11] = "인공 수정체", "허가A", "취하", "2017-01-02", "500"
+    cells = "".join(f"<td>{v}</td>" for v in cols)
+    raw = '<p class="page">11건</p><table><tr id="itemTr_0" data-meddevseq="500"><td></td></tr></table>'
+    raw = raw.replace(
+        'data-meddevseq="500"><td></td>',
+        ">" + cells.replace("인공 수정체", '<a data-meddevseq="500">인공 수정체</a>'),
+    )
+    _, permits = mfds_page(device, raw.encode())
+    assert permits[0].meta["state"] == "취하" and permits[0].effective == "2017-01-02"
+    drug = Entry("mfds_drugs", "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=123", "시험")
+    permit = """<div id="content"><table class="s-dr_table"><tr><th>품목기준코드</th><td>123</td></tr>
+      <tr><th>허가일</th><td>2020-02-03</td></tr><tr><th>제품명</th><td>점안 A</td></tr></table>
+      <button onclick="getDocChangeDateList('123','EE','1')">변경이력</button></div>""".encode()
+    (change,) = posting(drug, permit)
+    assert change.kind == "label_history" and "docType=EE" in change.url
+    doc = """<table id="hist_list"><tr><td><a data-docdata="&lt;DOC&gt;망막&lt;/DOC&gt;">2022-03-01</a>
+         </td></tr></table>""".encode()
+    assert ("2022-03-01", "망막") in list(chunks(doc, "html", []))
+    with pytest.raises(ValueError, match="permit_id_mismatch"):
+        list(posting(drug, permit.replace(b">123<", b">124<")))
+
+
+def test_rhwp_body_and_tables_are_both_searchable(invoke, monkeypatch, tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "test.hwp").write_bytes(b"\xd0\xcf\x11\xe0synthetic")
+    (cache / "test.hwp.url").write_text(
+        "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=1&seq=2"
+    )
+    calls = []
+
+    def export(args, **kwargs):
+        tool, action, option, doc = args
+        assert tool == "rhwp" and option == "--json" and doc.suffix == ".hwp"
+        calls.append(action)
+        if action == "export-text":
+            return b'{"pages":[{"page":1,"text":"overview"}]}'
+        return b'{"tables":[{"index":0,"cells":[{"row":2,"col":3,"text":"ocular"}]}]}'
+
+    monkeypatch.setattr("oph_changelog.archive.extract.subprocess.check_output", export)
+    for _ in range(2):
+        invoke("archive", "--offline", "--cache-dir", str(cache))
+    assert calls == ["export-text", "export-tables"]
+    for query, loc in [("overview", "page[1]"), ("ocular", "table[0]")]:
+        assert invoke("audit-gaps", "--search", query)["search_hits"][0]["locators"] == [loc]
+
+
+def test_mfds_device_permit_modal_and_public_viewer(invoke, monkeypatch):
+    feed = next(mfds_feeds("mfds_devices"))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    cols = [""] * 27
+    cols[2] = '<a data-meddevseq="9" data-typename="example">인공수정체</a>'
+    cols[3], cols[5], cols[10], cols[11] = "허가1", "취하", "2017-01-02", "9"
+    listing = (
+        '<p class="page">1건</p><table><tr id="itemTr_1">'
+        + "".join(f"<td>{c}</td>" for c in cols)
+        + "</tr></table>"
+    )
+    sample = {
+        "mebItemInfo": {
+            "meddevItemSeq": "9",
+            "meddevItemNo": "허가 1",
+            "permitDate": "2017-01-02",
+            "usePurpose": "ocular",
+            "rprsvNm": "unindexedcontact",
+        },
+        "mebEdmsFileList": [
+            {
+                "OPEN_YN": "Y",
+                "FILE_NAME": "주의사항",
+                "FILE_SNO": 3,
+                "FILE_MNG_NO": 2,
+                "FILE_BASIS_NO": 1,
+                "ATCH_FILE_CODE": "A08",
+            },
+            {"OPEN_YN": "N", "FILE_NAME": "private"},
+        ],
+    }
+    requests = []
+
+    def fetch(url, **kwargs):
+        requests.append(url)
+        if url == feed.url(1):
+            return listing.encode()
+        if url.endswith("/search/data/item"):
+            assert kwargs["post_json"]["meddevItemSeq"] == "9"
+            return json.dumps(sample).encode()
+        assert "/item/t/1/2/3/" in url
+        assert kwargs["referer"].endswith("?file=" + urlsplit(url).path)
+        return pdf()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", feed.source)
+    result = invoke("archive", *args)
+    assert len(requests) == 3 and result["sources"][feed.source]["inventory"] == {"ok": 2}
+    assert not invoke("audit-gaps", *args, "--search", "unindexedcontact")["search_hits"]
+    hits = invoke("audit-gaps", *args, "--search", "ocular")["search_hits"]
+    assert hits[0]["locators"] == ["mebItemInfo.usePurpose"]
+    sample["mebItemInfo"]["meddevItemSeq"] = "10"
+    assert invoke("archive", *args, "--refresh")["outcome"] == "coverage_gap"
+    report = invoke("audit-gaps", *args)
+    assert report["problems"][0]["error"] == "permit_id_mismatch"
+    assert report["candidates"][0]["sha256"]
+    assay = next(f for f in mfds_feeds(feed.source) if f.part == "사시")
+    _, items = mfds_page(assay, listing.replace("인공수정체", "감염체검사시약").encode())
+    assert not items[0].meta["ophthalmic"]
+
+
+def test_mfds_order_published_tabs_and_distinct_dates(invoke, monkeypatch):
+    feed = next(mfds_feeds("mfds_changes"))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    listing = """<p class="board_count">1건</p><table><tbody><tr><td>1</td>
+      <td><a href="/CCBAR01F012/getList/getItem?infoNo=5&amp;infoClassCode=4">점안액</a></td>
+      <td>안전성</td><td>종결</td><td>2024-04-01</td><td>변경명령</td>
+      <td>2024-03-01</td><td>2024-01-01</td></tr></tbody></table>"""
+    active = "Y"
+
+    def fetch(url, **kwargs):
+        if url == feed.url(1):
+            return listing.encode()
+        if "/getItem?" in url:
+            return (
+                """<script>var basicInfo = {"tab2Flag":"N","tab3Flag":"KNOWN","tab4Flag":"Y"};</script>
+            <div id="view"><button name="infoClass" value="2">의견조회</button>
+            <button name="infoClass" value="3">사전예고</button>
+            <button name="infoClass" value="4">변경명령</button></div>""".replace("KNOWN", active)
+            ).encode()
+        if "/getInfo?" in url:
+            assert parse_qs(urlsplit(url).query)["infoClassCode"] == ["3"]
+            return b"""<div id="view_info">proposal<button title="sample.pdf" onclick="downEdmsFile('one')">file</button></div>"""
+        assert url.endswith("/cmn/edms/down/one")
+        return pdf()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", feed.source)
+    assert invoke("archive", *args)["versions_added"] == 3
+    records = invoke("audit-gaps", *args, "--manifest")
+    original = next(x for x in records if x.get("kind") == "post")
+    assert original["published"] == "2024-01-01"
+    assert (
+        original["meta"]["stage_registered"] == "2024-03-01"
+        and original["meta"]["reflection_date"] == "2024-04-01"
+    )
+    active = "N"
+    result = invoke("archive", *args, "--refresh")
+    assert result["sources"][feed.source]["inventory"] == {"ok": 1, "prior_only": 2}
