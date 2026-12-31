@@ -8,6 +8,10 @@ entity_ids:
   - endpoint:proptosis
   - disease:blepharoptosis
   - proc:ptosis_repair
+  - proc:double_eyelid_surgery
+  - proc:periocular_botulinum_toxin
+  - proc:phakic_iol_implantation
+  - disease:myopia
   - guideline:eugogo_ted
   - guideline:ata_eta_ted
   - drug:mycophenolate
@@ -146,6 +150,18 @@ EAGLE LABORATORIES의 LACRIMAL INTUBATION SET(I0201318)은 2027년 6월 1일부�
 ## 안검하수 교정 중 확인할 사항과 재수술 설명
 
 눈매교정술을 둘러싼 분쟁에서 소비자분쟁조정위원회는 수술 중 환자에게 눈을 뜨게 해 양쪽의 대칭과 교정 정도를 확인했는지 자료만으로 알기 어렵다고 봤다. 과교정이나 눈이 다 감기지 않는 토안이 지속되면 조기에 재수술할 수 있다는 점을 설명했는지도 쟁점이었다. {{ptosis-kca-reoperation}}
+
+안검하수 교정 후 눈이 감기지 않는 **토안**이 남으면 외모 변화가 직업에 미치는 영향도 따져야 한다. 대법원은 객관적인 근거 없이 감정상의 노동능력상실률을 10%에서 5%로 낮춘 원심에서 환자가 패소한 일실수입 부분만 파기환송했다. 토안의 노동능력상실률을 일률적으로 정한 판결은 아니다. {{ptosis-lagophthalmos-earnings}}
+
+## 쌍꺼풀수술 뒤 각막열상과 백내장이 의심될 때
+
+매몰법 수술 뒤 통증과 시력 저하가 나타난 시점, 각막 전층을 관통하는 음영, 각막혼탁과 수정체 손상의 위치가 단서였다. 대법원 2018다236296은 수술 중 기구로 인한 손상일 개연성이 상당하다며 병변의 위치가 일치하는지, 다른 원인이 있는지 등을 더 심리하도록 파기환송했다. {{eyelid-corneal-injury-inference}}
+
+반면 고도근시 환자의 안내렌즈삽입술 사건에서는 수술과 황반원공의 인과관계를 인정하면서도 수술 과정에서 어떤 잘못이 있었는지 추정할 근거가 부족하다고 봤다. 두 사건 모두 결과에 앞서 어떤 조작으로 그 위치에 손상이 생길 수 있었는지, 영상과 임상 경과가 이를 뒷받침했는지가 중요했다. {{phakic-iol-macular-hole}} {{eyelid-corneal-injury-inference}}
+
+## 눈가·미간 보톡스 시술의 면허 범위
+
+대법원 전원합의체 다수의견은 구강악안면외과 교육·수련과 시술 위험 등을 고려해 치과의사가 미용 목적으로 눈가와 미간 주름에 보톡스를 주사한 행위를 면허 범위 밖으로 볼 수 없다고 판단했다. 유죄 원심을 파기환송한 사건으로, 다른 안성형 시술의 허용 범위까지 정한 것은 아니다. {{periocular-botox-license}}
 
 ## 갑상선안병증 시험에서 반응을 판정한 기준
 

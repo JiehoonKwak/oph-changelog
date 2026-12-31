@@ -24,7 +24,7 @@ export const labels = {
 };
 export const deptSummary = {
   retina: "Anti-VEGF, RVO, DME, nAMD",
-  cataract_refractive: "DRG C05100, IOL 제외금액, 실손 판례",
+  cataract_refractive: "DRG C05100, IOL 제외금액, 실손·시력교정술 판례",
   glaucoma: "MIGS 스텐트, Omidenepag, 복합점안제",
   cornea_external: "HA 점안제 한도, Dry Eye IPL",
   pediatric_strabismus: "Low-dose Atropine, 사시수술 급여",
@@ -101,6 +101,12 @@ export const eventLabel = (e) =>
   e.notice_number
     ? "고시 제" + e.notice_number + "호"
     : eventTypes[e.event_type] + " " + e.lifecycle_dates.issued_at;
+
+export function courtDates(file) {
+  const judgment = events[file.event_id].lifecycle_dates.issued_at;
+  const posted = file.published_at === judgment ? "" : ` · ${file.published_at} 게시`;
+  return `${judgment} 선고${posted}`;
+}
 
 export function humanUrl(file) {
   if (!file) return "#";
@@ -281,6 +287,8 @@ function citationLabel(file) {
   const ownNotice = sourceNoticeLabel(file);
   if (ownNotice) return ownNotice;
   const e = events[file.event_id];
+  if (e.event_type === "court_ruling")
+    return /\.pdf$/i.test(file.filename_raw) ? file.attribution : file.filename_raw.replace(/\.html$/i, "");
   if (file.source_id === "pubmed")
     return "PubMed " + file.filename_raw.replace(/\.xml$/, "");
   if (file.source_id === "pmc") return file.filename_raw.replace(/\.xml$/, "");
@@ -557,7 +565,7 @@ export function homeMatrixRows() {
     const practice = list.some((a) => a.track === "real_world_practice");
     const notes = list.flatMap((a) => a.pitfall_warnings);
     const trap = items.some((item) => item.denial) ? marker("danger", "불인정 사례")
-      : items.some((item) => item.court) ? marker("danger", "실손 판례 주의")
+      : items.some((item) => item.court) ? marker("danger", "판례 주의")
       : items.some((item) => item.gap) ? marker("warn", "급여 미확인")
       : practice ? marker("warn", "현장 적용 확인")
       : list.some((a) => a.status === "unverified_gap") ? marker("warn", "추가 확인 필요")

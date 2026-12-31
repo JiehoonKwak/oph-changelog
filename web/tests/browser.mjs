@@ -77,6 +77,8 @@ try {
       }
       if (path === "/") {
         assert(await visible("#home-matrix"));
+        const consent = page.locator("#home-matrix tr.matrix-row", { hasText: "수술 전 설명과 동의" });
+        assert.doesNotMatch(await consent.textContent(), /실손/, "Consent judgments are not insurance rulings");
         assert.match(await page.locator(".front-main h1").innerText(), /1,037,190원.*139,400원/);
         const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(allRows >= 4, "Home matrix should render multiple clinical rows");
@@ -370,6 +372,10 @@ try {
         assert(await visible("#references li#file-hira-dme:target"));
         await fit();
       } else if (slug === "cornea-external") {
+        for (const [seq, docket] of [["179821", "2014다22871"], ["179845", "2013다89662"]]) {
+          const link = page.locator(`#investigational-eye-consent .citations a[href*="precSeq=${seq}"]`);
+          assert((await link.textContent()).includes(docket), "Same-day decisions need distinct docket labels");
+        }
         const pages = page.locator('#ipl-mz015-book .citations a:visible');
         assert.deepEqual(
           await pages.evaluateAll((links) => links.map((a) => a.hash)),
@@ -433,6 +439,10 @@ try {
         );
         await fit();
       } else if (slug === "cataract-refractive") {
+        assert.match(
+          await page.locator("#cataract-same-day-consent .state").innerText(),
+          /2026-03-18 선고.*2026-08-21 게시/,
+        );
         assert.equal(await page.locator("#permit-withdrawal-2019006828 .citations a").count(), 1);
         const corrections = await page.locator(
           '#iol-bi0200eb-start .citations a[href*="list_no=346823"]',

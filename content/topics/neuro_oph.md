@@ -5,6 +5,7 @@ entity_ids:
   - proc:orbital_mri
   - disease:optic_neuropathy
   - disease:optic_neuritis
+  - proc:ethambutol_vision_monitoring
   - disease:nmosd
   - disease:mogad
   - proc:plasma_exchange
@@ -47,6 +48,10 @@ summary_ko: 항체 채혈 시점과 급성기 혈장교환술, 재발 예방을 
 2022년 시신경염 국제 합의 기준(ICON)에 따르면 임상 양상으로 시신경염을 의심하고(possible), 뇌·안와·망막 영상과 항체 등 생체표지자 검사 결과를 종합해 확정(definite)할 수 있다. {{icon-2022}}
 
 탈수초질환이 의심되는 급성 시신경염 초발 환자 160명에게 이 기준을 적용하자 80명은 확정, 12명은 의심으로 분류됐다. 어느 쪽에도 들지 않은 68명 중 52명은 상대구심동공장애(RAPD), 49명은 색각이상 소견이 확인되지 않았다. 연구진은 RAPD를 꼼꼼히 진찰하고 정식 색각검사를 시행하는 것이 중요하다고 지적했다. {{icon-acon-2024}}
+
+## 에탐부톨 복용 중 시력·색각이 변한 경우
+
+창원지법은 항결핵제 처방 때 안내문을 건넨 것만으로는 시력이나 색각에 변화가 생기면 바로 알리도록 충분히 설명했다고 보기 어렵다고 판단했다. 복용 중에도 시각 이상을 제때 확인했는지 살펴 시신경염과 시각장애에 대한 병원 측 배상책임을 일부 인정했다. 이 1심 판결에는 항소가 표시돼 있으며 항소심 결과와 확정 여부는 미확인이다. {{ethambutol-visual-warning}}
 
 ## 시신경염 의심 단계에서 안와 MRI를 촬영할 때
 
