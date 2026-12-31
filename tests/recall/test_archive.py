@@ -393,7 +393,7 @@ def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tm
         return detail(
             "decision",
             "2026-12-01",
-            "망막 " + body,
+            "망막 종전 고시 시행일 : 2020.7.1. " + body,
             """<div class="fileBox"><button class="btn_file" onclick="Header.goDown1('src','review 'quoted' example.xlsx')"></button></div>""",
         )
 
@@ -405,6 +405,7 @@ def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tm
     candidates = invoke("audit-gaps", "--source", source)["candidates"]
     assert len(candidates) == 2 and any("각막" in x["signals"] for x in candidates)
     assert body not in str(candidates)
+    assert all(not row["effective"] for row in candidates)
 
 
 def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path, monkeypatch):

@@ -311,12 +311,18 @@ def posting(entry, raw):
             path = path.strip()
             files.append((name.strip() + "." + path.rsplit(".", 1)[-1], urljoin(HIRA, path)))
         body = clean(main.select_one(".view"))
-        if (
-            (m := re.search(r"시행(?:일)?\s*[:：]?\s*(20\d\d[.년-]\s*\d+\s*[.월-]\s*\d+)", body))
-            or "일자별" in entry.title
-            and (m := re.search(r"(20\d\d\.\s*\d+\.\s*\d+)\.?\s*(?:기준|적용)", entry.title))
-        ):
-            entry.effective = day(m[1])
+        # Review decisions and guidelines often reproduce the commencement
+        # dates of several older provisions. None is the decision's own date.
+        entry.effective = ""
+        if entry.source == "hira_drg":
+            if "일자별" in entry.title and (
+                m := re.search(r"(20\d\d\.\s*\d+\.\s*\d+)\.?\s*(?:기준|적용)", entry.title)
+            ):
+                entry.effective = day(m[1])
+            else:
+                dates = re.findall(r"시행(?:일)?\s*[:：]?\s*(20\d\d[.년-]\s*\d+\s*[.월-]\s*\d+)", body)
+                if len(set(dates)) == 1:
+                    entry.effective = day(dates[0])
     elif entry.source == "mohw_notices":
         main = soup.select_one(".board_view")
         if not main:
