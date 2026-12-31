@@ -1102,6 +1102,35 @@ def test_pdf_stream_failure_keeps_page_and_separate_ocr_provenance(monkeypatch):
     assert not errors
 
 
+def test_unmapped_pdf_glyph_retains_the_rest_of_the_page_and_later_pages(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from oph_changelog.archive import extract
+
+    pages = [Mock(), Mock()]
+    pages[0].extract_text.return_value = "수가\udfb3표"
+    pages[1].extract_text.return_value = "C05100"
+    monkeypatch.setattr(extract, "PdfReader", lambda _: Mock(pages=pages))
+    with open_archive(tmp_path, create=True) as store:
+        sha = store.index(pdf(), "pdf")
+        assert [tuple(row) for row in store.db.execute("SELECT locator,body FROM documents")] == [
+            ("p.1", "수가\ufffd표"),
+            ("p.2", "C05100"),
+        ]
+        errors = store.db.execute("SELECT errors FROM objects WHERE sha256=?", (sha,)).fetchone()[0]
+        assert json.loads(errors) == [["p.1", "unmapped_glyph"]]
+
+
+def test_extensionless_word_document_does_not_go_to_the_hwp_reader(monkeypatch):
+    from olefile import OleFileIO
+
+    from oph_changelog.archive.extract import file_type
+
+    monkeypatch.setattr(OleFileIO, "open", lambda *args, **kw: None)
+    monkeypatch.setattr(OleFileIO, "exists", lambda self, key: key == "WordDocument")
+    assert file_type(b"\xd0\xcf\x11\xe0synthetic", "자료실 첨부서식") == "doc"
+
+
 def test_cache_never_picks_an_edition_by_filename_or_indexes_a_search_result(
     invoke, tmp_path, monkeypatch
 ):

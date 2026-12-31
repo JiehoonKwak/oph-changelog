@@ -18,6 +18,7 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from bs4 import BeautifulSoup
+from olefile import OleFileIO
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pypdf import PdfReader
@@ -293,20 +294,22 @@ def file_type(blob: bytes, title: str) -> str:
                 return "office"
         return "zip"
     if blob.startswith(b"\xd0\xcf\x11\xe0"):
-        if ext == "doc":
-            return "doc"
-        if ext == "ppt":
-            return "ppt"
-        if ext in ("xls", "xlsx"):
-            return "xls"
-        if ext != "hwp":
-            # Some older drug safety letters serve an Excel workbook as .pdf.
-            try:
-                with CalamineWorkbook.from_filelike(BytesIO(blob)):
-                    return "xls"
-            except CalamineError:
-                pass
-        return "hwp"
+        # The legacy boards omit extensions and even label workbooks as PDFs.
+        # Look at root streams so an embedded Word object cannot change the type.
+        try:
+            with OleFileIO(BytesIO(blob)) as compound:
+                for stream, kind in (
+                    ("FileHeader", "hwp"),
+                    ("WordDocument", "doc"),
+                    ("PowerPoint Document", "ppt"),
+                    ("Workbook", "xls"),
+                    ("Book", "xls"),
+                ):
+                    if compound.exists(stream):
+                        return kind
+        except OSError:
+            pass  # Give the format-specific reader a chance with a damaged directory.
+        return {"doc": "doc", "ppt": "ppt", "xls": "xls", "xlsx": "xls"}.get(ext, "hwp")
     if ext == "json" and blob.lstrip().startswith(b"{") and "mebItemInfo" in json.loads(blob):
         return "json"
     if ext in FORMATS - {"html", "htm", "xml"}:
@@ -540,8 +543,13 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                     input=blob,
                     timeout=60,
                     stderr=subprocess.DEVNULL,
-                ).decode()
+                ).decode(errors="replace")
             if text.strip():
+                # A malformed ToUnicode map can yield lone UTF-16 surrogates.
+                # SQLite cannot store them. Preserve the missing glyph's position.
+                text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+                if "\ufffd" in text:
+                    errors.append([f"{prefix}p.{n}", "unmapped_glyph"])
                 yield f"{prefix}p.{n}", text
             elif ("/Resources" in page and page["/Resources"].get("/XObject")) or (
                 "/Contents" in page

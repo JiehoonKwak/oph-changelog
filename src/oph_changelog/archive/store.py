@@ -420,6 +420,7 @@ class Store:
                     "CalledProcessError",
                     "CalamineError",
                     "PdfReadError",
+                    "UnicodeEncodeError",
                     "LimitReachedError",
                     "unknown_format",
                     "ValueError",
