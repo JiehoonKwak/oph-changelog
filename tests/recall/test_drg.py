@@ -72,6 +72,7 @@ def drg_zip(request, tmp_path):
     return PROBE if request.param == "probe" else _synthetic_zip(tmp_path / "daily.zip")
 
 
+@pytest.mark.raw_cache
 def test_drg_baseline(drg_zip):
     fees = parse_drg_zip(drg_zip, copay_rate_pct=20, time_modifier="기본")
     assert {r.code for r in fees} == (
@@ -114,6 +115,7 @@ def test_drg_baseline(drg_zip):
     assert ("C05100", "요양·정신병원") not in points
 
 
+@pytest.mark.raw_cache
 def test_all_ophthalmology_schedules(drg_zip, catalog):
     fees = parse_drg_zip(drg_zip)
     keys = {
@@ -185,6 +187,7 @@ def test_annual_drg_points_match_cited_cells_and_daily_table(snapshot, catalog):
             assert point["base_points"] == row["base_points"]
 
 
+@pytest.mark.raw_cache
 def test_night_lookup_uses_general_hospital_column_and_actual_patient_share(catalog):
     cache = TESTS.parent / "synced/raw-cache"
     manifest = json.loads((TESTS / "fixtures/provenance.json").read_text())

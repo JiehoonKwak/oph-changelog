@@ -47,6 +47,7 @@ def test_mixed_notice_zip_keeps_the_drug_annex_locator(tmp_path, grid, monkeypat
     assert parsed["clauses"][0]["locator"] == f"{annex} · table[0]/row[1]/col[1]"
 
 
+@pytest.mark.raw_cache
 @pytest.mark.parametrize("source", ["fixture"] + (["hira"] if HIRA.exists() else []))
 def test_aflibercept_2026_222(source, grid):
     (current,) = parse_hwp(HIRA) if source == "hira" else parse_tables(grid)
@@ -66,6 +67,7 @@ def test_aflibercept_2026_222(source, grid):
     assert "5회" in clauses["라./○"]
 
 
+@pytest.mark.raw_cache
 @pytest.mark.parametrize(
     "source", ["fixture"] + (["mohw"] if PREVIOUS.exists() and CURRENT.exists() else [])
 )

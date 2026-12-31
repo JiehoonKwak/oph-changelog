@@ -67,7 +67,8 @@ jobs:
           uv sync --locked
           uv run ruff check src tests
           uv run oph verify ${{ steps.baseline.outputs.args }}
-          uv run pytest -q
+          uv run pytest -q -k "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render"
+          uv run pytest -q -n 0 tests/invariants/test_freshness_pipeline.py -k "test_real_cli_clean_checkout_with_baseline_and_astro_failure_render"
           uv run oph compile ${{ steps.baseline.outputs.args }}
       - name: Cache Playwright browser binaries
         id: playwright-cache

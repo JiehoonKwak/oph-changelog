@@ -36,6 +36,7 @@ CASE = "hira_2024_08_30_case.html"
 MFDS = "mfds_eylea_8mg_rvo.html"
 
 
+@pytest.mark.raw_cache
 @pages(DRG_NOTICE, DRG_FILES)
 def test_followup_does_not_change_the_issue_date(folder):
     notice = parse_notice((folder / DRG_NOTICE).read_bytes())
@@ -62,6 +63,7 @@ def test_conflicting_references_need_review():
         parse_notice(page)
 
 
+@pytest.mark.raw_cache
 @pages(DRUG_NOTICE, DRUG_POPUP)
 def test_notice_and_popup_different_prior_references(folder):
     notice = parse_notice((folder / DRUG_NOTICE).read_bytes())
@@ -75,6 +77,7 @@ def test_notice_and_popup_different_prior_references(folder):
     ]
 
 
+@pytest.mark.raw_cache
 @pages(REVISIONS)
 def test_revisions_are_per_attachment(folder):
     notice = parse_notice((folder / REVISIONS).read_bytes())
@@ -92,6 +95,7 @@ def test_revisions_are_per_attachment(folder):
     assert attachment_version("인공수정체 급여기준.hwpx") == 1
 
 
+@pytest.mark.raw_cache
 @pages(CASE)
 def test_dme_case_specific_denials_and_dates(folder):
     review = parse_dme_case((folder / CASE).read_bytes())
@@ -111,6 +115,7 @@ def test_dme_case_specific_denials_and_dates(folder):
     assert (second.reason, second.hba1c_pct) == ("severe_macular_atrophy", None)
 
 
+@pytest.mark.raw_cache
 @pages(MFDS)
 def test_mfds_review_links_a_specific_product(folder):
     report = parse_mfds_review((folder / MFDS).read_bytes())

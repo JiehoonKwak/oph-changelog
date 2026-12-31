@@ -1,11 +1,11 @@
 # Pre-push fast verification declarations for oph-changelog
-# Heavyweight pytest, compile, Worker, Astro build, and Playwright checks run in GitHub PR Verify (.github/workflows/ci-verify.yml).
+# Heavyweight full pytest, compile, Worker, Astro build, and Playwright checks run in GitHub PR Verify (.github/workflows/ci-verify.yml).
 
 [[test]]
 id = "fast-verify"
 paths = ["src/*", "data/*", "content/*", "tests/*", "worker/*", "web/*", "pyproject.toml", "uv.lock", ".github/*", ".agents/checks.toml"]
 runs_on = ["local"]
-run = "uv run ruff check src tests && uv run oph verify"
+run = "uv run ruff check src tests && uv run oph verify && uv run pytest -q -m raw_cache"
 
 [review]
 trigger = "high-risk"
