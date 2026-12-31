@@ -2489,6 +2489,9 @@ def fetch_signals(
                 else default_cutoff
             )
             window_basis = "retry_failed_partitions"
+        elif retry_failed and since is None and prev.get("last_window_since"):
+            source_cutoff = date.fromisoformat(prev["last_window_since"])
+            window_basis = "retry_failed_window"
         elif since is not None:
             source_cutoff = since
             window_basis = "explicit_since"
@@ -2597,13 +2600,18 @@ def fetch_signals(
 
         items, local_errors, meta = fetched[sid]
         pending = cfg["pending"]
+        reused_cached_partitions = False
+        pending_started_at: str | None = None
         if pending and cfg["only_partitions"] is not None:
+            prior_succeeded = list(pending.get("succeeded_partitions") or [])
+            reused_cached_partitions = bool(prior_succeeded)
+            pending_started_at = pending.get("attempt_started_at")
             merged_by_part: dict[str, list[dict[str, Any]]] = dict(
                 pending.get("partial_by_partition") or {}
             )
             merged_by_part.update(meta.partial_by_partition)
             merged_succeeded = sorted(
-                set(pending.get("succeeded_partitions") or []) | set(meta.succeeded_partitions)
+                set(prior_succeeded) | set(meta.succeeded_partitions)
             )
             still_failed = sorted(
                 (set(pending.get("failed_partitions") or []) - set(meta.succeeded_partitions))
@@ -2657,7 +2665,16 @@ def fetch_signals(
 
         all_signals.extend(annotated_items)
 
-        new_last_success = run_iso if is_complete_ok else prev_success
+        if is_complete_ok:
+            # When merging cached partitions from an earlier partial attempt, keep that
+            # earlier attempt's timestamp as the safe source-wide coverage boundary.
+            new_last_success = (
+                pending_started_at
+                if reused_cached_partitions and pending_started_at
+                else run_iso
+            )
+        else:
+            new_last_success = prev_success
         if is_complete_ok:
             sources_ok += 1
         else:
@@ -2718,6 +2735,7 @@ def fetch_signals(
             }
             if not is_complete_ok and meta.partitions_total > 1 and meta.failed_partitions:
                 updated_entry["pending_retry"] = {
+                    "attempt_started_at": pending_started_at or run_iso,
                     "run_date_kst": run_date_kst.isoformat(),
                     "window_since": cfg["cutoff"].isoformat(),
                     "succeeded_partitions": sorted(meta.succeeded_partitions),

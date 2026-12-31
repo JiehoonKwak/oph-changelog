@@ -352,7 +352,10 @@ def test_partial_transport_failure_after_alternating_success_and_partition_retry
     assert s2["enumeration"]["partitions_succeeded"] == 12
     assert s2["enumeration"]["failed_partitions"] == []
     assert s2["enumeration"]["coverage_complete"] is True
-    assert s2["last_success_at"] == "2026-12-30T00:05:00Z"
+    # Cached partitions were enumerated at 2026-12-30T00:00:00Z, so the safe source-wide
+    # coverage watermark anchors at the original attempt rather than the later retry time.
+    assert s2["last_success_at"] == "2026-12-30T00:00:00Z"
+    assert s2["last_attempt_at"] == "2026-12-30T00:05:00Z"
     # Zero missed signals: all 12 codes are merged in the completed snapshot.
     assert sorted(row["code"] for row in r2["signals"]) == list(codes)
 
@@ -543,3 +546,95 @@ def test_nance_horan_v900_511_curation_and_pitfall_recall(snapshot):
         assert any("진단요양기관" in w for w in rule["pitfall_warnings"])
         assert any("신경학적 장애" in w for w in rule["pitfall_warnings"])
         assert any(e["artifact_id"] == "nhis-registration-2027-01" for e in rule["evidence"])
+
+
+def test_delayed_partition_retry_retains_original_coverage_boundary(monkeypatch, tmp_path):
+    monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
+    codes = ("S5000", "S5001")
+    monkeypatch.setattr(signals, "read_hira_fee_codes", lambda: codes)
+    state_file = tmp_path / "state.json"
+    fail_s5001 = {"fail": True}
+
+    def fake_get(url, *, timeout=20.0, encoding="utf-8"):
+        term = dict(parse_qsl(urlsplit(url).query))["mdfeeCd"]
+        if term == "S5001" and fail_s5001["fail"]:
+            raise signals._HttpFailure(28, 0, "")
+        return (
+            "<response><resultCode>00</resultCode><totalCount>1</totalCount><items>"
+            f"<item><mdfeeCd>{term}</mdfeeCd><korNm>수술 {term}</korNm>"
+            "<adtStaDd>20260101</adtStaDd><payTpCd>급여</payTpCd><cvalPnt>100.0</cvalPnt></item>"
+            "</items></response>"
+        )
+
+    monkeypatch.setattr(signals, "_http_get", fake_get)
+
+    # Dec 30: S5000 succeeds, S5001 times out
+    r1 = signals.fetch_signals(
+        only={"hira_fee_api"},
+        state_path=state_file,
+        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    assert r1["receipt"]["sources"]["hira_fee_api"]["status"] == "partial_failure"
+
+    # Jan 5 (6 days later, > overlap_days=2): S5001 recovers via --retry-failed
+    fail_s5001["fail"] = False
+    r2 = signals.fetch_signals(
+        only={"hira_fee_api"},
+        state_path=state_file,
+        retry_failed=True,
+        overlap_days=2,
+        now=datetime(2027, 1, 5, 0, 0, tzinfo=UTC),
+    )
+    s2 = r2["receipt"]["sources"]["hira_fee_api"]
+    assert s2["status"] == "ok"
+    assert s2["last_success_at"] == "2026-12-30T00:00:00Z"
+
+    # Next normal run on Jan 6 starts from Dec 28 (Dec 30 - 2d), NOT Jan 3 (Jan 5 - 2d).
+    r3 = signals.fetch_signals(
+        only={"hira_fee_api"},
+        state_path=state_file,
+        overlap_days=2,
+        now=datetime(2027, 1, 6, 0, 0, tzinfo=UTC),
+    )
+    assert r3["receipt"]["sources"]["hira_fee_api"]["window"]["since"] == "2026-12-28"
+
+
+def test_whole_source_retry_restores_failed_explicit_window(monkeypatch, tmp_path):
+    state_file = tmp_path / "state.json"
+    should_fail = {"flag": True}
+
+    def fake_get(url, *, timeout=20.0, encoding="utf-8"):
+        if should_fail["flag"]:
+            raise signals._HttpFailure(28, 0, "")
+        return _hira_notice_page(
+            [
+                ("8050", "12400", "[행위] 고시 제2026-200호 개정", "2026-10-15"),
+                ("8000", "12300", "[행위] 고시 제2026-150호 개정", "2026-09-15"),
+            ]
+        )
+
+    monkeypatch.setattr(signals, "_http_get", fake_get)
+
+    # Initial run with explicit --since 2026-10-01 fails on Dec 30
+    r1 = signals.fetch_signals(
+        only={"hira_notices"},
+        since=date(2026, 10, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    assert r1["receipt"]["sources"]["hira_notices"]["status"] == "failed"
+    assert r1["receipt"]["sources"]["hira_notices"]["window"]["since"] == "2026-10-01"
+
+    # Retrying with --retry-failed (without --since) MUST restore 2026-10-01, not default 14d lookback
+    should_fail["flag"] = False
+    r2 = signals.fetch_signals(
+        only={"hira_notices"},
+        state_path=state_file,
+        retry_failed=True,
+        now=datetime(2026, 12, 30, 1, 0, tzinfo=UTC),
+    )
+    s2 = r2["receipt"]["sources"]["hira_notices"]
+    assert s2["status"] == "ok"
+    assert s2["window"]["basis"] == "retry_failed_window"
+    assert s2["window"]["since"] == "2026-10-01"
+    assert [row["board_article_id"] for row in r2["signals"]] == ["12400"]
