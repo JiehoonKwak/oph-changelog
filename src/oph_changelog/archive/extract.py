@@ -228,7 +228,16 @@ def file_type(blob: bytes, title: str) -> str:
             return "doc"
         if ext == "ppt":
             return "legacy_office"
-        return "xls" if ext in ("xls", "xlsx") else "hwp"
+        if ext in ("xls", "xlsx"):
+            return "xls"
+        if ext != "hwp":
+            # Some older drug safety letters serve an Excel workbook as .pdf.
+            try:
+                with CalamineWorkbook.from_filelike(BytesIO(blob)):
+                    return "xls"
+            except CalamineError:
+                pass
+        return "hwp"
     if ext == "json" and blob.lstrip().startswith(b"{") and "mebItemInfo" in json.loads(blob):
         return "json"
     if ext in FORMATS - {"html", "htm", "xml"}:
@@ -335,10 +344,11 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                 raw = read()
                 kind = file_type(raw, path)
                 extracted = False
+                before = len(errors)
                 for locator, body in chunks(raw, kind, errors, path + "#", depth + 1):
                     extracted |= bool(body.strip())
                     yield locator, body
-                if not extracted:
+                if not extracted and len(errors) == before:
                     errors.append([path, "no_text"])
             except EXTRACTION_ERRORS as exc:
                 errors.append(
@@ -402,6 +412,12 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
             if lines:
                 yield f"{prefix}{name}!{n - len(lines) + 1}:{n}", "\n".join(lines)
     elif fmt in ("hwp", "hwpx"):
+        if fmt == "hwpx":
+            with ZipFile(BytesIO(blob)) as package:
+                manifest = "META-INF/manifest.xml"
+                if manifest in package.namelist() and b"encryption-data" in package.read(manifest):
+                    errors.append([prefix or fmt, "encrypted_document"])
+                    return
         with TemporaryDirectory() as folder:
             path = Path(folder) / ("document." + fmt)
             path.write_bytes(blob)
@@ -437,11 +453,18 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                 ).decode()
             if text.strip():
                 yield f"{prefix}p.{n}", text
-            elif "/Resources" in page and page["/Resources"].get("/XObject"):
-                if ocr_available():
-                    yield f"{prefix}ocr:p.{n}", _ocr(blob, n)
-                else:
+            elif ("/Resources" in page and page["/Resources"].get("/XObject")) or (
+                "/Contents" in page
+                and (stream := page.get_contents()) is not None
+                and stream.get_data().strip()
+            ):
+                # Some scanned notices draw all glyphs as paths, with no XObjects.
+                if not ocr_available():
                     errors.append([f"{prefix}p.{n}", "image_only"])
+                elif (recognized := _ocr(blob, n)).strip():
+                    yield f"{prefix}ocr:p.{n}", recognized
+                else:
+                    errors.append([f"{prefix}p.{n}", "no_text"])
     elif fmt == "image":
         if ocr_available():
             yield prefix + "ocr:image", _ocr(blob)

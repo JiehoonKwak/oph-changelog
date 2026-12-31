@@ -14,7 +14,14 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from .extract import EXTRACTION_ERRORS, chunks, notice_numbers, ocr_available, terms
+from .extract import (
+    EXTRACTION_ERRORS,
+    chunks,
+    file_type,
+    notice_numbers,
+    ocr_available,
+    terms,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inventory(
@@ -363,7 +370,7 @@ class Store:
                 or (reason in ("image_only", "no_text", "unknown_format") and ocr_available())
                 for _, reason in json.loads(issues)
             ):
-                pending[sha] = ("doc" if fmt == "hwp" and title.lower().endswith(".doc") else fmt, count)
+                pending[sha] = (fmt, count, title)
                 if count:
                     partial.append(sha)
         # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single pass.
@@ -377,7 +384,7 @@ class Store:
                     (encode(partial),),
                 )
             }
-        for sha, (fmt, count) in pending.items():
+        for sha, (fmt, count, title) in pending.items():
             path = self.path(sha)
             if not path.is_file() or digest(raw := path.read_bytes()) != sha:
                 continue
@@ -387,7 +394,7 @@ class Store:
                         "DELETE FROM documents WHERE rowid BETWEEN ? AND ? AND sha256=?",
                         (*spans[sha], sha),
                     )
-                self.index(raw, fmt, retry=True)
+                self.index(raw, file_type(raw, title) if fmt == "hwp" else fmt, retry=True)
                 if (
                     count
                     > self.db.execute("SELECT indexed FROM objects WHERE sha256=?", (sha,)).fetchone()[0]

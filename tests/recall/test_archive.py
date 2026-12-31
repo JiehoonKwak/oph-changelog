@@ -872,3 +872,44 @@ def test_known_notice_survives_a_nondescriptive_listing(invoke, monkeypatch):
     monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: replies.pop(url))
     result = invoke("archive", "--source", src, "--max-documents", "1")
     assert not replies and result["sources"][src]["inventory"] == {"ok": 1, "queued": 1}
+
+
+def test_outline_pdf_without_embedded_images_has_a_visible_ocr_gap(monkeypatch):
+    from oph_changelog.archive import extract
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(120, 120)
+    strokes = DecodedStreamObject()
+    strokes.set_data(b"20 20 m 25 30 l 30 20 l 20 20 l S")
+    page[NameObject("/Contents")] = writer._add_object(strokes)
+    writer.add_blank_page(120, 120)
+    out = BytesIO()
+    writer.write(out)
+    raw = out.getvalue()
+    errors = []
+    monkeypatch.setattr(extract, "ocr_available", lambda: False)
+    assert not list(chunks(raw, "pdf", errors))
+    assert errors == [["p.1", "image_only"]]
+    monkeypatch.setattr(extract, "ocr_available", lambda: True)
+    monkeypatch.setattr(extract, "_ocr", lambda _, n: f"outline {n}")
+    assert list(chunks(raw, "pdf", [])) == [("ocr:p.1", "outline 1")]
+
+
+def test_protected_hwpx_is_not_reported_as_a_missing_reader(monkeypatch):
+    from oph_changelog.archive import extract
+
+    raw = BytesIO()
+    with ZipFile(raw, "w") as bundle:
+        bundle.writestr("Contents/section0.xml", "opaque")
+        bundle.writestr(
+            "META-INF/manifest.xml",
+            """
+          <manifest><file-entry full-path="Contents/section0.xml">
+          <encryption-data/></file-entry></manifest>""",
+        )
+    monkeypatch.setattr(
+        extract.subprocess, "check_output", lambda *_args, **_kwargs: pytest.fail("protected document")
+    )
+    errors = []
+    assert not list(chunks(raw.getvalue(), "hwpx", errors))
+    assert errors == [["hwpx", "encrypted_document"]]
