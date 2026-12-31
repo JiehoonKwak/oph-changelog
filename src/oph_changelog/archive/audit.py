@@ -13,6 +13,7 @@ from .boards import day
 from .cache import source_for
 from .collect import GROUPS, coverage, selected_sources
 from .extract import notice_numbers, terms
+from .mfds import permit_claims
 from .store import canonical, digest, encode, now, open_archive
 
 
@@ -489,6 +490,18 @@ def _compare(db, selected, catalog, query, drop, restore, reason):
     }
     if "hira_drg" in selected:
         result["drg"] = _daily_tables(db, catalog)
+    if "hira_drug_price_api" in selected:
+        claims = permit_claims(db)
+        observed = {
+            json.loads(row["meta"])["code"]
+            for row in rows
+            if row["source"] == "hira_drug_price_api" and row["kind"] == "row" and row["status"] == "ok"
+        }
+        result["permit_price_codes"] = {
+            "mfds_permits_by_code": claims,
+            "matches": len(claims.keys() & observed),
+            "not_observed": sorted(claims.keys() - observed),
+        }
     if query:
         found.extend(_previous_hits(db, selected, query, hits, cells))
         result["search_hits"] = found

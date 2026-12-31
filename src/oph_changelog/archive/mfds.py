@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import defaultdict
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from .boards import Feed, at, day, total
@@ -12,6 +13,35 @@ DRUG = "https://nedrug.mfds.go.kr"
 DEVICE = "https://emedi.mfds.go.kr"
 DEVICE_ITEM = DEVICE + "/search/data/item"
 MFDS = "https://www.mfds.go.kr/brd/"
+# Systemic drugs with ocular indications are filed outside S01 and 01310.
+# Search the approved indications field, excluding warnings and adverse events.
+INDICATIONS = (
+    "포도막염",
+    "황반",
+    "망막",
+    "시신경",
+    "안와",
+    "안병증",
+    "안검",
+    "안구",
+    "안과",
+    "녹내장",
+    "백내장",
+    "각막",
+    "결막",
+    "공막염",
+    "홍채염",
+    "안내염",
+    "유리체",
+    "안압",
+    "다래끼",
+    "사시",
+    "근시",
+    "시력",
+    "눈물",
+    "눈꺼풀",
+    "안질환",
+)
 # Search the device item class, not just products already in the public ledger.
 DEVICE_CLASSES = (
     "인공수정체",
@@ -115,13 +145,19 @@ def mfds_feeds(source):
             ("itemName", "아일리아"),
             ("itemName", "바비스모"),
             ("itemName", "럭스터나"),
+            *(("eeDocData", indication) for indication in INDICATIONS),
         ):
+            params = {"searchDivision": "detail", field: term}
+            if field == "eeDocData":
+                # Without the operator the portal echoes the query but returns
+                # the entire registry, including unrelated products.
+                params.update(searchConEe="AND", searchYn="true")
             yield Feed(
                 source,
                 field + ":" + term,
                 DRUG + "/searchDrug",
                 15,
-                {"searchDivision": "detail", field: term},
+                params,
                 "page",
             )
     elif source == "mfds_devices":
@@ -250,6 +286,14 @@ def mfds_page(feed, raw):
             )
         return count, entries
     if source == "mfds_drugs":
+        if "eeDocData" in feed.params:
+            field = s.select_one("input[name=eeDocData]")
+            if (
+                not field
+                or field.get("value") != feed.params["eeDocData"]
+                or not s.select_one("input[name=searchYn][value=true]")
+            ):
+                raise ValueError("indication_filter_ignored")
         count = total(s, ".sch_info")
         for a in s.select('tbody tr a[href*="getItemDetail?itemSeq="]'):
             fields = {
@@ -297,6 +341,23 @@ def mfds_page(feed, raw):
             }
         entries.append(item)
     return count, entries
+
+
+def permit_claims(db):
+    """Exact codes displayed on archived permit pages, never an entitlement."""
+    result = defaultdict(set)
+    for permit, body in db.execute(
+        """SELECT json_extract(i.meta,'$.permit'),d.body
+           FROM documents d JOIN inventory i USING(sha256)
+           WHERE documents MATCH '보험약가' AND d.locator='html'
+             AND i.source='mfds_drugs' AND i.kind='post' AND i.status='ok'"""
+    ):
+        # A pack can have its own code. Stop at the end of the price list,
+        # before other nine-digit identifiers in the administrative history.
+        for receipt in re.findall(r"\b보험약가\s+((?:[A-Z0-9]{9}\s*\([^)]*\)\s*,?\s*)+)", body):
+            for code in re.findall(r"([A-Z0-9]{9})\s*\(", receipt):
+                result[code].add(permit)
+    return {code: sorted(ids) for code, ids in sorted(result.items())}
 
 
 def device_detail(item, raw):

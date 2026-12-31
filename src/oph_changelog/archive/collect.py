@@ -16,6 +16,7 @@ from .. import signals
 from .boards import TABS, at, board_feeds, board_page, landmarks, posting, priority
 from .cache import cache_files, cached_originals
 from .extract import EXTRACTION_ERRORS, chunks, file_type, html, terms
+from .mfds import permit_claims
 from .store import canonical, digest, encode, now, open_archive
 
 GROUPS = {
@@ -61,7 +62,7 @@ def feeds(source, today):
         yield from board_feeds(source, today)
 
 
-def parse_page(feed, raw):
+def parse_page(feed, raw, linked_codes=()):
     if feed.source in GROUPS["mfds"]:
         from .mfds import mfds_page
 
@@ -69,7 +70,12 @@ def parse_page(feed, raw):
     if feed.credential:
         from .services import service_page
 
-        return service_page(feed, raw)
+        total, items = service_page(feed, raw)
+        if feed.source == "hira_drug_price_api":
+            for item in items:
+                if item.meta["code"] in linked_codes:
+                    item.meta["ophthalmic"] = True
+        return total, items
     return board_page(feed, raw)
 
 
@@ -161,7 +167,7 @@ def register_listing(store, item, observed, pinned=()):
         store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
 
 
-def replay_masters(store, selected):
+def replay_masters(store, selected, linked_codes):
     """Discover newly recognised codes in verified pages without refreshing a snapshot."""
     db = store.db
     issues = []
@@ -182,7 +188,7 @@ def replay_masters(store, selected):
             if not feed or not path.is_file() or digest(raw := path.read_bytes()) != sha:
                 continue  # File integrity is reported for all editions by check_objects.
             try:
-                total, rows = parse_page(feed, raw)
+                total, rows = parse_page(feed, raw, linked_codes)
                 if total != page["total"] or len(rows) != page["rows"]:
                     raise ValueError("snapshot_mismatch")
             except (ValueError, TypeError, KeyError, ET.ParseError) as exc:
@@ -214,7 +220,7 @@ def replay_masters(store, selected):
     return issues
 
 
-async def scan(store, client, feed, today, limit, refresh, pinned):
+async def scan(store, client, feed, today, limit, refresh, pinned, linked_codes):
     db = store.db
     key = (feed.source, feed.part)
     prev = db.execute("SELECT * FROM scans WHERE source=? AND partition=?", key).fetchone()
@@ -251,7 +257,7 @@ async def scan(store, client, feed, today, limit, refresh, pinned):
         for offset in range(limit):
             url = feed.url(page + 1)
             raw = await client.get(url, feed.credential, referer=feed.referer)
-            expected, rows = parse_page(feed, raw)
+            expected, rows = parse_page(feed, raw, linked_codes)
             if total is not None and total != expected:
                 raise ValueError("inventory_changed")
             total = expected
@@ -509,7 +515,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
                 break
 
 
-async def _online(store, selected, cache, max_pages, max_documents, refresh):
+async def _online(store, selected, cache, max_pages, max_documents, refresh, linked_codes):
     # Network waits may overlap across portals only. All transactions and
     # file writes run on the calling thread and never span an await.
     slots = asyncio.Semaphore(3)
@@ -527,7 +533,7 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh):
                     if not store.db.execute("SELECT 1 FROM inventory WHERE id=?", (entry.id,)).fetchone():
                         store.register(entry)
             for feed in feeds(source, today):
-                await scan(store, client, feed, today, max_pages, refresh, pinned)
+                await scan(store, client, feed, today, max_pages, refresh, pinned, linked_codes)
             with store.db:
                 store.reconcile(source)
             await download(store, client, source, cache, max_documents, refresh, pinned)
@@ -626,18 +632,24 @@ def collect(
                         "UPDATE inventory SET status='failed',error=?,checked_at=? WHERE id=?",
                         (problem(exc), now(), item.id),
                     )
+        prices = "hira_drug_price_api"
+        linked = permit_claims(db).keys() if prices in selected else set()
         if offline:
-            replay_issues = replay_masters(store, selected)
             store.retry_extraction(selected)
             store.refresh_terms(selected)
         requests, by_source = (
             ({}, {})
             if offline
-            else asyncio.run(_online(store, selected, cache, max_pages, max_documents, refresh))
+            else asyncio.run(_online(store, selected, cache, max_pages, max_documents, refresh, linked))
         )
+        # A price page may finish before a permit on another portal. Reconcile
+        # against the final permit set without making receipt order significant.
+        current = permit_claims(db).keys() if prices in selected and "mfds_drugs" in selected else linked
+        replay = selected if offline else [prices] if current != linked else []
+        replay_issues = replay_masters(store, replay, current)
         added = db.execute("SELECT count(*) FROM versions").fetchone()[0] - before
         results = coverage(db, selected)
-        complete = not offline and all(x["complete"] for x in results.values())
+        complete = not offline and not replay_issues and all(x["complete"] for x in results.values())
         outcome = (
             "cache_only"
             if offline
@@ -656,6 +668,8 @@ def collect(
         }
         if cache_dir:
             report["cache_matches"] = len(imports)
+        if replay_issues and not offline:
+            report["replay_errors"] = replay_issues
         if offline:
             report["integrity"] = store.check_objects(selected)
             report["integrity"]["problems"].extend(replay_issues)

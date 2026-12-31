@@ -543,6 +543,49 @@ def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monke
     assert [r.meta["ophthalmic"] for r in rows] == [True, False]
 
 
+def test_systemic_indication_finds_pack_codes_even_when_prices_arrive_first(invoke, monkeypatch):
+    drugs, prices = "mfds_drugs", "hira_drug_price_api"
+    drug_feed = next(f for f in mfds_feeds(drugs) if f.part == "eeDocData:포도막염")
+    price_feed = next(service_feeds(prices))
+    assert parse_qs(urlsplit(drug_feed.url(1)).query)["searchConEe"] == ["AND"]
+    item = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=123"
+    listing = """<p class="sch_info">총 1건</p>
+        <input name="eeDocData" value="포도막염"><input name="searchYn" value="true">
+        <table><tbody><tr><td><a href="/pbp/CCBBB01/getItemDetail?itemSeq=123">합성 전신제</a></td>
+        <td><span class="s-th">품목기준코드</span><span>123</span></td>
+        <td><span class="s-th">취소/취하구분</span><span>정상</span></td>
+        <td><span class="s-th">허가일</span><span>2022-03-15</span></td></tr></tbody></table>""".encode()
+    with pytest.raises(ValueError, match="indication_filter_ignored"):
+        mfds_page(drug_feed, listing.replace(b"true", b""))
+    responses = {
+        drug_feed.url(1): listing,
+        item: """<div id="content"><table class="s-dr_table">
+          <tr><th>제품명</th><td>합성 전신제</td></tr><tr><th>품목기준코드</th><td>123</td></tr>
+          <tr><th>허가일</th><td>2022-03-15</td></tr><tr><th>보험약가</th>
+          <td>600000001 (1원-2022.04.01~) ,600000002 (2원-2022.04.01~)</td></tr>
+          <tr><th>참조</th><td>600000003 (비교)</td></tr></table></div>""".encode(),
+        price_feed.url(1): b"""<response><resultCode>00</resultCode><totalCount>2</totalCount>
+          <item><mdsCd>600000001</mdsCd></item><item><mdsCd>600000003</mdsCd></item></response>""",
+    }
+    monkeypatch.setattr(collect, "feeds", lambda s, _: [{drugs: drug_feed, prices: price_feed}[s]])
+    monkeypatch.setattr(signals, "_env", lambda _: "test-only-api-key")
+    monkeypatch.setattr(
+        signals, "fetch_bytes", lambda url, **_: responses.pop(url.split("&serviceKey")[0])
+    )
+    args = ("--source", prices, "--source", drugs)
+    assert invoke("archive", *args)["outcome"] == "updated"
+    assert not responses
+    report = invoke("audit-gaps", *args)
+    assert report["permit_price_codes"] == {
+        "mfds_permits_by_code": {"600000001": ["123"], "600000002": ["123"]},
+        "matches": 1,
+        "not_observed": ["600000002"],
+    }
+    assert [r["code"] for r in report["candidates"] if r["source"] == prices] == ["600000001"]
+    assert invoke("archive", *args)["outcome"] == "no_change"
+    assert invoke("archive", *args, "--offline")["versions_added"] == 0
+
+
 def test_mfds_pagination_and_embedded_history():
     device = next(mfds_feeds("mfds_devices"))
     second = parse_qs(urlsplit(device.url(2)).query, keep_blank_values=True)
