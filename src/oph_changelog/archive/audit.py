@@ -255,11 +255,12 @@ def _gold(db, selected, catalog, rows):
             )
     # A missing digest may belong to a known, dynamic page. Distinguish that
     # from a failed request or a URL absent from the inventory altogether.
-    needed = {row["source"] for row in missing}
-    for row in rows:
-        if row["source"] in needed and (url := canonical(row["url"])) in observations:
+    # Several boards share a download or popup route. The catalog's source
+    # classification cannot narrow the observations for that URL any further.
+    for row in rows if missing else ():
+        if (url := canonical(row["url"])) in observations:
             observations[url].append(
-                {k: row[k] for k in ("id", "url", "status", "sha256", "checked_at", "error")}
+                {k: row[k] for k in ("id", "source", "url", "status", "sha256", "checked_at", "error")}
             )
     return {
         "scope": {
@@ -347,11 +348,17 @@ def _compare(db, selected, catalog, query, drop, restore, reason):
             numbers.update(refs)
         flags = _flags(info, numbers, files)
         addresses = [item, *related.get(key, [])]
-        links = [a for address in addresses for a in by_url.get(canonical(address["url"]), [])]
-        exact = next((a for a in links if a.sha256 == sha), None)
+        # Mirrors agree on their attachments, not necessarily their HTML.
+        # Keep the address and its own digest together for both audit directions.
+        links = [
+            (a, address["sha256"])
+            for address in addresses
+            for a in by_url.get(canonical(address["url"]), [])
+        ]
+        exact = next((a for a, observed in links if a.sha256 == observed), None)
         if exact:
             counts["gold_artifacts"] += 1
-        elif links and sha:
+        elif any(observed for _, observed in links):
             flags.append("url_digest_changed")
         if flags:
             counts["review_flags"] += 1
@@ -402,18 +409,23 @@ def _compare(db, selected, catalog, query, drop, restore, reason):
             gold_artifact=exact.artifact_id if exact else None,
             gold_event=exact.event_id if exact else None,
             same_bytes_artifact=by_sha[sha].artifact_id if sha in by_sha else None,
-            same_url_artifacts=sorted({a.artifact_id for a in links}),
+            same_url_artifacts=sorted({a.artifact_id for a, _ in links}),
         )
         if query:
-            locations = [sha, *[a["sha256"] for a in related.get(key, [])]]
+            locations = list(dict.fromkeys(address["sha256"] for address in addresses))
             if (
                 any(s in hits for s in locations)
                 or query.casefold() in encode(evidence | {"metadata": info}).casefold()
             ):
-                found.append(
-                    evidence
-                    | {"locators": hits.get(sha, []), "cells": cells.get(sha, []), "drop_reason": why}
+                for alias in evidence["aliases"]:
+                    alias["locators"] = hits.get(alias["sha256"], [])
+                    alias["cells"] = cells.get(alias["sha256"], [])
+                evidence.update(
+                    locators=list(dict.fromkeys(loc for s in locations for loc in hits.get(s, []))),
+                    cells=list(dict.fromkeys(cell for s in locations for cell in cells.get(s, []))),
+                    drop_reason=why,
                 )
+                found.append(evidence)
         else:
             gaps.append(evidence)
     if decision:

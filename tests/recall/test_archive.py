@@ -218,6 +218,46 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
         )
 
 
+def test_mirror_search_and_gold_match_use_the_bytes_of_the_cited_address(invoke, tmp_path, monkeypatch):
+    primary = HIRA + "/bbsDummy.do?brdBltNo=111"
+    mirror = HIRA + "/cms/inform/01/222_27106.html"
+    archived = {}
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        for url, text in [(primary, "요약"), (mirror, "미러본문")]:
+            item = Entry("hira_drg", url, "일자별 수가표", "2016-12-29")
+            store.register(item)
+            sha = store.index(f"<html><body>{text}</body></html>".encode(), "html")
+            store.version(item, sha, "network")
+            archived[url] = sha
+            file = Entry("hira_drg", HIRA + "/sample.pdf", "자료.pdf", kind="attachment", parent=item.id)
+            store.register(file)
+            store.version(file, store.index(b"shared", "txt"), "network")
+
+    catalog = Catalog.read()
+    artifact = next(a for a in catalog.artifacts.values() if a.source_id == "hira_drg")
+    catalog.artifacts = {
+        "mirror": artifact.model_copy(
+            update={"artifact_id": "mirror", "source_url": mirror, "sha256": archived[mirror]}
+        )
+    }
+    monkeypatch.setattr(Catalog, "read", lambda: catalog)
+    args = ("--source", "drg")
+    result = invoke("audit-gaps", *args)
+    assert not result["gold"]["missing"]
+    assert not any(r["kind"] == "post" for r in result["candidates"])
+    assert sum(y.get("gold_artifacts", 0) for y in result["by_year"]) == 1
+    (hit,) = invoke("audit-gaps", *args, "--search", "미러본문")["search_hits"]
+    assert hit["url"] == primary and hit["gold_artifact"] == "mirror"
+    assert hit["locators"] == hit["aliases"][0]["locators"] == ["html"]
+    # A real hash on the wrong URL is still a mismatch.
+    catalog.artifacts["mirror"] = artifact.model_copy(
+        update={"artifact_id": "mirror", "source_url": mirror, "sha256": archived[primary]}
+    )
+    mismatch = invoke("audit-gaps", *args)
+    assert mismatch["gold"]["missing"][0]["observations"][0]["sha256"] == archived[mirror]
+    assert "url_digest_changed" in next(r for r in mismatch["candidates"] if r["url"] == primary)["flags"]
+
+
 def ministry_list(*ids, total=None):
     rows = "".join(
         f"""<tr><td data-label="제목"><a href="?list_no={n}">치료재료 급여</a></td>
@@ -598,6 +638,28 @@ def test_cache_uses_the_observed_hira_board_even_for_a_scoped_replay(invoke, tmp
     replay = invoke("archive", *args)
     assert not replay["versions_added"]
     assert replay["sources"]["hira_case_reviews"]["inventory"] == {"prior_only": 1}
+
+
+def test_missing_gold_digest_retains_observations_on_other_hira_tabs(invoke, tmp_path, monkeypatch):
+    # Popup URLs identify the registration, but don't identify the listing tab.
+    url = HIRA + "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do?mtgHmeDd=20261201&mtgMtrRegSno=0001&sno=3"
+    item = Entry("hira_guidelines", url, "합성 심사지침")
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        store.register(item)
+        sha = store.index(b"<html><body>changed</body></html>", "html")
+        store.version(item, sha, "network")
+    catalog = Catalog.read()
+    artifact = next(a for a in catalog.artifacts.values() if a.source_id == "hira_drg")
+    catalog.artifacts = {
+        "guideline": artifact.model_copy(
+            update={"source_id": "hira", "source_url": url, "sha256": digest(b"published")}
+        )
+    }
+    monkeypatch.setattr(Catalog, "read", lambda: catalog)
+    (missing,) = invoke("audit-gaps", "--source", "hira")["gold"]["missing"]
+    (seen,) = missing["observations"]
+    assert seen["source"] == item.source and seen["id"] == item.id
+    assert seen["sha256"] == sha and seen["status"] == "ok"
 
 
 def test_partial_restricted_casebook_keeps_the_hash_and_cues_without_copying(invoke, tmp_path):
