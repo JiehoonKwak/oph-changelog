@@ -1118,6 +1118,56 @@ def test_hwpml_named_hwp_and_old_slides_in_a_mixed_bundle(monkeypatch):
     assert not errors
 
 
+def test_removed_notices_do_not_block_the_remaining_attachment_checks(invoke, monkeypatch):
+    src = "hira_review_guides"
+    feed = next(collect.feeds(src, ""))
+    listing = "".join(
+        f"""<tr><td class="col-tit">
+        <a onclick="viewInsuAdtCrtr('20240201','1','{i:04d}','1')">guide</a></td>
+        <td class="col-date">2024-02-01</td></tr>"""
+        for i in range(1, 5)
+    )
+    protected = b"<DOCUMENTSAFER_0>synthetic"
+
+    def get(url, **_):
+        if url.startswith(feed.endpoint):
+            return f"""<div id="searchLy"><li class="on">심사사례지침(4)</li></div>
+            <p class="total-txt">4건</p><table>{listing}</table>""".encode()
+        if "/download.do" in url:
+            return protected
+        if "mtgMtrRegSno=0004" not in url:
+            raise signals._HttpFailure(22, 410, "Gone")
+        return detail(
+            "guide",
+            "2024-02-01",
+            "망막",
+            """<div class="fileBox"><a class="btn_file" onclick="Header.goDown1('id','guide.hwp')"></a></div>""",
+        )
+
+    monkeypatch.setattr(signals, "fetch_bytes", get)
+    args = ("--source", src)
+    source = invoke("archive", *args)["sources"][src]
+    assert source["inventory"] == {"failed": 3, "metadata_only": 2}
+    assert source["failures"] == {"http_410": 3} and source["extraction_gaps"] == 1
+    manifest = invoke("audit-gaps", *args, "--manifest")
+    (receipt,) = [v for v in manifest if v["record"] == "version" and v["sha256"] == digest(protected)]
+    assert not receipt["stored"]
+    assert "protected_document" in {r["error"] for r in invoke("audit-gaps", *args)["problems"]}
+
+
+def test_mislabeled_bitmap_and_protected_download_keep_distinct_evidence():
+    from oph_changelog.archive import extract
+
+    bmp = b"BM" + (60).to_bytes(4, "little") + bytes(54)
+    assert extract.file_type(bmp, "scan.jpg") == "image"
+    raw = b"<DOCUMENTSAFER_0>synthetic"
+    errors = []
+    assert not list(chunks(raw, extract.file_type(raw, "notice.pdf"), errors))
+    assert errors == [["documentsafer", "protected_document"]]
+    with pytest.raises(ValueError, match="unexpected_attachment_body"):
+        extract.file_type(b"<html>blocked</html>", "notice.pdf")
+
+
 def test_protected_hwpx_is_not_reported_as_a_missing_reader(monkeypatch):
     from oph_changelog.archive import extract
 

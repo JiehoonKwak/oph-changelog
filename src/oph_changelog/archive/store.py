@@ -326,7 +326,7 @@ class Store:
         self.db.execute(
             """UPDATE inventory SET sha256=?,
                        checked_at=CASE WHEN ? IN ('cache','local_import') AND sha256=? THEN checked_at ELSE ? END,
-                       status=?,error=NULL,
+                       status=?,error=?,
                        title=?, published=?, effective=?, meta=? WHERE id=?""",
             (
                 sha,
@@ -334,6 +334,7 @@ class Store:
                 sha,
                 at,
                 status,
+                item.meta.get("extraction_error"),
                 item.title,
                 item.published,
                 item.effective,

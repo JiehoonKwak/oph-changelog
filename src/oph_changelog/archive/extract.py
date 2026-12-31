@@ -214,6 +214,10 @@ TERM_REVISION = sha256(
 NUMBER = re.compile(r"(?<!\d)((?:19|20)\d{2,3})\s*[-–]\s*(\d{1,4})\s*호")
 FORMATS = {
     "alz",
+    "bmp",
+    "jpg",
+    "jpeg",
+    "png",
     "doc",
     "docx",
     "ppt",
@@ -259,6 +263,11 @@ def clean(node) -> str:
 
 def file_type(blob: bytes, title: str) -> str:
     ext = Path(title).suffix.lower().lstrip(".")
+    if blob.startswith(b"<DOCUMENTSAFER_"):
+        return "documentsafer"
+    # Older HIRA scans labelled .jpg are Windows bitmaps.
+    if blob.startswith(b"BM") and int.from_bytes(blob[2:6], "little") == len(blob):
+        return "image"
     if blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
         return "image"
     if blob.startswith(b"%PDF-"):
@@ -424,6 +433,8 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                         else type(exc).__name__,
                     ]
                 )
+    elif fmt == "documentsafer":
+        errors.append([prefix or fmt, "protected_document"])
     elif fmt == "doc":
         if shutil.which("textutil"):
             args = [

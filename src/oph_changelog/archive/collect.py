@@ -361,7 +361,10 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
             raise ValueError("unexpected_attachment_body")
     # Public hearing forms contain session fields and may contain public comments.
     if item.source in RESTRICTED or (item.source == "mohw_hearings" and item.kind == "post"):
-        if item.kind != "post":
+        if fmt == "documentsafer":
+            item.meta["extraction_error"] = "protected_document"
+        elif item.kind != "post":
+            item.meta.pop("extraction_error", None)
             errors = []
             try:
                 item.meta["matches"] = sorted(
@@ -533,7 +536,9 @@ async def download(store, client, source, cache, limit, refresh, pinned):
                 )
             # Unsupported/missing attachments must not starve later postings.
             consecutive = (
-                consecutive + 1 if isinstance(exc, signals._HttpFailure) and exc.status != 404 else 0
+                consecutive + 1
+                if isinstance(exc, signals._HttpFailure) and exc.status not in (404, 410)
+                else 0
             )
             if (
                 consecutive >= 3
@@ -729,8 +734,8 @@ def coverage(db, selected):
             )
         )
         failures = db.execute(
-            """SELECT count(*) FROM inventory JOIN objects USING(sha256)
-          WHERE source=? AND errors!='[]'""",
+            """SELECT count(*) FROM inventory LEFT JOIN objects USING(sha256)
+          WHERE source=? AND (errors!='[]' OR (status='metadata_only' AND error IS NOT NULL))""",
             (src,),
         ).fetchone()[0]
         complete = (
