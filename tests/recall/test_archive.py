@@ -665,3 +665,43 @@ def test_mfds_order_published_tabs_and_distinct_dates(invoke, monkeypatch):
     active = "N"
     result = invoke("archive", *args, "--refresh")
     assert result["sources"][feed.source]["inventory"] == {"ok": 1, "prior_only": 2}
+
+
+def test_hearing_filter_and_transient_form_are_checked(invoke, monkeypatch, tmp_path):
+    source = "mohw_hearings"
+    feed = next(collect.feeds(source, "2026-12-31"))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    early = "2000-01-01"
+    transient = "not-part-of-the-announcement"
+
+    def fetch(url, **options):
+        if "List.npaid" in url:
+            assert options["referer"] == feed.referer
+            assert parse_qs(urlsplit(url).query)["searchOptionClickYn"] == ["Y"]
+            fields = feed.params | {"bltnBgnDt": early}
+            inputs = "".join(f'<input name="{key}" value="{v}">' for key, v in fields.items())
+            return f"""<form id="detailFrm">{inputs}<input type="hidden" value="{transient}"></form>
+              <span class="total">총 1 건</span><table><tbody><tr>
+              <td><a class="title" onclick="fn_elecPblntcDetailView('AAA-1')">치료재료 예고</a></td>
+              <td>2020.02.01 ~ 2020.02.14</td></tr></tbody></table>""".encode()
+        if "Detail.npaid" in url:
+            return f"""<input name="ideaRegNo" value="AAA-1">
+             <div id="modal_EleDetail"><dl><dt>구분</dt><dd>행정예고</dd><dt>예고일자</dt><dd>2020-02-01</dd></dl></div>
+             <div class="board_view"><div class="b_content">녹내장</div>
+             <div class="file_dw"><a onclick="fn_fileDownload('1','2')">별첨.xlsx</a></div></div>
+             <p>{transient}</p>""".encode()
+        assert "atchFileGrpId=2&atchFileId=1" in url
+        return workbook("망막")
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    args = ("--source", source)
+    receipt = invoke("archive", *args)
+    assert receipt["sources"][source]["inventory"] == {"metadata_only": 1, "ok": 1}
+    found = invoke("audit-gaps", *args, "--search", "녹내장")["search_hits"]
+    assert found[0]["stage"] == "administrative_prenotice" and not found[0]["effective"]
+    assert not any(
+        transient.encode() in p.read_bytes() for p in (tmp_path / "local").rglob("*") if p.is_file()
+    )
+    early = "2023-12-31"
+    mismatch = invoke("archive", *args, "--refresh")
+    assert mismatch["sources"][source]["partitions"][0]["error"] == "hearing_filter_ignored"
