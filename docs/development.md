@@ -71,6 +71,17 @@ uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --manifest > "$ARCHIVE_DIR/ma
   mv "$ARCHIVE_DIR/manifest.tmp" "$ARCHIVE_DIR/manifest.jsonl"
 ```
 
+새 체크아웃에서도 같은 `ARCHIVE_DIR`을 지정하면 됩니다. 첫 명령으로 네트워크 요청 없이 보관소를 열어 원천별 대기·실패 건수와 추출 오류를 확인합니다. 두 번째 명령은 정기 수집이 끝난 뒤 다음 수집까지 여유가 있을 때만 실행하세요. 아래 예시는 식약처 의약품 허가와 복지부 고시를 각각 최대 20건 처리합니다.
+
+```sh
+uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" |
+  jq '.sources | map_values({inventory, failures, extraction_gaps, unscanned_partitions})'
+uv run oph archive --archive-dir "$ARCHIVE_DIR" --max-pages 0 --max-documents 20 \
+  --source mfds_drugs --source mohw_notices
+```
+
+이어받을 기준은 보관소의 DB입니다. 내보낸 목록을 다시 가져올 필요가 없습니다. 수집을 중단했다면 프로세스가 종료된 뒤 다시 실행하세요. 중단 시점에 완료하지 못한 요청은 반복될 수 있습니다. `failed`는 원천에 다시 요청할 항목이고, 저장된 원본의 추출 오류는 로컬 도구를 점검한 뒤 `--offline`으로 재시도합니다. 목록 자체가 빠졌거나 실패한 경우에는 해당 원천의 `--max-pages 0`을 해제해야 합니다.
+
 - 캐시는 공개 근거의 SHA-256과 일치하는 파일 또는 공식 원문 URL을 `파일명.url`에 기록한 파일만 식별합니다. 출처가 모호한 파일은 파일명만으로 연결하지 않습니다. 심평원의 여러 게시판이 같은 주소 형식을 씁니다. 원장을 통해 출처를 확인할 수 없는 심평원 팝업과 첨부는 우선 심의자료로 취급합니다. 게시판을 확인한 뒤 `--offline --source hira --cache-dir "$CACHE_DIR"`로 다시 대조하면, 고시 등으로 식별된 파일의 임시 분류는 이력으로 남습니다. 복지부 검색 결과는 게시물로 가져오지 않습니다. 한 주소에 여러 판본이 있으면 모두 보존하고, 어느 것이 현재판인지는 온라인에서 다시 확인합니다. 온라인 실행에 `--cache-dir`을 붙이면 확인한 파일을 재사용합니다. `--offline`은 네트워크 요청 없이 보관한 원본과 목록 해시를 확인하고 의존성 문제 등으로 빠진 색인을 다시 시도합니다. 공공 API의 경우 완료한 조회의 원 응답을 다시 읽고, 새로 식별한 코드를 해당 페이지의 원래 수집 시각으로 색인합니다. 안과 용어 판별 규칙이 바뀌면 저장된 본문을 다시 대조합니다. 분류 오류로 확인된 코드는 검토 후보에서 제외하고 기존 관찰 이력은 남깁니다. 원문을 보관하지 않는 자료는 온라인에서 다시 확인해야 합니다. 심평원의 수가·기준 책자는 공개 근거의 해시와 일치하는 캐시만 대조하며, 심의사례집에는 원문 보관 제한을 적용합니다.
 - `objects/`에는 같은 SHA-256의 파일이 한 번만 저장됩니다. `archive.db`에는 원천별 목록과 페이지, 게시물·첨부의 관계, 이전 판본, FTS5 검색 색인과 검토 기록이 있습니다. `--manifest`는 조회 상태, 페이지, 항목별 출처 페이지, 목록과 판본을 JSON Lines로 내보냅니다. `origin=index`의 해시는 정규화한 행의 해시이고 원 응답의 해시는 `page_sha256`입니다. `local_import`의 시각은 원래 수집 시각이 알려지지 않은 캐시를 가져온 시각입니다.
 - 옛 기준수가 TXT는 UTF-8과 CP949로 읽습니다. 한컴 XML(HWPML)은 본문·표의 글자만 읽습니다. HWP·HWPX는 `rhwp export-text --json`과 `rhwp export-tables --json`을 모두 사용합니다. ZIP은 CP949와 UTF-8 파일명을 지원합니다. 예전 식약처 자료의 ALZ에는 `lsar`와 `unar`, DOC에는 `textutil` 또는 `antiword`, 구형 PPT에는 Apache Tika 4의 `tika` 명령이 필요합니다.
