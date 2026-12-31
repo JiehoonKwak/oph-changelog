@@ -86,7 +86,9 @@ uv run oph verify --recheck mohw-2020-252-glaucoma
 
 ## CI와 배포
 
-PR에서는 Python 검증과 빌드, 웹 빌드, Worker 테스트를 실행합니다. `main` 브랜치에 머지하면 검증을 통과한 SQLite와 Parquet 묶음을 GitHub Releases에 게시합니다. `CLOUDFLARE_API_TOKEN`과 `CLOUDFLARE_ACCOUNT_ID` 시크릿이 모두 설정돼 있으면 이어서 Cloudflare에 배포하며, 이때 이름이 `oph-changelog`인 D1 데이터베이스와 Pages 프로젝트가 미리 준비되어 있어야 합니다.
+로컬 `uv run pytest -q`는 `pyproject.toml` 기본값으로 `pytest-xdist`(`-n auto --maxprocesses=8 --dist worksteal`)를 사용하며, 직렬 디버깅이 필요할 때는 `uv run pytest -n 0`으로 실행합니다.
+
+PR에서는 GitHub Actions `Verify` 워크플로가 Python 린트·검증·병렬 테스트, 빌드, 웹 빌드와 Playwright 브라우저 검증, Worker 테스트를 필수 체크(`verify`)로 실행합니다. `main` 브랜치에 머지하면 검증을 통과한 SQLite와 Parquet 묶음을 GitHub Releases에 게시합니다. `CLOUDFLARE_API_TOKEN`과 `CLOUDFLARE_ACCOUNT_ID` 시크릿이 모두 설정돼 있으면 이어서 Cloudflare에 배포하며, 이때 이름이 `oph-changelog`인 D1 데이터베이스와 Pages 프로젝트가 미리 준비되어 있어야 합니다.
 
 배포 시에는 현재 D1 상태를 내려받아 변경분만 반영합니다. 이 과정에서 잠시 DB 응답이 지연될 수 있습니다. 변경이 있을 때만 `d1-reserve.sql`을 데이터보다 먼저 실행합니다. D1 전용 `oph_sync_budget`에 인덱스·스키마·집계 비용을 포함한 배포별 예상 쓰기량을 UTC 날짜별로 더합니다. 합계가 5만 행에 이르면 `daily_write_limit`에서 중단합니다. 다음 UTC 날짜에 최신 배포 작업을 다시 실행하면 됩니다. [Cloudflare 일일 한도](https://developers.cloudflare.com/d1/platform/pricing/)는 한국 시간 오전 9시에 갱신됩니다. 이 집계에는 배포 절차 밖에서 직접 쓴 행이나 계정의 다른 데이터베이스는 포함되지 않습니다. 로컬 빌드와 테스트는 외부에 게시하지 않습니다.
 

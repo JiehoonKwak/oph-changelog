@@ -288,6 +288,17 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
     assert "hira upstream-failure" in ver.stdout
 
     # Full pytest suite MUST also pass on a clean failed-source checkout when OPH_BASELINE_DB is set
+    raw_workers = os.environ.get("PYTEST_XDIST_WORKER_COUNT", "")
+    outer_workers = int(raw_workers) if raw_workers.isdigit() else 0
+    inner_env = {
+        k: v for k, v in os.environ.items() if not k.startswith("PYTEST_XDIST_")
+    }
+    inner_env["OPH_BASELINE_DB"] = str(baseline_db)
+    inner_xdist = (
+        ["-n", str(min(outer_workers, 4)), "--dist", "worksteal"]
+        if outer_workers >= 2
+        else ["-n", "0"]
+    )
     suite = subprocess.run(
         [
             "uv",
@@ -296,11 +307,12 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
             str(repo_root),
             "pytest",
             "-q",
+            *inner_xdist,
             "-k",
             "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render",
         ],
         cwd=wt,
-        env=os.environ | {"OPH_BASELINE_DB": str(baseline_db)},
+        env=inner_env,
         capture_output=True,
         text=True,
         check=False,
