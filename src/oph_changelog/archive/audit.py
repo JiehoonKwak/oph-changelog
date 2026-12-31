@@ -200,10 +200,12 @@ def _daily_tables(db, catalog):
 
 def _signals(item):
     info = json.loads(item["meta"])
-    matched = (
-        set(terms(item["title"])) | set(info.get("matches", [])) | set(info.get("preview_matches", []))
-    )
-    matched.update(json.loads(item["matches"] or "[]"))
+    matched = set(terms(item["title"])) | set(json.loads(item["matches"] or "[]"))
+    # A retained document can be reclassified offline. Preserve the original
+    # detector output as provenance, not as a permanent vote for a false match.
+    if not item["indexed"] or item["status"] in ("queued", "failed", "metadata_only"):
+        matched.update(info.get("matches", []))
+        matched.update(info.get("preview_matches", []))
     numbers = set(info.get("references", [])) | set(notice_numbers(item["title"]))
     numbers.update(json.loads(item["numbers"] or "[]"))
     if item["source"] == "hira_drg" and "일자별" in item["title"]:

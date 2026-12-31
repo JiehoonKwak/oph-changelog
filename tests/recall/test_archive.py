@@ -1010,9 +1010,13 @@ def test_changed_clinical_terms_reuse_indexed_cells_without_rewriting_evidence(i
     )
     args = ("--offline", "--source", "mohw_notices")
     invoke("archive", *args, "--cache-dir", str(cache))
-    first = invoke("audit-gaps", "--manifest")
     with open_archive(tmp_path / "local", write=True) as store, store.db:
         store.db.execute("""UPDATE objects SET matches='["안검"]',term_revision='previous'""")
+        # A posting also records the original detector result in its metadata.
+        store.db.execute(
+            """UPDATE inventory SET meta='{"matches":["안검"],"preview_matches":["안검"]}'"""
+        )
+    first = invoke("audit-gaps", "--manifest")
     assert invoke("audit-gaps")["candidates"]
     replay = invoke("archive", *args)
     assert not replay["requests"] and not replay["versions_added"]
