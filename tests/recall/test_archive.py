@@ -827,6 +827,35 @@ def test_mfds_pagination_and_embedded_history():
         list(posting(drug, permit.replace(b">123<", b">124<")))
 
 
+def test_offline_label_history_reindexes_title_only_articles_and_same_day_versions(invoke, tmp_path):
+    page = """<table id="hist_list"><tr><td>
+      <a data-docdata='&lt;DOC&gt;&lt;SECTION title="각막"&gt;&lt;ARTICLE title="첫판"/&gt;&lt;/SECTION&gt;&lt;/DOC&gt;'>2022-05-02</a>
+      <a data-docdata='&lt;DOC&gt;&lt;ARTICLE title="재수록"&gt;다른문장&lt;/ARTICLE&gt;&lt;/DOC&gt;'>2022-05-02</a>
+      </td></tr></table>""".encode()
+    source = "mfds_drugs"
+    history = Entry(
+        source,
+        "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemChangeHistList?itemSeq=1&docType=EE&page=1",
+        "변경이력",
+        kind="label_history",
+    )
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        store.register(history)
+        sha = store.index(page, "html")
+        store.version(history, sha, "network")
+        store.db.execute("DELETE FROM documents WHERE sha256=?", (sha,))
+        store.db.execute("INSERT INTO documents VALUES(?, 'html', 'stale')", (sha,))
+        store.db.execute("UPDATE objects SET indexed=1 WHERE sha256=?", (sha,))
+    args = ("--source", source)
+    for _ in range(2):
+        replay = invoke("archive", *args, "--offline")
+        assert not replay["versions_added"] and not replay["requests"]
+    for query, locator in (("각막 첫판", "2022-05-02"), ("재수록 다른문장", "2022-05-02[2]")):
+        (hit,) = invoke("audit-gaps", *args, "--search", query)["search_hits"]
+        assert hit["locators"] == [locator] and hit["sha256"] == sha
+    assert not invoke("audit-gaps", *args, "--search", "stale")["search_hits"]
+
+
 @pytest.mark.parametrize("header", [b"\xd0\xcf\x11\xe0", b"HWP Document File V3.00 \x1a"])
 def test_rhwp_body_and_tables_are_both_searchable(invoke, monkeypatch, tmp_path, header):
     cache = tmp_path / "cache"

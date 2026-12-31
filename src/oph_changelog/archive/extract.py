@@ -5,6 +5,7 @@ import logging
 import re
 import shutil
 import subprocess
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
 from functools import cache, partial
@@ -580,11 +581,23 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
         yield prefix + "xml", " ".join(ElementTree.fromstring(blob).itertext())
     else:
         soup = html(blob)
+        editions = Counter()
         for link in soup.select("#hist_list a[data-docdata]"):
             stamp = clean(link)
+            editions[stamp] += 1
+            if editions[stamp] > 1:
+                stamp += f"[{editions[stamp]}]"
             try:
                 version = ElementTree.fromstring(link["data-docdata"])
-                yield prefix + stamp, " ".join(version.itertext())
+                # Some MFDS editions put the entire indication in an ARTICLE
+                # title. Insert headings in document order before reading text.
+                for node in version.iter():
+                    if node.tag in ("SECTION", "ARTICLE") and (title := node.get("title")):
+                        node.text = f"{title} {node.text or ''}"
+                if text := " ".join(" ".join(version.itertext()).split()):
+                    yield prefix + stamp, text
+                else:
+                    errors.append([stamp, "no_label_text"])
             except ElementTree.ParseError:
                 errors.append([stamp, "invalid_label"])
         main = (

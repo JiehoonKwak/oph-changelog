@@ -358,7 +358,7 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
     elif item.kind == "label_history":
         if not html(raw).select_one("#hist_list a[data-docdata]"):
             raise ValueError("missing_label_history")
-        fmt = "html"
+        fmt = "label_history"
     else:
         fmt = file_type(raw, item.title)
         if item.kind in ("attachment", "explanation") and fmt == "html":

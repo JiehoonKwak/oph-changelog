@@ -345,8 +345,7 @@ class Store:
 
     def index(self, blob: bytes, fmt: str, *, retry=False) -> str:
         sha = self.save(blob)
-        previous = self.db.execute("SELECT errors,indexed FROM objects WHERE sha256=?", (sha,)).fetchone()
-        if previous and (not retry or previous["errors"] == "[]"):
+        if not retry and self.db.execute("SELECT 1 FROM objects WHERE sha256=?", (sha,)).fetchone():
             return sha
         errors, matches, numbers, count = [], set(), set(), 0
         try:
@@ -404,13 +403,15 @@ class Store:
         """Recover local dependency failures without downloading a second copy."""
         pending = {}
         partial = []
-        for sha, fmt, count, issues, title in self.db.execute(
-            """SELECT o.sha256,o.format,o.indexed,o.errors,min(i.title) FROM objects o
-               JOIN inventory i USING(sha256) WHERE o.errors!='[]'
+        for sha, fmt, count, issues, title, upgrade in self.db.execute(
+            """SELECT o.sha256,o.format,o.indexed,o.errors,min(i.title),
+                      max(i.kind='label_history' AND o.format='html') FROM objects o
+               JOIN inventory i USING(sha256)
+               WHERE (o.errors!='[]' OR (i.kind='label_history' AND o.format='html'))
                AND i.source IN (SELECT value FROM json_each(?)) GROUP BY o.sha256""",
             (encode(sources),),
         ):
-            if any(
+            if upgrade or any(
                 reason
                 in (
                     "DependencyError",
@@ -426,7 +427,7 @@ class Store:
                 or (reason in ("image_only", "no_text") and ocr_available())
                 for _, reason in json.loads(issues)
             ):
-                pending[sha] = (fmt, count, title)
+                pending[sha] = ("label_history" if upgrade else fmt, count, title)
                 if count:
                     partial.append(sha)
         # sha256 is UNINDEXED in FTS5. Find all affected row ids in a single pass.
