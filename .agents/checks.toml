@@ -2,7 +2,7 @@
 
 [[test]]
 paths = ["src/*", "data/*", "content/*", "tests/*", "worker/*", "web/*", "pyproject.toml", "uv.lock"]
-run = "uv run ruff check src tests && uv run oph verify && uv run pytest -q && uv run oph compile && (cd worker && npm run typecheck && npm test) && (cd web && npm run build)"
+run = "uv run ruff check src tests && uv run oph verify && uv run pytest -q && uv run oph compile && (cd worker && (test -d node_modules || npm ci --prefer-offline) && npm run typecheck && npm test) && (cd web && (test -d node_modules || npm ci --prefer-offline) && npm run build)"
 
 [review]
 trigger = "high-risk"
