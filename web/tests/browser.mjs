@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { topics, fees, artifacts } from "../src/data.js";
+import { topics, fees, artifacts, events } from "../src/data.js";
 
 const folder = process.env.CI
   ? join(tmpdir(), "oph-changelog-ui-verify")
@@ -79,6 +79,9 @@ try {
         assert(await visible("#home-matrix"));
         const consent = page.locator("#home-matrix tr.matrix-row", { hasText: "수술 전 설명과 동의" });
         assert.doesNotMatch(await consent.textContent(), /실손/, "Consent judgments are not insurance rulings");
+        const lensCase = page.locator('#home-matrix .detail-row:has(a[href$="#phakic-iol-macular-hole"])');
+        assert.equal(await lensCase.count(), 1, "A court case cited in two specialties needs one matrix row");
+        assert.equal(await lensCase.locator('a[href$="#phakic-iol-macular-hole"]').count(), 2);
         assert.match(await page.locator(".front-main h1").innerText(), /1,037,190원.*139,400원/);
         const allRows = await page.locator("#home-matrix tr.matrix-row:visible").count();
         assert(allRows >= 4, "Home matrix should render multiple clinical rows");
@@ -654,6 +657,18 @@ try {
   assert.match(feedXml, /<author>[\s\S]*?<name>[^<]+<\/name>[\s\S]*?<\/author>/);
   assert.match(feedXml, /https:\/\/eyechangelog\.floaters\.dev\/changelog\/#mohw-notice-2026-222/);
   assert.match(feedXml, /https:\/\/eyechangelog\.floaters\.dev\/changelog\/#mohw-notice-2026-261/);
+  for (const entry of feedXml.split("<entry>").slice(1)) {
+    const id = entry.match(/<id>[^<]*#([^<]+)<\/id>/)[1];
+    const event = events[id];
+    if (event.event_type !== "court_ruling") continue;
+    const issued = event.lifecycle_dates.issued_at;
+    const published = Object.values(artifacts).filter((f) => f.event_id === id)
+      .map((f) => f.published_at).sort()[0];
+    assert(entry.includes(`<published>${published}T00:00:00Z</published>`), id);
+    assert(entry.includes(`<updated>${event.lifecycle_dates.corrected_at ?? published}T00:00:00Z</updated>`), id);
+    assert(entry.includes(issued + " 선고"), id);
+    if (published !== issued) assert(entry.includes(published + " 게시"), id);
+  }
   console.log("Atom /feed.xml OK");
   console.log("No console or page errors");
 } finally {
