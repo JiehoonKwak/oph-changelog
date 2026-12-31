@@ -537,8 +537,19 @@ class _HttpFailure(RuntimeError):
         self.body = body
 
 
-def fetch_bytes(url: str, *, timeout: float = 20.0) -> bytes:
+def fetch_bytes(
+    url: str,
+    *,
+    timeout: float = 20.0,
+    post_json: dict | None = None,
+    referer: str | None = None,
+) -> bytes:
     """Use system TLS trust and preserve the original bytes for attachment digests."""
+    config = f"url = {json.dumps(url, ensure_ascii=False)}\n"
+    if post_json is not None:
+        config += f"json = {json.dumps(json.dumps(post_json))}\n"
+    if referer:
+        config += f"referer = {json.dumps(referer, ensure_ascii=False)}\n"
     proc = subprocess.run(
         [
             "curl",
@@ -563,7 +574,7 @@ def fetch_bytes(url: str, *, timeout: float = 20.0) -> bytes:
             "-",
         ],
         # Pass URLs on stdin so credentials stay out of process listings.
-        input=f"url = {json.dumps(url, ensure_ascii=False)}\n".encode(),
+        input=config.encode(),
         capture_output=True,
         check=False,
     )

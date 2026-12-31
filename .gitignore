@@ -22,6 +22,9 @@ build/
 *.sqlite-wal
 *.sqlite-shm
 *.db
+*.db-wal
+*.db-shm
+.archive.lock
 *.parquet
 
 # OS / Editor

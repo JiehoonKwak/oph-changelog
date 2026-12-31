@@ -152,6 +152,18 @@ def test_public_boundary(name, text, reason):
         scan_file(Path(name), text.encode())
 
 
+def test_lockfile_package_digest_is_not_an_identifier_exemption():
+    digits = "900101" + "1234567"
+    segment = "a" * 10 + digits + "b" * 37
+    url = f"https://files.pythonhosted.org/packages/12/ab/{segment}/demo.whl"
+    scan_file(Path("uv.lock"), f'{{ url = "{url}" }}'.encode())
+    for unsafe in (url + digits, url.replace("pythonhosted.org", "example.org"), digits):
+        with pytest.raises(ValueError, match="RRN"):
+            scan_file(Path("uv.lock"), f'{{ url = "{unsafe}" }}'.encode())
+    with pytest.raises(ValueError, match="RRN"):
+        scan_file(Path("notes.txt"), url.encode())
+
+
 def test_restricted_claim_spans_are_metadata_only(catalog):
     catalog.evidence["denial-atrophy"].claim_spans[
         0

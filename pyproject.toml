@@ -10,6 +10,9 @@ dependencies = [
     "pydantic>=2.10,<3",
     "pyyaml>=6",
     "pyarrow>=18",
+    "python-calamine>=0.12",
+    "pypdf[crypto]>=5",
+    "olefile>=0.47",
 ]
 
 [project.scripts]
@@ -20,7 +23,6 @@ dev = [
     "pytest>=8",
     "ruff>=0.11",
     "duckdb>=1.2",
-    "pypdf>=5",
     "pytest-xdist>=3.6",
 ]
 

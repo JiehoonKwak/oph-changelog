@@ -61,12 +61,12 @@ class CaseRelease:
     url: str
 
 
-def parse_case_index(html: str) -> tuple[int, list[CaseRelease]]:
-    """Read the public decisions tab, before filtering by specialty."""
+def parse_case_index(html: str, *, tab_name="심의사례공개") -> tuple[int, list[CaseRelease]]:
+    """Read one insurance standards tab, before filtering by specialty."""
     soup = BeautifulSoup(html, "html.parser")
     tab = soup.select_one("#searchLy li.on")
     total = soup.select_one("p.total-txt")
-    if not tab or "심의사례공개" not in tab.get_text(strip=True) or not total:
+    if not tab or tab_name != tab.get_text(strip=True).split("(")[0] or not total:
         raise ValueError("Missing HIRA case index")
     count = int(_required(r"([0-9,]+)건", total.get_text(strip=True)).replace(",", ""))
     releases = []
@@ -82,7 +82,7 @@ def parse_case_index(html: str) -> tuple[int, list[CaseRelease]]:
     return count, releases
 
 
-def _attachment(link: Tag) -> Attachment:
+def parse_attachment(link: Tag) -> Attachment:
     action = link["onclick"]
     if action.startswith("downLoadBbs("):
         params = dict(zip(_BBS_PARAMS, re.findall(r"'(\d+)'", action), strict=True))
@@ -91,8 +91,9 @@ def _attachment(link: Tag) -> Attachment:
         if ext := item.select_one(".obj-sr-only"):
             filename += "." + ext.get_text(strip=True)
         return Attachment(filename, f"{_HIRA}/bbs/bbsCDownLoad.do?{urlencode(params)}")
-    if action.startswith("Header.goDown1("):
-        src, filename = re.findall(r"'([^']+)'", action)
+    # Some legacy filenames contain literal quotes around a drug or procedure.
+    if match := re.match(r"Header\.goDown1\(\s*'([^']+)'\s*,\s*'(.+)'\s*\)", action):
+        src, filename = match.groups()
         query = urlencode({"src": src, "fnm": filename})
         return Attachment(filename, f"{_HIRA}/download.do?{query}")
     raise ValueError("Unrecognized HIRA attachment link")
@@ -127,7 +128,7 @@ def parse_notice(html: str | bytes) -> Notice:
         or _date("시행일[:：]?" + _DATE, body)
         or _date(rf"고시제{number}호\(" + _DATE + r"\)", body)
     )
-    files = tuple(_attachment(a) for a in page.select(".fileBox .btn_file"))
+    files = tuple(parse_attachment(a) for a in page.select(".fileBox .btn_file"))
     return Notice(f"mohw-notice-{number}", posted, issued, effective, files)
 
 

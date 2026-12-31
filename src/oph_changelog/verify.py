@@ -66,7 +66,17 @@ def scan_file(path: Path, raw: bytes):
         body = body.replace("synced/raw-cache", "")
     if path.as_posix() == "docs/personal-overlay.md":
         body = body.replace("`oph-personal`", "")
-    _require(not _RRN.search(body), f"RRN: {path}")
+    # PyPI splits the content digest into 2/2/60 hex digits. A run of 13
+    # digits inside that digest can resemble an identifier. Keep scanning the
+    # wheel name, other hosts and all other fields, including the rest of the URL.
+    identifiers = body
+    if path == Path("uv.lock"):
+        identifiers = re.sub(
+            r'url = "https://files\.pythonhosted\.org/packages/[a-f0-9]{2}/[a-f0-9]{2}/[a-f0-9]{60}/',
+            "/",
+            body,
+        )
+    _require(not _RRN.search(identifiers), f"RRN: {path}")
     if path.suffix == ".md":
         _require(
             not re.search(

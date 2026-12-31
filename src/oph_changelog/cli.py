@@ -115,6 +115,40 @@ def _parser():
         action="store_true",
         help="Return non-zero exit code if any required source fails or has a coverage gap",
     )
+    from .archive.collect import GROUPS, SOURCES
+
+    for name, handler in (("archive", _archive), ("audit-gaps", _audit)):
+        cmd = commands.add_parser(name)
+        cmd.set_defaults(func=handler)
+        cmd.add_argument("--archive-dir", required=True, type=Path)
+        cmd.add_argument("--source", action="append", choices=(*GROUPS, *SOURCES))
+        if name == "archive":
+            cmd.add_argument("--cache-dir", type=Path)
+            cmd.add_argument(
+                "--offline",
+                action="store_true",
+                help="Check stored hashes, retry extraction and import any local cache without network access",
+            )
+            cmd.add_argument(
+                "--max-pages", type=int, default=10000,
+                help="Pages per partition, or 0 to drain the existing document queue only",
+            )
+            cmd.add_argument("--max-documents", type=int, default=100000, help="Per source in this run")
+            cmd.add_argument(
+                "--refresh", action="store_true", help="Start new scans and recheck original bytes"
+            )
+            cmd.add_argument("--fail-on-gap", action="store_true")
+        else:
+            action = cmd.add_mutually_exclusive_group()
+            action.add_argument("--drop", metavar="ID")
+            action.add_argument("--restore", metavar="ID")
+            action.add_argument(
+                "--manifest",
+                action="store_true",
+                help="Stream private inventory, versions and page receipts as JSON Lines",
+            )
+            action.add_argument("--search", metavar="TEXT")
+            cmd.add_argument("--reason")
     parse_cmd = commands.add_parser("parse-notice")
     parse_cmd.set_defaults(func=_parse_notice)
     parse_cmd.add_argument("path", type=Path, help="Path to local cached HWP/ZIP/HTML")
@@ -274,6 +308,43 @@ def _fetch_signals(args):
     if args.fail_on_error and not receipt.get("required_complete", True):
         failed = ", ".join(receipt.get("required_failures") or [])
         raise ValueError(f"required signal source failures or coverage gaps: {failed}")
+
+
+def _archive(args):
+    from .archive.collect import collect
+
+    if args.max_pages < 0 or args.max_documents < 0:
+        raise ValueError("max-pages and max-documents must be non-negative")
+    if args.refresh and not args.max_pages:
+        raise ValueError("--refresh requires a positive page limit")
+    if args.offline and args.refresh:
+        raise ValueError("--offline excludes --refresh")
+    result = collect(
+        args.archive_dir,
+        args.source,
+        max_pages=args.max_pages,
+        max_documents=args.max_documents,
+        cache_dir=args.cache_dir,
+        offline=args.offline,
+        refresh=args.refresh,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.fail_on_gap and result["outcome"] == "coverage_gap":
+        raise ValueError("incomplete archive coverage")
+
+
+def _audit(args):
+    from .archive.audit import audit, manifest
+
+    if args.reason and not args.drop:
+        raise ValueError("--reason requires --drop")
+    if args.manifest:
+        for record in manifest(args.archive_dir, args.source):
+            print(record)
+        return
+    result = audit(args.archive_dir, args.source, search=args.search, drop=args.drop,
+                   restore=args.restore, reason=args.reason)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def _parse_notice(args):
