@@ -391,7 +391,7 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
         if depth >= 3:
             raise ValueError("nested_archive_limit")
         for name, size, read in _members(blob, fmt):
-            if name.startswith("__MACOSX/") or name.endswith(".DS_Store"):
+            if name.startswith("__MACOSX/") or Path(name).name.lower() in {".ds_store", "desktop.ini"}:
                 continue
             path = prefix + normalize("NFC", name)
             try:

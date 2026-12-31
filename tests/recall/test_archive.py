@@ -385,6 +385,7 @@ def test_cache_import_lock_checksums_and_incomplete_members(invoke, tmp_path, mo
     mixed = BytesIO()
     with ZipFile(mixed, "w") as zipped:
         zipped.writestr("nested.zip", raw)
+        zipped.writestr("표/desktop.ini", b"[.ShellClassInfo]")
         zipped.writestr("bad.xlsx", b"broken")
     errors = []
     parts = list(chunks(mixed.getvalue(), "zip", errors))
