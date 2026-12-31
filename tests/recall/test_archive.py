@@ -736,3 +736,52 @@ def test_pdf_stream_failure_keeps_page_and_separate_ocr_provenance(monkeypatch):
     found = [(where, text.strip()) for where, text in chunks(raw, "pdf", errors)]
     assert found == [("p.1", "FALLBACK"), ("ocr:p.2", "OCR2")]
     assert not errors
+
+
+def test_cache_never_picks_an_edition_by_filename_or_indexes_a_search_result(
+    invoke, tmp_path, monkeypatch
+):
+    source = "mohw_notices"
+    feed = next(collect.feeds(source, ""))
+    document = at(MOHW, act="view", list_no=100)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+
+    def local(name, url, raw):
+        (cache / name).write_bytes(raw)
+        (cache / (name + ".url")).write_text(url)
+
+    local("one.html", document, ministry_post("2018-1", "이전 고시", "이전판A"))
+    local("two.html", document, ministry_post("2018-1", "다른 고시", "이전판B"))
+    local("page.html", feed.url(1), ministry_list(100))
+    current = ministry_post("2018-2", "치료재료", "망막")
+    responses = {feed.url(1): ministry_list(100), document: current}
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: responses.pop(url))
+    args = ("--source", source)
+    invoke("archive", *args, "--max-documents", "0")
+    offline = invoke("archive", *args, "--offline", "--cache-dir", str(cache))
+    assert offline["cache_matches"] == 2
+    assert offline["sources"][source]["inventory"] == {"ok": 2, "queued": 1}
+    assert invoke("archive", *args)["requests"] == {"www.mohw.go.kr": 1}
+    assert not responses
+    hits = invoke("audit-gaps", *args, "--search", "망막")["search_hits"]
+    assert hits[0]["sha256"] == digest(current)
+    assert invoke("archive", *args, "--offline", "--cache-dir", str(cache))["versions_added"] == 0
+
+
+def test_partial_transfer_is_a_failure_even_after_http_success(invoke, monkeypatch):
+    source = "mohw_notices"
+    feed = next(collect.feeds(source, ""))
+    timeouts = []
+
+    def fetch(url, **options):
+        if url == feed.url(1):
+            return ministry_list(100)
+        timeouts.append(options["timeout"])
+        raise signals._HttpFailure(28, 200, "incomplete transport body")
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    result = invoke("archive", "--source", source, "--fail-on-gap", rc=1)
+    assert result["sources"][source]["failures"] == {"incomplete_transfer": 1}
+    assert timeouts[1] > timeouts[0]
+    assert result["outcome"] == "coverage_gap" and not result["versions_added"]

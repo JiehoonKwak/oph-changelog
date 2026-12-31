@@ -71,6 +71,8 @@ def parse_page(feed, raw):
 def problem(exc):
     # Network and parser exceptions can echo a credential or a response body.
     if isinstance(exc, signals._HttpFailure):
+        if 200 <= exc.status < 300:
+            return "incomplete_transfer"
         return f"http_{exc.status}" if exc.status else "transport_failure"
     if isinstance(exc, ValueError) and re.fullmatch("[a-z0-9_]+", str(exc)):
         return str(exc)
@@ -103,12 +105,13 @@ class Client:
                 raise ValueError("credential_unavailable")
             key = "OC" if credential == "MOLEG_OC" else "serviceKey"
             url = at(url, **{key: unquote(token)})
+        timeout = 60
         for attempt in range(3):
             time.sleep(max(0, self.last + 1.0 - time.monotonic()))
             self.requests[host] += 1
             self.last = time.monotonic()
             try:
-                raw = signals.fetch_bytes(url, timeout=60, post_json=post_json, referer=referer)
+                raw = signals.fetch_bytes(url, timeout=timeout, post_json=post_json, referer=referer)
                 if not raw:
                     raise ValueError("empty_response")
                 if (
@@ -126,6 +129,10 @@ class Client:
                 return raw
             except (signals._HttpFailure, ValueError) as exc:
                 status = getattr(exc, "status", 0)
+                if 200 <= status < 300:
+                    # A large attachment can exceed the initial transfer budget.
+                    # Discard the partial body and allow the retry more time.
+                    timeout = 300
                 if status in (400, 401, 403, 404, 410):
                     if status in (401, 403):
                         self.unavailable[host] += 1
@@ -312,7 +319,7 @@ async def download(store, client, source, cache, limit, refresh):
     # Prioritize direct clinical signals in bounded runs. Follow the files of
     # each posting before moving to the next one, regardless of filename.
     def rank(row):
-        if row["error"] in ("http_404", "http_410", "transport_failure"):
+        if row["error"] in ("http_404", "http_410", "transport_failure", "incomplete_transfer"):
             return 4
         if row["kind"] in ("attachment", "label_history", "order_stage"):
             return 0
@@ -467,7 +474,7 @@ def collect(
 
         for url, info in cached_originals(store, selected):
             remember(url, *info)
-        imported = 0
+        imports = list(cache_files(cache_dir, selected))
         known = (
             {
                 canonical(row["url"]): row
@@ -480,19 +487,24 @@ def collect(
             if offline and cache_dir
             else {}
         )
-        for item, path, sha, at_time in cache_files(cache_dir, selected):
+        for item, path, sha, at_time in imports:
+            remember(canonical(item.url), path, sha, at_time)
+        # Resolve ambiguity before hydrating any pending entry. A directory can
+        # contain a previous and a corrected edition at the same official URL.
+        for item, path, sha, at_time in imports if offline else ():
             url = canonical(item.url)
-            remember(url, path, sha, at_time)
-            imported += 1
-            if not offline:
-                continue
             if url in known:
                 row = known[url]
                 if row["sha256"] == sha:
                     if row["status"] == "ok":
                         store.save(path.read_bytes())
                     continue
-                if not row["sha256"]:
+                if (
+                    not row["sha256"]
+                    and cache[url]
+                    and row["status"] in ("queued", "failed")
+                    and (row["kind"] != "permit" or path.suffix.lower() == ".json")
+                ):
                     item = store.entry(row)
             with db:
                 if item.kind == "cached":
@@ -538,11 +550,11 @@ def collect(
             "sources": results,
         }
         if cache_dir:
-            report["cache_matches"] = imported
+            report["cache_matches"] = len(imports)
         if offline:
             report["integrity"] = store.check_objects(selected)
             if (
-                (cache_dir and not imported)
+                (cache_dir and not imports)
                 or report["integrity"]["problems"]
                 or any(s["extraction_gaps"] or s["inventory"].get("failed") for s in results.values())
             ):
@@ -579,6 +591,13 @@ def coverage(db, selected):
         result[src] = {
             "complete": complete,
             "inventory": counts,
+            "failures": dict(
+                db.execute(
+                    """SELECT error,count(*) FROM inventory
+                       WHERE source=? AND status='failed' GROUP BY error""",
+                    (src,),
+                )
+            ),
             "extraction_gaps": failures,
             "unscanned_partitions": missing,
             "partitions": scans,

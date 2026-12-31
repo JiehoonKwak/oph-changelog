@@ -12,7 +12,10 @@ def source_for(url, record, path):
     parsed = urlsplit(url)
     if (
         parsed.hostname == "www.mohw.go.kr"
-        and parsed.path in ("/boardDownload.es", "/board.es")
+        and (
+            parsed.path == "/boardDownload.es"
+            or (parsed.path == "/board.es" and "list_no" in parse_qs(parsed.query))
+        )
         and parse_qs(parsed.query).get("bid") == ["0026"]
     ):
         source = "mohw_notices"
