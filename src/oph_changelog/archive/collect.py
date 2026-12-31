@@ -143,6 +143,59 @@ class Client:
                 time.sleep((30 if getattr(exc, "status", 0) == 429 else 3) * 2**attempt)
 
 
+def register_listing(store, item, observed):
+    if item.meta.get("ophthalmic") is False:
+        # A previous edition could have matched, e.g. a revised code name.
+        if store.db.execute("SELECT 1 FROM inventory WHERE id=?", (item.id,)).fetchone():
+            store.register(item, queue=False)
+        return  # The original page and row membership remain auditable.
+    store.register(item, queue=priority(item))
+    if item.kind == "row":
+        store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
+
+
+def replay_masters(store, selected):
+    """Discover newly recognised codes in verified pages without refreshing a snapshot."""
+    db = store.db
+    issues = []
+    for source in selected:
+        if source not in GROUPS["data_go_kr"]:
+            continue
+        by_part = {f.part: f for f in feeds(source, "")}
+        pages = db.execute(
+            """SELECT p.* FROM pages p JOIN scans s USING(source,partition,started)
+               WHERE p.source=? AND p.stored AND s.status='complete'
+               ORDER BY p.retrieved_at DESC""",
+            (source,),
+        ).fetchall()
+        for page in pages:
+            feed = by_part.get(page["partition"])
+            sha = page["sha256"]
+            path = store.path(sha)
+            if not feed or not path.is_file() or digest(raw := path.read_bytes()) != sha:
+                continue  # File integrity is reported for all editions by check_objects.
+            try:
+                total, rows = parse_page(feed, raw)
+                if total != page["total"] or len(rows) != page["rows"]:
+                    raise ValueError("snapshot_mismatch")
+            except (ValueError, TypeError, KeyError, ET.ParseError) as exc:
+                issues.append([sha, problem(exc)])
+                continue
+            with db:
+                for item in rows:
+                    if not item.meta["ophthalmic"]:
+                        continue
+                    # Never substitute an old page for a later withdrawal or correction.
+                    if db.execute(
+                        """SELECT 1 FROM members m LEFT JOIN inventory i USING(id)
+                           WHERE m.source=? AND m.partition=? AND m.started=?
+                           AND m.page=? AND m.id=? AND i.id IS NULL""",
+                        (source, feed.part, page["started"], page["page"], item.id),
+                    ).fetchone():
+                        register_listing(store, item, page["retrieved_at"])
+    return issues
+
+
 async def scan(store, client, feed, today, limit, refresh):
     db = store.db
     key = (feed.source, feed.part)
@@ -188,6 +241,7 @@ async def scan(store, client, feed, today, limit, refresh):
                 raise ValueError("incomplete_page")
             # A page with echoed access parameters must never reach the object store.
             keep = feed.credential != "MOLEG_OC" and feed.source not in RESTRICTED | {"mohw_hearings"}
+            observed = now()
             sha = store.save(raw) if keep else digest(raw)
             with db:
                 try:
@@ -204,7 +258,7 @@ async def scan(store, client, feed, today, limit, refresh):
                         started,
                         page + 1,
                         url,
-                        now(),
+                        observed,
                         sha,
                         len(raw),
                         int(keep),
@@ -213,14 +267,7 @@ async def scan(store, client, feed, today, limit, refresh):
                     ),
                 )
                 for item in rows:
-                    if item.meta.get("ophthalmic") is False:
-                        # A previous edition could have matched, e.g. a revised code name.
-                        if db.execute("SELECT 1 FROM inventory WHERE id=?", (item.id,)).fetchone():
-                            store.register(item, queue=False)
-                        continue  # The original page and row membership remain auditable.
-                    store.register(item, queue=priority(item))
-                    if item.kind == "row":
-                        store.version(item, digest(encode(asdict(item)).encode()), "index")
+                    register_listing(store, item, observed)
                 dates = [x.published or x.effective for x in rows if x.published or x.effective]
                 if dates:
                     oldest = min(oldest or "9999", *dates)
@@ -525,6 +572,7 @@ def collect(
                         (problem(exc), now(), item.id),
                     )
         if offline:
+            replay_issues = replay_masters(store, selected)
             store.retry_extraction(selected)
         requests = (
             {}
@@ -553,6 +601,7 @@ def collect(
             report["cache_matches"] = len(imports)
         if offline:
             report["integrity"] = store.check_objects(selected)
+            report["integrity"]["problems"].extend(replay_issues)
             if (
                 (cache_dir and not imports)
                 or report["integrity"]["problems"]

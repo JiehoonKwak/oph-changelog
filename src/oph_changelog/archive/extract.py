@@ -132,6 +132,8 @@ EYE_TERMS = (
         "vegf",
         "intracameral",
         "eyelid",
+        "blepha",
+        "transbleph",
         "panoptix",
         "trabecul",
         "ocular",
@@ -154,7 +156,7 @@ EYE_TERMS = (
 )
 # 안과 in "대안과", 사시 in "검사시" and short ICD fragments inside product
 # codes are particularly noisy in long legal documents.
-_BOUNDARY = re.compile(r"\b(?:안과|사시)|\b(?:h[0-5]\d|c05\d{3}|의안|공막|안근|외안)\b")
+_BOUNDARY = re.compile(r"\b(?:안과|사시)|\b(?:h[0-5]\d|c05\d{3}|의안|공막|안근|외안|eye(?:pro|safe)?)\b")
 _WORDS = tuple(
     dict.fromkeys(
         x.lower()

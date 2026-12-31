@@ -457,6 +457,9 @@ def test_same_law_serial_two_effective_versions_no_credentials(invoke, tmp_path,
 
 
 def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monkeypatch):
+    from oph_changelog.archive import services
+
+    monkeypatch.setattr(services, "catalog_codes", lambda _: {"S5070", "S5070001"})
     source = "hira_fee_api"
     feed = next(service_feeds(source))
     monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
@@ -484,6 +487,8 @@ def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monke
     hits = invoke("audit-gaps", *args, "--search", "S5070")["search_hits"]
     assert {x["effective"] for x in hits} == {"2024-01-01", "2025-01-01"}
     assert all(x["locators"] == ["row"] for x in hits)
+    codes = invoke("audit-gaps", *args)["gold"]["codes"][source]
+    assert codes == {"observed": 1, "catalog": 2, "matches": 1, "not_observed": ["S5070001"]}
     payload = xml(items.replace("2025", "2024"))
     repeated = invoke("archive", *args, "--refresh")
     assert repeated["sources"][source]["partitions"][0]["error"] == "duplicate_page"
@@ -786,3 +791,57 @@ def test_partial_transfer_is_a_failure_even_after_http_success(invoke, monkeypat
     assert result["sources"][source]["failures"] == {"incomplete_transfer": 1}
     assert timeouts[1] > timeouts[0]
     assert result["outcome"] == "coverage_gap" and not result["versions_added"]
+
+
+def test_offline_code_discovery_uses_current_raw_pages_and_their_own_timestamps(invoke, monkeypatch):
+    from oph_changelog.archive import services
+
+    src = "hira_fee_api"
+    fee = next(x for x in service_feeds(src) if x.part == "mdfeeCd:E")
+    monkeypatch.setattr(collect, "feeds", lambda *_: [fee])
+    monkeypatch.setattr(signals, "_env", lambda _: "test-only-api-key")
+    known = set()
+    monkeypatch.setattr(services, "known_acts", lambda: known)
+    args = ("--source", src)
+
+    def response(*codes):
+        items = "".join(
+            f"<item><mdfeeCd>{code}</mdfeeCd><korNm>합성검사</korNm></item>" for code in codes
+        )
+        return f"<response><resultCode>00</resultCode><totalCount>{len(codes)}</totalCount>{items}</response>".encode()
+
+    old = response("E9991")
+    current = response("E9992", "E9993")
+    responses = iter([old, current])
+    monkeypatch.setattr(signals, "fetch_bytes", lambda *args, **kwargs: next(responses))
+    invoke("archive", *args)
+    invoke("archive", *args, "--refresh")
+    known.update(("E9991", "E9992"))
+    first = invoke("archive", *args, "--offline")
+    assert not first["requests"] and first["versions_added"] == 1
+    records = invoke("audit-gaps", *args, "--manifest")
+    (version,) = [x for x in records if x["record"] == "version"]
+    page = next(x for x in records if x["record"] == "page" and x["sha256"] == digest(current))
+    assert version["retrieved_at"] == page["retrieved_at"] and version["origin"] == "index"
+    assert version["metadata"]["meta"]["code"] == "E9992"
+    assert invoke("audit-gaps", *args, "--search", "E9992")["search_hits"][0]["locators"] == ["row"]
+    assert not invoke("archive", *args, "--offline")["versions_added"]
+    assert records == invoke("audit-gaps", *args, "--manifest")
+
+
+def test_eye_exam_block_and_mixed_dressings_are_distinct_from_unrelated_items():
+    def classified(src, part, key, name):
+        f = next(x for x in service_feeds(src) if x.part == part)
+        field, code = part.split(":")
+        tags = (
+            f"<mdfeeCd>{key}</mdfeeCd>"
+            if src == "hira_fee_api"
+            else f"<mcatCd>{key}</mcatCd><{field}>{code}</{field}>"
+        )
+        payload = f"<response><resultCode>00</resultCode><totalCount>1</totalCount><item>{tags}<itmNm>{name}</itmNm></item></response>".encode()
+        return service_page(f, payload)[1][0].meta["ophthalmic"]
+
+    assert classified("hira_fee_api", "mdfeeCd:E", "E6782", "합성검사")
+    assert not classified("hira_fee_api", "mdfeeCd:E", "E6642", "합성검사")
+    assert classified("hira_material_api", "mdivCd:250211", "M1", "SYNTHETIC EYE OCCLUSOR")
+    assert not classified("hira_material_api", "mdivCd:250211", "M2", "SYNTHETIC DRESSING")

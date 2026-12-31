@@ -6,7 +6,7 @@ from string import ascii_uppercase, digits
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
-from ..catalog import read_hira_fee_codes
+from ..catalog import Catalog, read_hira_fee_codes
 from ..signals import _HIRA_QUERIES, SOURCE_REGISTRY
 from .boards import Feed, at, day, total
 from .extract import clean, html, terms
@@ -53,9 +53,20 @@ CODE_TAG = {
     "hira_fee_api": "mdfeeCd",
     "hira_material_api": "mcatCd",
 }
-# Orbital plates and surgery tools share classes with non-ocular products.
+# Orbital plates, surgical tools and eye dressings share classes with non-ocular products.
 # Keep those complete responses, but require an ocular item or category match.
-MIXED_MATERIALS = ("037029", "037092", "037093", "037094", "200007", "900176")
+MIXED_MATERIALS = (
+    "037029",
+    "037092",
+    "037093",
+    "037094",
+    "200007",
+    "250211",
+    "900117",
+    "900176",
+    "900195",
+    "900232",
+)
 
 
 def master_queries(source):
@@ -137,8 +148,28 @@ def service_feeds(source):
 
 
 @cache
+def catalog_codes(source):
+    if source == "hira_fee_api":
+        return read_hira_fee_codes()
+    catalog = Catalog.read()
+    field = "hira_product_code" if source == "hira_drug_price_api" else "hira_material_code"
+    codes = {v for e in catalog.entities.values() if (v := e.external_ids.get(field))}
+    if source == "hira_drug_price_api":
+        codes.update(v for e in catalog.evidence.values() if (v := e.structured_payload.claim_code))
+    return codes
+
+
+@cache
 def known_acts():
-    return {x[:5] for x in read_hira_fee_codes()}
+    return {x[:5] for x in catalog_codes("hira_fee_api")}
+
+
+def ophthalmic_act(code):
+    # Include the examination and surgery blocks with their billing modifiers.
+    # Some entries (e.g. refraction and dark adaptation tests) don't
+    # name the eye, and can be absent from the curated ledger.
+    base = code[:5]
+    return base in known_acts() or "E6660" <= base <= "E6899" or "S4880" <= base <= "S5542"
 
 
 def master_row(feed, node):
@@ -161,9 +192,10 @@ def master_row(feed, node):
     start = fields.get("adtStaDd")
     stamp = day(start) if start else ""
     relevant = bool(
-        terms(title)
+        code in catalog_codes(source)
+        or terms(title)
         or fields.get("meftDivNo", "").lstrip("0") == "131"
-        or (source == "hira_fee_api" and code[:5] in known_acts())
+        or (source == "hira_fee_api" and ophthalmic_act(code))
         or (
             source == "hira_material_api"
             and (fields.get("mdivCd") not in MIXED_MATERIALS or terms(fields.get("mdivCdNm", "")))

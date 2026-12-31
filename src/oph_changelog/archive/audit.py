@@ -8,6 +8,7 @@ from pathlib import Path
 from openpyxl.utils import get_column_letter
 
 from ..catalog import Catalog
+from . import services
 from .boards import day
 from .cache import source_for
 from .collect import GROUPS, coverage, selected_sources
@@ -233,6 +234,25 @@ def _previous_hits(db, sources, query, hits, cells):
 
 def _gold(db, selected, catalog):
     """Reverse check: a Gold event can have many different required attachments."""
+    codes = {}
+    for source in selected:
+        if source not in GROUPS["data_go_kr"]:
+            continue
+        expected = services.catalog_codes(source)
+        observed = {
+            row[0]
+            for row in db.execute(
+                """SELECT DISTINCT json_extract(meta,'$.code') FROM inventory
+                   WHERE source=? AND kind='row' AND status='ok'""",
+                (source,),
+            )
+        }
+        codes[source] = {
+            "catalog": len(expected),
+            "observed": len(observed),
+            "matches": len(expected & observed),
+            "not_observed": sorted(expected - observed),
+        }
     seen = defaultdict(set)
     for url, sha in db.execute(
         """SELECT json_extract(v.metadata,'$.url'),v.sha256 FROM versions v JOIN inventory i USING(id)
@@ -274,6 +294,7 @@ def _gold(db, selected, catalog):
             for (src, year), outcomes in sorted(groups.items())
         ],
         "missing": sorted(missing, key=lambda x: x["artifact_id"]),
+        "codes": codes,
     }
 
 
