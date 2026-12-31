@@ -514,11 +514,13 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh):
     # file writes run on the calling thread and never span an await.
     slots = asyncio.Semaphore(3)
     requests = Counter()
+    by_source = {}
     today = datetime.now(signals.KST).date().isoformat()
 
     async def publisher(sources):
         client = Client(slots)
         for source in sources:
+            before = client.requests.total()
             pinned = {entry.id: entry for entry in landmarks(source)}
             with store.db:
                 for entry in pinned.values():
@@ -529,6 +531,9 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh):
             with store.db:
                 store.reconcile(source)
             await download(store, client, source, cache, max_documents, refresh, pinned)
+            # Several public services share a host but have separate quotas.
+            # Include retries and failed responses, not only committed pages.
+            by_source[source] = client.requests.total() - before
         requests.update(client.requests)
 
     groups = {key: group for group, keys in GROUPS.items() for key in keys}
@@ -542,7 +547,7 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh):
             group = "mfds_devices"
         publishers.setdefault(group, []).append(source)
     await asyncio.gather(*(publisher(sources) for sources in publishers.values()))
-    return dict(requests)
+    return dict(sorted(requests.items())), dict(sorted(by_source.items()))
 
 
 def collect(
@@ -625,8 +630,8 @@ def collect(
             replay_issues = replay_masters(store, selected)
             store.retry_extraction(selected)
             store.refresh_terms(selected)
-        requests = (
-            {}
+        requests, by_source = (
+            ({}, {})
             if offline
             else asyncio.run(_online(store, selected, cache, max_pages, max_documents, refresh))
         )
@@ -646,6 +651,7 @@ def collect(
             "outcome": outcome,
             "versions_added": added,
             "requests": requests,
+            "requests_by_source": by_source,
             "sources": results,
         }
         if cache_dir:

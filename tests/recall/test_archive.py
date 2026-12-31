@@ -517,6 +517,7 @@ def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monke
     payload = b"<response><resultCode>99</resultCode></response>"
     busy = invoke("archive", *args)
     assert busy["outcome"] == "coverage_gap" and busy["requests"]["apis.data.go.kr"] == 3
+    assert busy["requests_by_source"] == {source: 3}
     assert busy["sources"][source]["inventory"] == {"ok": 2}
     payload = b"<result>test-only-api-key</result>"
     failed = invoke("archive", *args)
