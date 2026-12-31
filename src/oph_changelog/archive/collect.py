@@ -186,18 +186,29 @@ def replay_masters(store, selected):
             except (ValueError, TypeError, KeyError, ET.ParseError) as exc:
                 issues.append([sha, problem(exc)])
                 continue
+            current = dict(
+                db.execute(
+                    """SELECT m.id,i.meta FROM members m LEFT JOIN inventory i USING(id)
+                   WHERE m.source=? AND m.partition=? AND m.started=? AND m.page=?""",
+                    (source, feed.part, page["started"], page["page"]),
+                )
+            )
             with db:
                 for item in rows:
-                    if not item.meta["ophthalmic"]:
+                    if item.id not in current:
                         continue
-                    # Never substitute an old page for a later withdrawal or correction.
-                    if db.execute(
-                        """SELECT 1 FROM members m LEFT JOIN inventory i USING(id)
-                           WHERE m.source=? AND m.partition=? AND m.started=?
-                           AND m.page=? AND m.id=? AND i.id IS NULL""",
-                        (source, feed.part, page["started"], page["page"], item.id),
-                    ).fetchone():
-                        register_listing(store, item, page["retrieved_at"])
+                    # Re-evaluate relevance in either direction, without substituting
+                    # an older page for a later correction to the same code.
+                    if observed := current[item.id]:
+                        old = json.loads(observed)
+                        if (
+                            old["fields"] != item.meta["fields"]
+                            or old["ophthalmic"] == item.meta["ophthalmic"]
+                        ):
+                            continue
+                    elif not item.meta["ophthalmic"]:
+                        continue
+                    register_listing(store, item, page["retrieved_at"])
     return issues
 
 
@@ -576,6 +587,7 @@ def collect(
         if offline:
             replay_issues = replay_masters(store, selected)
             store.retry_extraction(selected)
+            store.refresh_terms(selected)
         requests = (
             {}
             if offline

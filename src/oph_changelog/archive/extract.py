@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import closing
 from functools import cache, partial
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -156,7 +157,19 @@ EYE_TERMS = (
 )
 # 안과 in "대안과", 사시 in "검사시" and short ICD fragments inside product
 # codes are particularly noisy in long legal documents.
-_BOUNDARY = re.compile(r"\b(?:안과|사시)|\b(?:h[0-5]\d|c05\d{3}|의안|공막|안근|외안|eye(?:pro|safe)?)\b")
+_BOUNDARY = re.compile(
+    r"\b(?:안과|사시(?!투주맙))|\b(?:h[0-5]\d|c05\d{3}|의안|공막|안근|외안|eye(?:pro|safe)?)\b"
+)
+# Preserve compounds such as 굴절부등약시 and 무산동 while excluding
+# homographs in test descriptions, drug ingredients and legal boilerplate.
+_CONTEXT = {
+    "안검": re.compile(r"(?<!육)안검(?!색)"),
+    "약시": re.compile(r"(?<![투계복제예])약시"),
+    "산동": re.compile(r"산동(?!물|구|면)"),
+    "렌즈": re.compile(r"(?<!프)(?<!에파비)렌즈"),
+    "검안": re.compile(r"(?<!사체)(?<!시체)검안(?!서|한|하여)"),
+    "안구": re.compile(r"(?<!만)안구(?!청)"),
+}
 _WORDS = tuple(
     dict.fromkeys(
         x.lower()
@@ -164,6 +177,9 @@ _WORDS = tuple(
         if x not in {"안과", "사시", "H00", "H35", "H40", "의안", "공막", "안근", "외안"}
     )
 )
+TERM_REVISION = sha256(
+    repr((_WORDS, _BOUNDARY.pattern, [(k, r.pattern) for k, r in _CONTEXT.items()])).encode()
+).hexdigest()
 NUMBER = re.compile(r"(?<!\d)((?:19|20)\d{2,3})\s*[-–]\s*(\d{1,4})\s*호")
 FORMATS = {
     "alz",
@@ -186,7 +202,8 @@ FORMATS = {
 
 def terms(text: str) -> list[str]:
     text = text.lower()
-    return sorted({m[0] for m in _BOUNDARY.finditer(text)} | {w for w in _WORDS if w in text})
+    hits = {w for w in _WORDS if w in text and (w not in _CONTEXT or _CONTEXT[w].search(text))}
+    return sorted(hits | {m[0] for m in _BOUNDARY.finditer(text)})
 
 
 def notice_numbers(text: str) -> list[str]:

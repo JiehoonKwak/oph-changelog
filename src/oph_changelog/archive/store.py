@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .extract import (
     EXTRACTION_ERRORS,
+    TERM_REVISION,
     chunks,
     file_type,
     notice_numbers,
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS versions(
 );
 CREATE TABLE IF NOT EXISTS objects(
  sha256 TEXT PRIMARY KEY, size INTEGER, format TEXT, indexed INTEGER,
- matches TEXT, numbers TEXT, errors TEXT
+ matches TEXT, numbers TEXT, errors TEXT, term_revision TEXT
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(sha256 UNINDEXED, locator UNINDEXED, body);
 CREATE TABLE IF NOT EXISTS scans(
@@ -201,7 +202,18 @@ def open_archive(root: Path, *, create=False, write=False):
                 db.execute("PRAGMA journal_mode=WAL")
                 db.executescript(SCHEMA)
                 database.chmod(0o600)
+            if (create or write) and not db.execute(
+                "SELECT 1 FROM pragma_table_info('objects') WHERE name='term_revision'"
+            ).fetchone():
+                db.execute("ALTER TABLE objects ADD COLUMN term_revision TEXT")
             yield Store(root, db)
+
+
+def document_terms(locator, body):
+    found = terms(body)
+    if found and "ocr:" in locator:
+        found.append("ocr_unverified")
+    return found
 
 
 class Store:
@@ -322,19 +334,15 @@ class Store:
                     continue
                 self.db.execute("INSERT INTO documents VALUES(?,?,?)", (sha, locator, body))
                 count += 1
-                found = terms(body)
-                matches.update(found)
-                if "ocr:" in locator:
-                    if found:
-                        matches.add("ocr_unverified")
-                else:
+                matches.update(document_terms(locator, body))
+                if "ocr:" not in locator:
                     numbers.update(notice_numbers(body))
         except EXTRACTION_ERRORS as exc:
             errors.append([fmt, type(exc).__name__])
         if not count and not errors:
             errors.append([fmt, "no_text"])
         self.db.execute(
-            "INSERT OR REPLACE INTO objects VALUES(?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO objects VALUES(?,?,?,?,?,?,?,?)",
             (
                 sha,
                 len(blob),
@@ -343,9 +351,33 @@ class Store:
                 encode(sorted(matches)),
                 encode(sorted(numbers)),
                 encode(errors),
+                TERM_REVISION,
             ),
         )
         return sha
+
+    def refresh_terms(self, sources):
+        """Revisit indexed text only when the clinical discovery rules change."""
+        pending = {
+            sha: set()
+            for (sha,) in self.db.execute(
+                """SELECT DISTINCT sha256 FROM objects JOIN inventory USING(sha256)
+                   WHERE term_revision IS NOT ? AND source IN (SELECT value FROM json_each(?))""",
+                (TERM_REVISION, encode(sources)),
+            )
+        }
+        if not pending:
+            return
+        for sha, locator, body in self.db.execute(
+            "SELECT sha256,locator,body FROM documents WHERE sha256 IN (SELECT value FROM json_each(?))",
+            (encode(list(pending)),),
+        ):
+            pending[sha].update(document_terms(locator, body))
+        with self.db:
+            self.db.executemany(
+                "UPDATE objects SET matches=?,term_revision=? WHERE sha256=?",
+                [(encode(sorted(hits)), TERM_REVISION, sha) for sha, hits in pending.items()],
+            )
 
     def retry_extraction(self, sources):
         """Recover local dependency failures without downloading a second copy."""

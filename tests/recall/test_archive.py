@@ -838,6 +838,16 @@ def test_offline_code_discovery_uses_current_raw_pages_and_their_own_timestamps(
     assert not invoke("archive", *args, "--offline")["versions_added"]
     assert records == invoke("audit-gaps", *args, "--manifest")
 
+    # A corrected classifier removes a false positive without erasing its provenance.
+    known.clear()
+    invoke("archive", *args, "--offline")
+    result = invoke("audit-gaps", *args)
+    assert result["gold"]["codes"][src]["observed"] == 0
+    assert not result["candidates"]
+    known.add("E9992")
+    assert not invoke("archive", *args, "--offline")["versions_added"]
+    assert records == invoke("audit-gaps", *args, "--manifest")
+
 
 def test_eye_exam_block_and_mixed_dressings_are_distinct_from_unrelated_items():
     def classified(src, part, key, name):
@@ -913,3 +923,40 @@ def test_protected_hwpx_is_not_reported_as_a_missing_reader(monkeypatch):
     errors = []
     assert not list(chunks(raw.getvalue(), "hwpx", errors))
     assert errors == [["hwpx", "encrypted_document"]]
+
+
+def test_korean_homographs_in_billing_codes_and_regulations():
+    from oph_changelog.archive.extract import terms
+
+    assert not terms(
+        "육안검사 투약시 계약시 제약시메티딘 에파비렌즈 사시투주맙 수산동물 일산동구 시체검안서 보안검색"
+    )
+    assert set(terms("안검하수 굴절부등약시 무산동 촬영 사시수술 콘택트렌즈 검안경")) >= {
+        "안검",
+        "약시",
+        "산동",
+        "사시",
+        "렌즈",
+        "검안",
+    }
+    assert "안검" in terms("육안검사 및 안검 병변")
+
+
+def test_changed_clinical_terms_reuse_indexed_cells_without_rewriting_evidence(invoke, tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "test.xlsx").write_bytes(workbook("육안검사"))
+    (cache / "test.xlsx.url").write_text(
+        "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=1&seq=1"
+    )
+    args = ("--offline", "--source", "mohw_notices")
+    invoke("archive", *args, "--cache-dir", str(cache))
+    first = invoke("audit-gaps", "--manifest")
+    with open_archive(tmp_path / "local", write=True) as store, store.db:
+        store.db.execute("""UPDATE objects SET matches='["안검"]',term_revision='previous'""")
+    assert invoke("audit-gaps")["candidates"]
+    replay = invoke("archive", *args)
+    assert not replay["requests"] and not replay["versions_added"]
+    assert not invoke("audit-gaps")["candidates"]
+    assert invoke("audit-gaps", "--manifest") == first
+    assert invoke("audit-gaps", "--search", "육안검사")["search_hits"][0]["cells"] == ["의원!A1"]
