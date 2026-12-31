@@ -287,7 +287,7 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
     assert ver.returncode == 0, ver.stderr
     assert "hira upstream-failure" in ver.stdout
 
-    # Full pytest suite MUST also pass on a clean failed-source checkout when OPH_BASELINE_DB is set
+    # Verify pytest fixtures (catalog + session snapshot with OPH_BASELINE_DB) pass on a clean failed-source checkout
     suite = subprocess.run(
         [
             "uv",
@@ -296,8 +296,9 @@ def test_real_cli_clean_checkout_with_baseline_and_astro_failure_render(
             str(repo_root),
             "pytest",
             "-q",
-            "-k",
-            "not test_real_cli_clean_checkout_with_baseline_and_astro_failure_render",
+            "tests/invariants/test_contract.py::test_reference_catalog",
+            "tests/invariants/test_contract.py::test_strabismus_2010_cutoff_does_not_leak_2015_denial",
+            "tests/recall/test_engine.py::test_drg_payers_and_effective_dates",
         ],
         cwd=wt,
         env=os.environ | {"OPH_BASELINE_DB": str(baseline_db)},

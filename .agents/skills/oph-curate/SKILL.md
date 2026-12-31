@@ -24,11 +24,24 @@ description: "Editorial SOP and deterministic curation workflow for oph-changelo
    ```sh
    uv run oph check-sources
    ```
-2. **Collect candidate signals deterministically** using pre-probe `last_success_at` cutoffs (with overlap for revisions/late publication):
+2. **Collect candidate signals deterministically** using per-source durable checkpoints, overlap, bounded pagination, and a stable orchestration receipt (`--state` and `--receipt` live outside tracked Git):
    ```sh
-   uv run oph fetch-signals --since YYYY-MM-DD --out /tmp/oph-signals.json
+   uv run oph fetch-signals \
+     --state /tmp/oph-signals-state.json \
+     --receipt /tmp/oph-signals-receipt.json \
+     --out /tmp/oph-signals.json \
+     --overlap-days 2 \
+     --max-pages 10
    ```
-   Inspect available sources and key requirements with `uv run oph sources`.
+   If `receipt.retry_sources` is non-empty, retry only the failed sources or failed partitions without advancing failed watermarks:
+   ```sh
+   uv run oph fetch-signals \
+     --state /tmp/oph-signals-state.json \
+     --receipt /tmp/oph-signals-receipt.json \
+     --out /tmp/oph-signals.json \
+     --retry-failed
+   ```
+   Branch on `receipt.outcome`: `no_change` (`is_clean_no_op: true`) requires zero new/changed candidates and 100% complete coverage across all sources; `failed` or `candidates_found_with_gaps` indicates required-source errors or bounded pagination `coverage_gap`s that never masquerade as a clean no-op. Interpret `new_or_changed_signals` rather than reimplementing collection. Inspect available sources, `required` tiers, and key requirements with `uv run oph sources`.
 3. **Cache & parse primary artifacts locally** strictly outside tracked Git (never commit `.hwp`, `.pdf`, `.xlsx`, or `.zip` files):
    - For direct HIRA board or attachment fetches, always use the repository's `COLLECTOR_AGENT` (`oph-changelog-collector/0.2`) / `fetch_bytes`—never bare `Mozilla/5.0` or `python-requests` defaults, which HIRA's WAF silently tarpits.
    - Parse cached HIRA 2-column HWPs (`rhwp export-tables --json`), DRG ZIP/XLSX, or HTML notices/cases:
