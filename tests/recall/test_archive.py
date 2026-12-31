@@ -875,6 +875,7 @@ def test_eye_exam_block_and_mixed_dressings_are_distinct_from_unrelated_items():
         return service_page(f, payload)[1][0].meta["ophthalmic"]
 
     assert classified("hira_fee_api", "mdfeeCd:E", "E6782", "합성검사")
+    assert classified("hira_fee_api", "mdfeeCd:E", "E7980", "시광학 분석")
     assert not classified("hira_fee_api", "mdfeeCd:E", "E6642", "합성검사")
     assert classified("hira_material_api", "mdivCd:250211", "M1", "SYNTHETIC EYE OCCLUSOR")
     assert not classified("hira_material_api", "mdivCd:250211", "M2", "SYNTHETIC DRESSING")
