@@ -78,9 +78,9 @@ uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --drop "$CANDIDATE_ID" --reas
 uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --restore "$CANDIDATE_ID"
 ```
 
-`sources`에서 조회별 총건수와 실제 확인 건수, 날짜 범위, 미조회 조건과 오류를 먼저 보세요. 검색 조건이 겹치므로 합계를 고유 항목 수로 해석하지 않습니다. `listed`는 목록만 확인한 항목, `metadata_only`는 원문 보관을 제한한 항목, `prior_only`는 이전 목록에서만 확인한 항목입니다. `queued`와 `failed`는 확인이 끝나지 않았습니다. `failures`는 원천별 실패 사유와 건수이고 `problems`에는 파일별 오류가 나옵니다. HTTP 응답이 정상이더라도 중간에 끊긴 전송은 `incomplete_transfer`로 남습니다.
+`sources`에서 조회별 총건수와 실제 확인 건수, 날짜 범위, 미조회 조건과 오류를 먼저 보세요. 검색 조건이 겹치므로 합계를 고유 항목 수로 해석하지 않습니다. `listed`는 목록만 확인한 항목, `metadata_only`는 원문 보관을 제한한 항목, `non_document`는 동영상·코덱 등 색인 대상이 아닌 파일, `prior_only`는 이전 목록에서만 확인한 항목입니다. `queued`와 `failed`는 확인이 끝나지 않았습니다. `failures`는 원천별 실패 사유와 건수이고 `problems`에는 파일별 오류가 나옵니다. HTTP 응답이 정상이더라도 중간에 끊긴 전송은 `incomplete_transfer`로 남습니다.
 
-`by_year`는 게시일, 게시일이 없으면 적용일로 집계합니다. `gold.by_year`와 `gold.missing`은 반대로 공개 근거를 기준으로 동일한 공식 URL과 SHA-256이 보관 이력에 있는지 보여 줍니다. `gold.codes`는 공개 코드와 API에서 실제 관찰한 전체 코드를 정확히 대조합니다. 기본 코드가 같아도 가산 코드까지 일치해야 합니다. `not_observed`는 해당 조회에서 확인하지 못했다는 뜻이며, 삭제나 급여 중단을 판정하지 않습니다. `drg.years`는 수가표 기준일에 따라 공개 수가와 분리해 비교합니다. `unverified`는 확인한 일자별 ZIP이 없다는 뜻입니다.
+`by_year`는 게시일, 게시일이 없으면 적용일로 집계합니다. `gold.by_year`와 `gold.missing`은 반대로 공개 근거를 기준으로 동일한 공식 URL과 SHA-256이 보관 이력에 있는지 보여 줍니다. `gold.codes`는 공개 코드와 API에서 실제 관찰한 전체 코드를 정확히 대조합니다. 기본 코드가 같아도 가산 코드까지 일치해야 합니다. `not_observed`는 해당 조회에서 확인하지 못했다는 뜻이며, 삭제나 급여 중단을 판정하지 않습니다. `drg.years`는 수가표 기준일에 따라 공개 수가와 분리해 비교합니다. `zip_files[].observations`에서 같은 주소의 교체 전 파일(`previous`)과 캐시에서만 확인한 파일(`cache_only`)을 구분합니다. `unverified`는 확인한 일자별 ZIP이 없다는 뜻입니다.
 
 `candidates`와 `--search`에서는 제목, 날짜, 본문, 시트·셀과 이전 판본을 확인할 수 있습니다. 일자별 수가표가 새로 게시됐다는 이유만으로 백내장 수가가 달라졌다고 판단하지 않습니다. 발령번호 오기, 정정문이 인용한 다른 고시, 같은 시행일의 서로 다른 공고는 별지와 원문을 확인합니다. `related_events`는 인용 후보일 뿐입니다. 검토에서 제외한 후보는 해당 판본에만 숨기며 원문이나 첨부가 바뀌면 다시 표시합니다.
 

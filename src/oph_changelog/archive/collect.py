@@ -36,7 +36,12 @@ GROUPS = {
 SOURCES = sum(GROUPS.values(), ())
 # These public decisions may be inspected and matched, but their bodies are not mirrored.
 RESTRICTED = {"hira_case_reviews", "hira_review_guides"}
-NON_DOCUMENT = re.compile(r"\.(?:wmv|mp4|avi|exe|msi|mov|wav|mp3)$", re.IGNORECASE)
+# The legacy HIRA board identifies training videos and codecs by extension.
+# The current board labels those same .mp4 and .exe files as "etc".
+NON_DOCUMENT = re.compile(
+    r"(?:\.(?:wmv|mp4|avi|exe|msi|mov|wav|mp3)|^(?:동영상\s+.+|코덱\s*프로그램)\.etc)\s*$",
+    re.IGNORECASE,
+)
 
 
 def selected_sources(sources):
@@ -143,13 +148,13 @@ class Client:
                 time.sleep((30 if getattr(exc, "status", 0) == 429 else 3) * 2**attempt)
 
 
-def register_listing(store, item, observed):
+def register_listing(store, item, observed, pinned=()):
     if item.meta.get("ophthalmic") is False:
         # A previous edition could have matched, e.g. a revised code name.
         if store.db.execute("SELECT 1 FROM inventory WHERE id=?", (item.id,)).fetchone():
             store.register(item, queue=False)
         return  # The original page and row membership remain auditable.
-    store.register(item, queue=priority(item))
+    store.register(item, queue=priority(item) or item.id in pinned)
     if item.kind == "row":
         store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
 
@@ -196,7 +201,7 @@ def replay_masters(store, selected):
     return issues
 
 
-async def scan(store, client, feed, today, limit, refresh):
+async def scan(store, client, feed, today, limit, refresh, pinned):
     db = store.db
     key = (feed.source, feed.part)
     prev = db.execute("SELECT * FROM scans WHERE source=? AND partition=?", key).fetchone()
@@ -267,7 +272,7 @@ async def scan(store, client, feed, today, limit, refresh):
                     ),
                 )
                 for item in rows:
-                    register_listing(store, item, observed)
+                    register_listing(store, item, observed, pinned)
                 dates = [x.published or x.effective for x in rows if x.published or x.effective]
                 if dates:
                     oldest = min(oldest or "9999", *dates)
@@ -353,7 +358,7 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
     return details
 
 
-async def download(store, client, source, cache, limit, refresh):
+async def download(store, client, source, cache, limit, refresh, pinned):
     db = store.db
     with db:
         if refresh:
@@ -368,15 +373,11 @@ async def download(store, client, source, cache, limit, refresh):
     def rank(row):
         if row["error"] in ("http_404", "http_410", "transport_failure", "incomplete_transfer"):
             return 4
-        if row["kind"] in ("attachment", "label_history", "order_stage"):
+        if row["id"] in pinned or row["kind"] in ("attachment", "label_history", "order_stage"):
             return 0
-        if (
-            row["title"].isdigit()
-            or "일자별" in row["title"]
-            or (
-                source == "mfds_devices"
-                and re.search(r"인공\s*수정체|녹내장|각막|망막|유리체|누관", row["title"])
-            )
+        if "일자별" in row["title"] or (
+            source == "mfds_devices"
+            and re.search(r"인공\s*수정체|녹내장|각막|망막|유리체|누관", row["title"])
         ):
             return 1
         if terms(row["title"]) or json.loads(row["meta"]).get("preview_matches"):
@@ -470,15 +471,16 @@ async def _online(store, selected, cache, max_pages, max_documents, refresh):
     async def publisher(sources):
         client = Client(slots)
         for source in sources:
+            pinned = {entry.id: entry for entry in landmarks(source)}
             with store.db:
-                for entry in landmarks(source):
+                for entry in pinned.values():
                     if not store.db.execute("SELECT 1 FROM inventory WHERE id=?", (entry.id,)).fetchone():
                         store.register(entry)
             for feed in feeds(source, today):
-                await scan(store, client, feed, today, max_pages, refresh)
+                await scan(store, client, feed, today, max_pages, refresh, pinned)
             with store.db:
                 store.reconcile(source)
-            await download(store, client, source, cache, max_documents, refresh)
+            await download(store, client, source, cache, max_documents, refresh, pinned)
         requests.update(client.requests)
 
     groups = {key: group for group, keys in GROUPS.items() for key in keys}

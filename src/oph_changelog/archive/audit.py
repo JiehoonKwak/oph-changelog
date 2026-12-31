@@ -106,26 +106,41 @@ def _aliases(rows, children):
     return alias
 
 
-def _daily_tables(db, rows, catalog):
+def _daily_tables(db, catalog):
     """C05 daily payer rows, excluding label lists, base-point sheets and explanatory PDFs."""
+    # A corrected ZIP can replace an older one under the same address. Use
+    # the filename, basis and URL observed with those bytes, not today's listing.
+    versions = db.execute("""
+        SELECT v.id,v.sha256,v.retrieved_at,v.metadata,o.errors,
+               CASE WHEN v.sha256!=i.sha256 THEN 'previous'
+                    WHEN i.kind='cached' AND i.status='ok' THEN 'cache_only'
+                    ELSE i.status END AS status
+        FROM versions v JOIN inventory i USING(id) JOIN objects o ON o.sha256=v.sha256
+        WHERE i.source='hira_drg' AND o.format='zip'
+        ORDER BY v.id,v.retrieved_at,v.sha256,v.metadata
+    """).fetchall()
     codes = defaultdict(set)
     daily = re.compile(r"(?m)^\s*(C05\d{3})\t(?:[^\n]*?\t)?(?:총액|전체|보험자|본인)\t[\d,]+")
-    for sha, text in db.execute("""SELECT sha256,body FROM documents
-           WHERE documents MATCH 'C05*' AND locator LIKE '%.xls%#%'"""):
+    for sha, text in db.execute(
+        """SELECT sha256,body FROM documents WHERE documents MATCH 'C05*'
+           AND locator LIKE '%.xls%#%' AND sha256 IN (SELECT value FROM json_each(?))""",
+        (encode([v["sha256"] for v in versions]),),
+    ):
         if matches := daily.findall(text):
             codes[sha].update(matches)
     archived = defaultdict(dict)
     undated = []
-    for item in rows:
-        if item["source"] != "hira_drg" or item["format"] != "zip" or item["sha256"] not in codes:
+    for version in versions:
+        sha = version["sha256"]
+        if sha not in codes:
             continue
-        sha = item["sha256"]
+        item = json.loads(version["metadata"])
         try:
             basis = day(item["title"])
         except ValueError:
             basis = item["effective"]
         if not basis:
-            undated.append(item["id"])
+            undated.append(version["id"])
             continue
         entry = archived[int(basis[:4])].setdefault(
             (basis, sha),
@@ -134,11 +149,15 @@ def _daily_tables(db, rows, catalog):
                 "sha256": sha,
                 "codes": sorted(codes[sha]),
                 "urls": [],
-                "extraction_gaps": json.loads(item["errors"]),
+                "extraction_gaps": json.loads(version["errors"]),
+                "observations": [],
             },
         )
         if item["url"] not in entry["urls"]:
             entry["urls"].append(item["url"])
+        entry["observations"].append(
+            {k: version[k] for k in ("id", "retrieved_at", "status")} | {"url": item["url"]}
+        )
     public = defaultdict(lambda: defaultdict(set))
     for fee in catalog.fees:
         if fee.code_system == "drg" and fee.code.startswith("C05"):
@@ -160,7 +179,7 @@ def _daily_tables(db, rows, catalog):
                 "gold": {k: sorted(v) for k, v in sorted(gold.items())},
             }
         )
-    return {"years": years, "undated": sorted(undated)}
+    return {"years": years, "undated": sorted(set(undated))}
 
 
 def _signals(item):
@@ -441,7 +460,7 @@ def _compare(db, selected, catalog, query, drop, restore, reason):
         "problems": problems,
     }
     if "hira_drg" in selected:
-        result["drg"] = _daily_tables(db, rows, catalog)
+        result["drg"] = _daily_tables(db, catalog)
     if query:
         found.extend(_previous_hits(db, selected, query, hits, cells))
         result["search_hits"] = found

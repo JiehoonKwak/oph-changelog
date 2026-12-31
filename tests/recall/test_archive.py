@@ -100,6 +100,7 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
         (1351635, 0, "고시 제2016-202호 정정", "2016-10-31", "correction"),
     ]
     legacy, modern = [], []
+    media = """<ul class="file_ulist"><li><a onclick="goDown('동영상 합성 영상','/files/review.etc')">영상</a></li></ul>"""
     data = {}
     urls = {}
     for cms, bbs, title, posted, key in postings:
@@ -117,7 +118,8 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
                 else "소아부담 일부"
                 if key == "20171001"
                 else "",
-                f"""<ul class="file_ulist"><li><a onclick="goDown('일자별수가({key})','/files/{key}-{number}.zip ')">파일</a></li></ul>""",
+                f"""<ul class="file_ulist"><li><a onclick="goDown('일자별수가({key})','/files/{key}-{number}.zip ')">파일</a></li></ul>"""
+                + (media if not bbs else ""),
             )
 
     def fake_fetch(url, **_):
@@ -149,6 +151,7 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
     args = ("--source", "drg")
     receipt = invoke("archive", *args)
     assert receipt["outcome"] == "updated" and receipt["versions_added"] == 15
+    assert receipt["sources"]["hira_drg"]["inventory"]["non_document"] == 1
     calls.clear()
     assert invoke("archive", *args)["outcome"] == "no_change"
     assert not calls
@@ -177,9 +180,16 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
     assert key not in {x["id"] for x in invoke("audit-gaps", *args)["candidates"]}
     assert key in {x["id"] for x in invoke("audit-gaps", *args, "--restore", key)["candidates"]}
     drop()
+    original = digest(data["20170101"])
     data["20170101"] = bundle(("C05100", "총액", 101, "revised"))
     invoke("archive", *args, "--refresh")
-    assert key in {x["id"] for x in invoke("audit-gaps", *args)["candidates"]}
+    revised = invoke("audit-gaps", *args)
+    assert key in {x["id"] for x in revised["candidates"]}
+    editions = next(x["zip_files"] for x in revised["drg"]["years"] if x["year"] == 2017)
+    january = {x["sha256"]: x for x in editions if x["basis"] == "2017-01-01"}
+    assert set(january) == {original, digest(data["20170101"])}
+    assert {s["status"] for s in january[original]["observations"]} == {"previous"}
+    assert {s["status"] for s in january[digest(data["20170101"])]["observations"]} == {"ok"}
     old = invoke("audit-gaps", *args, "--search", "baseline")["search_hits"]
     assert any(x["status"] == "previous" and x["locators"] == ["수가.xlsx#의원!1:1"] for x in old)
     assert before == [digest(path.read_bytes()) for path in gold]
@@ -845,3 +855,20 @@ def test_eye_exam_block_and_mixed_dressings_are_distinct_from_unrelated_items():
     assert not classified("hira_fee_api", "mdfeeCd:E", "E6642", "합성검사")
     assert classified("hira_material_api", "mdivCd:250211", "M1", "SYNTHETIC EYE OCCLUSOR")
     assert not classified("hira_material_api", "mdivCd:250211", "M2", "SYNTHETIC DRESSING")
+
+
+def test_known_notice_survives_a_nondescriptive_listing(invoke, monkeypatch):
+    src = "mohw_notices"
+    feed = next(collect.feeds(src, ""))
+    landmark = Entry(src, at(MOHW, act="view", list_no=42), "42")
+    monkeypatch.setattr(collect, "landmarks", lambda _: [landmark])
+    items = (
+        ministry_list(42, 43)
+        .decode()
+        .replace("치료재료 급여", "구 고시", 1)
+        .replace("치료재료 급여", "망막")
+    )
+    replies = {feed.url(1): items.encode(), landmark.url: ministry_post("2018-1", "구 고시", "각막")}
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: replies.pop(url))
+    result = invoke("archive", "--source", src, "--max-documents", "1")
+    assert not replies and result["sources"][src]["inventory"] == {"ok": 1, "queued": 1}
