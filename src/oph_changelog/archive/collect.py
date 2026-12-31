@@ -639,26 +639,45 @@ def collect(
 
         for url, info in cached_originals(store, selected):
             remember(url, *info)
-        imports = list(cache_files(cache_dir, selected))
+        lookup = set(selected) if offline else set()
+        if set(selected).intersection(TABS):
+            lookup.update(TABS)
         known = (
             {
                 canonical(row["url"]): row
                 for row in db.execute(
                     """SELECT * FROM inventory
                  WHERE source IN (SELECT value FROM json_each(?)) AND kind!='cached'""",
-                    (encode(selected),),
+                    (encode(sorted(lookup)),),
                 )
             }
-            if offline and cache_dir
+            if lookup and cache_dir
             else {}
         )
+        imports = list(cache_files(cache_dir, selected, known))
         for item, path, sha, at_time in imports:
             remember(canonical(item.url), path, sha, at_time)
+        if offline and imports and "hira_case_reviews" in selected:
+            # Before any board crawl, unlabelled HIRA popups are handled
+            # conservatively as restricted. Keep that first receipt as history
+            # once the same URL and bytes have an identified owner.
+            resolved = [
+                item.meta["key"]
+                for item, *_ in imports
+                if item.source in TABS and item.source != "hira_case_reviews"
+            ]
+            with db:
+                db.execute(
+                    """UPDATE inventory SET status='prior_only'
+                       WHERE source='hira_case_reviews' AND kind='cached' AND status!='prior_only'
+                         AND json_extract(meta,'$.key') IN (SELECT value FROM json_each(?))""",
+                    (encode(resolved),),
+                )
         # Resolve ambiguity before hydrating any pending entry. A directory can
         # contain a previous and a corrected edition at the same official URL.
         for item, path, sha, at_time in imports if offline else ():
             url = canonical(item.url)
-            if url in known:
+            if url in known and known[url]["source"] == item.source:
                 row = known[url]
                 if row["sha256"] == sha:
                     if row["status"] == "ok":

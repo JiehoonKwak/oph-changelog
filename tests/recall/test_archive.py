@@ -492,6 +492,28 @@ def test_hira_restricted_decisions_match_without_copying(invoke, monkeypatch, tm
     assert all(not row["effective"] for row in candidates)
 
 
+def test_cache_uses_the_observed_hira_board_even_for_a_scoped_replay(invoke, tmp_path):
+    # Criteria and case decisions use the same popup route. A .url sidecar
+    # alone cannot say which tab actually published the document.
+    url = HIRA + "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do?mtgHmeDd=20261201&mtgMtrRegSno=0001&sno=2"
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "old.html").write_bytes(detail("기준", "2026-12-01", "각막"))
+    (cache / "old.html.url").write_text(url)
+    args = ("--offline", "--cache-dir", str(cache))
+    before = invoke("archive", *args, "--source", "hira_case_reviews")
+    assert before["sources"]["hira_case_reviews"]["inventory"] == {"metadata_only": 1}
+    with open_archive(tmp_path / "local", write=True) as store, store.db:
+        store.register(Entry("hira_criteria", url, "기준"))
+    scoped = invoke("archive", *args, "--source", "hira_case_reviews")
+    assert not scoped["cache_matches"] and not scoped["versions_added"]
+    result = invoke("archive", *args, "--source", "hira_criteria")
+    assert result["sources"]["hira_criteria"]["inventory"] == {"ok": 1}
+    replay = invoke("archive", *args)
+    assert not replay["versions_added"]
+    assert replay["sources"]["hira_case_reviews"]["inventory"] == {"prior_only": 1}
+
+
 def test_partial_restricted_casebook_keeps_the_hash_and_cues_without_copying(invoke, tmp_path):
     cache = tmp_path / "cache"
     cache.mkdir()

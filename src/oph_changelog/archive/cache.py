@@ -72,7 +72,7 @@ def source_for(url, record, path):
     return source
 
 
-def cache_files(root, selected):
+def cache_files(root, selected, known=None):
     if not root:
         return
     if not root.is_dir():
@@ -98,11 +98,16 @@ def cache_files(root, selected):
         else:
             continue
         source = source_for(url, record or {}, path)
-        if source not in selected:
-            continue
         try:
-            canonical(url)
+            address = canonical(url)
         except ValueError:
+            continue
+        # HIRA shares its popup and download routes across all standards
+        # tabs. Resolve unlabelled sidecars before applying the source filter.
+        # An explicit catalog rights classification always takes precedence.
+        if not record and source == "hira_case_reviews" and known and address in known:
+            source = known[address]["source"]
+        if source not in selected:
             continue
         meta = record or {}
         name = meta.get("filename_raw") or path.name
@@ -113,7 +118,7 @@ def cache_files(root, selected):
                 name,
                 meta.get("published_at") or "",
                 kind="cached",
-                meta={"key": "cache:" + canonical(url) + "#" + sha},
+                meta={"key": "cache:" + address + "#" + sha},
             ),
             path,
             sha,
