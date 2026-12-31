@@ -154,7 +154,9 @@ def register_listing(store, item, observed, pinned=()):
         if store.db.execute("SELECT 1 FROM inventory WHERE id=?", (item.id,)).fetchone():
             store.register(item, queue=False)
         return  # The original page and row membership remain auditable.
-    store.register(item, queue=priority(item) or item.id in pinned)
+    # The ministry's generic titles can hide an entire specialty in an annex.
+    # Only the HIRA news board is scoped to DRG-related announcements.
+    store.register(item, queue=item.source != "hira_drg" or priority(item) or item.id in pinned)
     if item.kind == "row":
         store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
 
@@ -379,11 +381,35 @@ async def download(store, client, source, cache, limit, refresh, pinned):
                 (source,),
             )
 
-    # Prioritize direct clinical signals in bounded runs. Follow the files of
-    # each posting before moving to the next one, regardless of filename.
+    # A device permit already contains indication, status and classification.
+    # Visit other permits before spending a bounded run on one model's PDFs.
+    # For orders, ingredients in the permit inventory affect priority only.
+    ingredients = set()
+    if source == "mfds_changes":
+        ingredients = {
+            name.strip()
+            for (names,) in db.execute(
+                """SELECT DISTINCT json_extract(meta,'$.ingredient') FROM inventory
+                   WHERE source='mfds_drugs' AND kind='post' AND status!='prior_only'"""
+            )
+            for name in (names or "").split("/")
+            if len(name.strip()) >= 4
+        }
+
+    def ingredient_match(title):
+        return any(name in title for name in ingredients)
+
     def rank(row):
         if row["error"] in ("http_404", "http_410", "transport_failure", "incomplete_transfer"):
-            return 4
+            return 7
+        if source == "mfds_devices" and row["kind"] == "attachment":
+            return 5 if json.loads(row["meta"]).get("category") == "A08" else 6
+        if (
+            source == "mfds_changes"
+            and row["parent"]
+            and not (terms(row["title"]) or ingredient_match(row["title"]))
+        ):
+            return 5
         if row["id"] in pinned or row["kind"] in ("attachment", "label_history", "order_stage"):
             return 0
         if "일자별" in row["title"] or (
@@ -393,7 +419,11 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             return 1
         if terms(row["title"]) or json.loads(row["meta"]).get("preview_matches"):
             return 2
-        return 3
+        if (source == "mohw_notices" and priority(store.entry(row))) or (
+            source == "mfds_changes" and ingredient_match(row["title"])
+        ):
+            return 3
+        return 4
 
     pending = db.execute(
         """SELECT * FROM inventory WHERE source=? AND status IN ('queued','failed')
@@ -443,7 +473,14 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             if not hit and item.kind == "attachment" and source not in RESTRICTED:
                 sha = digest(raw)
                 fetched[url] = (store.path(sha), sha, at_time)
-            queue.extendleft(c.id for c in reversed(children or []))
+            if source == "mfds_devices" or (
+                source == "mfds_changes"
+                and not item.meta.get("matches")
+                and not (terms(item.title) or ingredient_match(item.title))
+            ):
+                queue.extend(c.id for c in children)
+            else:
+                queue.extendleft(c.id for c in reversed(children))
             consecutive = 0
         except (
             signals._HttpFailure,

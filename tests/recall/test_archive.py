@@ -960,3 +960,69 @@ def test_changed_clinical_terms_reuse_indexed_cells_without_rewriting_evidence(i
     assert not invoke("audit-gaps")["candidates"]
     assert invoke("audit-gaps", "--manifest") == first
     assert invoke("audit-gaps", "--search", "육안검사")["search_hits"][0]["cells"] == ["의원!A1"]
+
+
+def test_ministry_signal_only_in_an_unlabeled_annex(invoke, monkeypatch):
+    src = "mohw_notices"
+    feed = next(collect.feeds(src, ""))
+    first, second = (at(MOHW, act="view", list_no=n) for n in (12, 13))
+    file = "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=12&seq=1"
+    pages = {
+        feed.url(1): ministry_list(12, 13).decode().replace("치료재료 급여", "운영지침 개정", 1).encode(),
+        first: ministry_post("2020-10", "운영지침 개정", f'<a href="{file}">별첨.xlsx</a>'),
+        second: ministry_post("2020-11", "치료재료 급여", "합성"),
+        file: workbook("합성", "녹내장"),
+    }
+    monkeypatch.setattr(signals, "fetch_bytes", lambda url, **_: pages.pop(url))
+    args = ("--source", src)
+    first_run = invoke("archive", *args, "--max-documents", "1")
+    assert second not in pages and first in pages and first_run["outcome"] == "coverage_gap"
+    assert invoke("archive", *args)["outcome"] == "updated"
+    assert not pages
+    assert {x["url"] for x in invoke("audit-gaps", *args)["candidates"]} == {first, file}
+
+
+def test_small_batches_reach_other_permits_before_supplemental_files(invoke, monkeypatch):
+    src = "mfds_devices"
+    feed = next(mfds_feeds(src))
+    monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
+    rows = []
+    for seq in ("91", "92"):
+        cols = [""] * 27
+        cols[2] = f'<a data-meddevseq="{seq}" data-typename="ocular">안과</a>'
+        cols[3], cols[10], cols[11] = f"허가{seq}", "2020-03-01", seq
+        rows.append(f'<tr id="itemTr_{seq}">' + "".join(f"<td>{c}</td>" for c in cols) + "</tr>")
+    seen = []
+
+    def fetch(url, **kw):
+        if url == feed.url(1):
+            return ('<p class="page">2건</p><table>' + "".join(rows) + "</table>").encode()
+        if url.endswith("/search/data/item"):
+            seq = kw["post_json"]["meddevItemSeq"]
+            seen.append(seq)
+            return json.dumps(
+                {
+                    "mebItemInfo": {
+                        "meddevItemSeq": seq,
+                        "meddevItemNo": f"허가{seq}",
+                        "permitDate": "2020-03-01",
+                    },
+                    "mebEdmsFileList": [
+                        {
+                            "OPEN_YN": "Y",
+                            "FILE_NAME": "설명",
+                            "FILE_BASIS_NO": seq,
+                            "FILE_MNG_NO": 1,
+                            "FILE_SNO": 1,
+                            "ATCH_FILE_CODE": "A08",
+                        }
+                    ],
+                }
+            ).encode()
+        seen.append("file")
+        return pdf()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    for i in range(4):
+        invoke("archive", "--source", src, "--max-documents", "1")
+    assert seen == ["91", "92", "file", "file"]

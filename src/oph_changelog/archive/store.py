@@ -245,6 +245,7 @@ class Store:
             url=excluded.url,title=excluded.title, published=excluded.published,
             effective=excluded.effective, meta=excluded.meta
           WHERE signature!=excluded.signature OR inventory.status='prior_only'
+             OR (inventory.status='listed' AND excluded.status='queued')
         """,
             (
                 item.id,
