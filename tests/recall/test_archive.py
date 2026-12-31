@@ -1553,16 +1553,18 @@ def test_small_batches_reach_other_permits_before_supplemental_files(invoke, mon
     feed = next(mfds_feeds(src))
     monkeypatch.setattr(collect, "feeds", lambda *_: [feed])
     rows = []
-    for seq in ("91", "92"):
+    for seq in ("90", "91", "92"):
         cols = [""] * 27
         cols[2] = f'<a data-meddevseq="{seq}" data-typename="ocular">안과</a>'
         cols[3], cols[10], cols[11] = f"허가{seq}", "2020-03-01", seq
+        if seq == "90":
+            cols[5], cols[7] = "정상", "A77010.01"
         rows.append(f'<tr id="itemTr_{seq}">' + "".join(f"<td>{c}</td>" for c in cols) + "</tr>")
     seen = []
 
     def fetch(url, **kw):
         if url == feed.url(1):
-            return ('<p class="page">2건</p><table>' + "".join(rows) + "</table>").encode()
+            return ('<p class="page">3건</p><table>' + "".join(rows) + "</table>").encode()
         if url.endswith("/search/data/item"):
             seq = kw["post_json"]["meddevItemSeq"]
             seen.append(seq)
@@ -1580,7 +1582,7 @@ def test_small_batches_reach_other_permits_before_supplemental_files(invoke, mon
                             "FILE_BASIS_NO": seq,
                             "FILE_MNG_NO": 1,
                             "FILE_SNO": 1,
-                            "ATCH_FILE_CODE": "A08",
+                            "ATCH_FILE_CODE": "A08" if seq == "91" else "A05",
                         }
                     ],
                 }
@@ -1596,11 +1598,12 @@ def test_small_batches_reach_other_permits_before_supplemental_files(invoke, mon
     yesterday = "2024-01-01T05:00:00+00:00"
     with open_archive(tmp_path / "local", write=True) as store, store.db:
         store.db.execute("UPDATE scans SET checked_at=?", (yesterday,))
-    for outcome in ("coverage_gap", "coverage_gap", "queue_only"):
+    for outcome in ["coverage_gap"] * 4 + ["queue_only"]:
         result = invoke("archive", *args, "--max-pages", "0")
         assert result["outcome"] == outcome and sum(result["requests"].values()) == 1
         assert result["sources"][src]["partitions"][0]["checked_at"] == yesterday
-    assert seen == ["91", "92", "file", "file"]
+    # Clinical permits, warnings and use instructions precede routine eyewear.
+    assert seen == ["91", "92", "file", "file", "90", "file"]
     assert invoke("archive", *args, "--max-pages", "0")["requests"] == {}
     assert invoke("archive", *args)["outcome"] == "no_change"
 

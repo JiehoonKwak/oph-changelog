@@ -430,7 +430,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             )
 
     # A device permit already contains indication, status and classification.
-    # Visit other permits before spending a bounded run on one model's PDFs.
+    # On resume, reach use instructions and warnings before routine eyewear.
     # For orders, ingredients in the permit inventory affect priority only.
     ingredients = set()
     if source == "mfds_changes":
@@ -451,7 +451,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
         if row["error"] in ("http_404", "http_410", "transport_failure", "incomplete_transfer"):
             return 7
         if source == "mfds_devices" and row["kind"] == "attachment":
-            return 5 if json.loads(row["meta"]).get("category") == "A08" else 6
+            return 3 if json.loads(row["meta"]).get("category") in ("A05", "A08") else 6
         if (
             source == "mfds_changes"
             and row["parent"]
@@ -469,7 +469,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
             ):
                 return 1
             if info.get("class") in ("A76010", "A76010.01", "A77010", "A77010.01"):
-                return 3 if info.get("state") == "정상" else 4
+                return 4 if info.get("state") == "정상" else 5
             return 2
         if "일자별" in row["title"]:
             return 1
