@@ -5,7 +5,7 @@ import re
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from .boards import Feed, at, day, total
-from .extract import clean, html
+from .extract import DEVICE_TERMS, clean, html
 from .store import Entry, canonical
 
 DRUG = "https://nedrug.mfds.go.kr"
@@ -51,6 +51,8 @@ DEVICE_CLASSES = (
     "광간섭",
     "안축장",
     "색각",
+    "의안",
+    *(name for name in DEVICE_TERMS if name != "시야계"),  # covered by 시야
 )
 
 

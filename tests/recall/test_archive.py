@@ -925,6 +925,25 @@ def test_protected_hwpx_is_not_reported_as_a_missing_reader(monkeypatch):
     assert errors == [["hwpx", "encrypted_document"]]
 
 
+def test_device_class_names_in_permit_searches_and_spaced_annexes():
+    from oph_changelog.archive.extract import terms
+
+    names = (
+        "검영기",
+        "쉬머 스트립",
+        "틈새등 현미경",
+        "암슬러 격자 검사 소프트웨어",
+        "초자체 흡인 절단기",
+    )
+    queries = [
+        parse_qs(urlsplit(feed.url(1)).query)["itemName"][0] for feed in mfds_feeds("mfds_devices")
+    ]
+    for name in names:
+        assert any(term in name.replace(" ", "") for term in queries)
+        assert terms(name)
+    assert not terms("임상화학 검사시약")
+
+
 def test_korean_homographs_in_billing_codes_and_regulations():
     from oph_changelog.archive.extract import terms
 

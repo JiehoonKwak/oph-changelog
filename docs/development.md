@@ -52,6 +52,8 @@ uv run oph audit-gaps --archive-dir "$ARCHIVE_DIR" --source drg
 
 나눠서 받을 때에는 의료기기별 주의사항 등 부속 파일보다 품목 허가 정보부터 확인합니다. 의약품 변경명령을 받을 때 기존에 수집한 안과 품목의 주성분은 순서를 정하는 데만 사용합니다.
 
+의료기기는 식약처 [품목 분류표](https://www.mfds.go.kr/brd/m_211/view.do?seq=14875) 별표 1과 [후속 개정](https://www.mfds.go.kr/brd/m_207/view.do?seq=15148)을 대조해 검영기, 쉬머스트립처럼 이름에 ‘안과’가 없는 품목도 조회합니다. 분류표의 품목명은 검색 단서입니다. 실제 허가 여부와 변경 내역은 품목별로 확인해야 합니다.
+
 조회어·코드와 게시판 선택은 [공고](../src/oph_changelog/archive/boards.py), [식약처](../src/oph_changelog/archive/mfds.py), [공공 API와 연혁](../src/oph_changelog/archive/services.py)에서 확인할 수 있습니다. 각 기관이 현재 노출하는 조회 범위에는 한계가 있습니다. 비공개·삭제 자료, 다른 명칭으로 등록된 자료, 질병군 단서가 첨부에만 있는 심평원 일반 공지는 남은 사각지대입니다.
 
 ### 이어받기와 무결성 확인

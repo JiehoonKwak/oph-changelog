@@ -43,6 +43,34 @@ EXTRACTION_ERRORS = (
     CalamineError,
 )
 
+# Names in MFDS equipment classes that need not mention the eye or specialty.
+# The same names can be the only clue in a safety notice or a fee annex.
+DEVICE_TERMS = (
+    "엔토프토스코프",
+    "방어용안경",
+    "틈새등",
+    "의료용입체경",
+    "검영기",
+    "전안부",
+    "시계조사레이저",
+    "입체시측정",
+    "광각검사기",
+    "명암순응",
+    "쉬머스트립",
+    "시야계",
+    "안진계",
+    "대비감도",
+    "초자체",
+    "광응고기",
+    "개안기",
+    "안진용전극",
+    "눈확장기",
+    "후방렌즈",
+    "시각훈련",
+    "암슬러",
+    "시축검사",
+)
+
 # Discovery terms, never criteria for a clinical assertion. Keep general tables
 # even when the ophthalmic signal is only present in an annex.
 EYE_TERMS = (
@@ -178,7 +206,9 @@ _WORDS = tuple(
     )
 )
 TERM_REVISION = sha256(
-    repr((_WORDS, _BOUNDARY.pattern, [(k, r.pattern) for k, r in _CONTEXT.items()])).encode()
+    repr(
+        (_WORDS, DEVICE_TERMS, _BOUNDARY.pattern, [(k, r.pattern) for k, r in _CONTEXT.items()])
+    ).encode()
 ).hexdigest()
 NUMBER = re.compile(r"(?<!\d)((?:19|20)\d{2,3})\s*[-–]\s*(\d{1,4})\s*호")
 FORMATS = {
@@ -203,6 +233,9 @@ FORMATS = {
 def terms(text: str) -> list[str]:
     text = text.lower()
     hits = {w for w in _WORDS if w in text and (w not in _CONTEXT or _CONTEXT[w].search(text))}
+    # MFDS names are normally unspaced in the registry but spaced in annexes.
+    compact = "".join(text.split())
+    hits.update(w for w in DEVICE_TERMS if w in compact)
     return sorted(hits | {m[0] for m in _BOUNDARY.finditer(text)})
 
 
