@@ -82,8 +82,13 @@ def _aliases(rows, children):
     groups = defaultdict(list)
     alias = {}
     live = {}
+    cached = {r["sha256"] for r in rows if r["kind"] == "cached" and r["sha256"]}
     for item in rows:
-        if item["kind"] != "cached" and item["sha256"] and item["status"] in ("ok", "metadata_only"):
+        if (
+            item["kind"] != "cached"
+            and item["sha256"] in cached
+            and item["status"] in ("ok", "metadata_only")
+        ):
             live[canonical(item["url"]), item["sha256"]] = item["id"]
         files = children.get(item["id"])
         if item["source"] != "hira_drg" or item["kind"] != "post" or not files or not item["published"]:
@@ -273,11 +278,13 @@ def _gold(db, selected, catalog):
             "not_observed": sorted(expected - observed),
         }
     seen = defaultdict(set)
+    # The version carries the source and URL observed together. Filter by the
+    # small set of Gold digests before decoding metadata for a large archive.
     for url, sha in db.execute(
-        """SELECT json_extract(v.metadata,'$.url'),v.sha256 FROM versions v JOIN inventory i USING(id)
-           WHERE i.source IN (SELECT value FROM json_each(?))
-           AND v.sha256 IN (SELECT value FROM json_each(?))""",
-        (encode(selected), encode([a.sha256 for a in catalog.artifacts.values()])),
+        """SELECT json_extract(metadata,'$.url'),sha256 FROM versions
+           WHERE sha256 IN (SELECT value FROM json_each(?))
+           AND json_extract(metadata,'$.source') IN (SELECT value FROM json_each(?))""",
+        (encode([a.sha256 for a in catalog.artifacts.values()]), encode(selected)),
     ):
         seen[canonical(url)].add(sha)
     groups = defaultdict(list)

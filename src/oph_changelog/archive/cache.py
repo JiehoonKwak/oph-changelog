@@ -33,15 +33,20 @@ def source_for(url, record, path):
     ):
         source = "hira_drg"
     elif (
-        parsed.hostname == "www.hira.or.kr"
-        and parsed.path.startswith("/ebooksc/")
-        and record.get("artifact_role") in ("operational_fee_table", "guideline_summary")
-    ) or parsed.hostname == "www.hira.or.kr" and parsed.path in (
-        "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do",
-        "/bbs/bbsCDownLoad.do",
-        "/download.do",
-        "/bbsDummy.do",
-        "/rc/drug/insuadtcrtr/bbsView.do",
+        (
+            parsed.hostname == "www.hira.or.kr"
+            and parsed.path.startswith("/ebooksc/")
+            and record.get("artifact_role") in ("operational_fee_table", "guideline_summary")
+        )
+        or parsed.hostname == "www.hira.or.kr"
+        and parsed.path
+        in (
+            "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do",
+            "/bbs/bbsCDownLoad.do",
+            "/download.do",
+            "/bbsDummy.do",
+            "/rc/drug/insuadtcrtr/bbsView.do",
+        )
     ):
         source = "hira_criteria"
     elif parsed.hostname == "nedrug.mfds.go.kr":
