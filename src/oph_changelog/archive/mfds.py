@@ -390,6 +390,7 @@ def device_detail(item, raw):
 
 
 def drug_or_device(item, soup):
+    item.meta.pop("missing_attachment_id", None)
     files = []
     if item.source == "mfds_device_safety" and not item.url.startswith(MFDS):
         view = soup.select_one(".board_view")
@@ -442,7 +443,12 @@ def drug_or_device(item, soup):
                     )
         if view:
             for button in view.select('[onclick^="downEdmsFile("]'):
-                code = re.findall(r"'([\w-]+)'", button["onclick"])[0]
+                # Some published permits have a download button with an empty identifier.
+                match = re.search(r"'([\w-]+)'", button["onclick"])
+                if not match:
+                    item.meta["missing_attachment_id"] = True
+                    continue
+                code = match[1]
                 files.append(
                     (
                         button.get("title") or clean(button.find_parent("tr") or button),

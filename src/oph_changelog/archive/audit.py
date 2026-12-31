@@ -155,6 +155,8 @@ def _flags(info, references, files):
         flags.append("number_mismatch")
     if info.get("correction"):
         flags.append("correction_requires_annex_check")
+    if info.get("missing_attachment_id"):
+        flags.append("missing_attachment_id")
     return flags
 
 

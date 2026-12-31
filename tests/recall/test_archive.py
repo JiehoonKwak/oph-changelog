@@ -870,9 +870,11 @@ def test_mfds_pagination_and_embedded_history():
     drug = Entry("mfds_drugs", "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=123", "시험")
     permit = """<div id="content"><table class="s-dr_table"><tr><th>품목기준코드</th><td>123</td></tr>
       <tr><th>허가일</th><td>2020-02-03</td></tr><tr><th>제품명</th><td>점안 A</td></tr></table>
-      <button onclick="getDocChangeDateList('123','EE','1')">변경이력</button></div>""".encode()
+      <button onclick="getDocChangeDateList('123','EE','1')">변경이력</button>
+      <button onclick="downEdmsFile('')">첨부문서다운로드</button></div>""".encode()
     (change,) = posting(drug, permit)
     assert change.kind == "label_history" and "docType=EE" in change.url
+    assert drug.meta["missing_attachment_id"] is True
     doc = """<table id="hist_list"><tr><td><a data-docdata="&lt;DOC&gt;망막&lt;/DOC&gt;">2022-03-01</a>
          </td></tr></table>""".encode()
     assert ("2022-03-01", "망막") in list(chunks(doc, "html", []))
