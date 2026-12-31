@@ -917,6 +917,33 @@ def test_outline_pdf_without_embedded_images_has_a_visible_ocr_gap(monkeypatch):
     assert list(chunks(raw, "pdf", [])) == [("ocr:p.1", "outline 1")]
 
 
+def test_hwpml_named_hwp_and_old_slides_in_a_mixed_bundle(monkeypatch):
+    from oph_changelog.archive import extract
+
+    raw = BytesIO()
+    slides = b"\xd0\xcf\x11\xe0synthetic"
+    with ZipFile(raw, "w") as bundle:
+        bundle.writestr(
+            "notice.hwp",
+            """<?xml version="1.0"?><HWPML Version="2.1">
+            <BODY><SECTION><P><TEXT><CHAR>수가표</CHAR></TEXT></P></SECTION></BODY>
+            <TAIL><BINDATA>encoded payload</BINDATA></TAIL></HWPML>""",
+        )
+        bundle.writestr("slides.ppt", slides)
+
+    def read_slide(args, **kwargs):
+        assert args[0] == "tika" and kwargs["input"] == slides
+        return "질병군".encode()
+
+    monkeypatch.setattr(extract.subprocess, "check_output", read_slide)
+    errors = []
+    assert list(chunks(raw.getvalue(), "zip", errors)) == [
+        ("notice.hwp#section[1]", "수가표"),
+        ("slides.ppt#ppt", "질병군"),
+    ]
+    assert not errors
+
+
 def test_protected_hwpx_is_not_reported_as_a_missing_reader(monkeypatch):
     from oph_changelog.archive import extract
 

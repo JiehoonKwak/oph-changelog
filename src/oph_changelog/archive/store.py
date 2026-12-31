@@ -399,8 +399,10 @@ class Store:
                     "CalledProcessError",
                     "CalamineError",
                     "LimitReachedError",
+                    "unknown_format",
+                    "ValueError",
                 )
-                or (reason in ("image_only", "no_text", "unknown_format") and ocr_available())
+                or (reason in ("image_only", "no_text") and ocr_available())
                 for _, reason in json.loads(issues)
             ):
                 pending[sha] = (fmt, count, title)

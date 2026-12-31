@@ -223,6 +223,7 @@ FORMATS = {
     "json",
     "hwp",
     "hwpx",
+    "hml",
     "pdf",
     "xls",
     "xlsx",
@@ -261,6 +262,10 @@ def file_type(blob: bytes, title: str) -> str:
         return "image"
     if blob.startswith(b"%PDF-"):
         return "pdf"
+    if re.search(rb"<HWPML(?:\s|>)", blob[:4096]) and blob.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(
+        (b"<?xml", b"<!DOCTYPE HWPML", b"<HWPML")
+    ):
+        return "hml"
     if blob.startswith(b"ALZ\x01"):
         return "alz"
     if blob.startswith(b"PK\x03\x04"):
@@ -277,7 +282,7 @@ def file_type(blob: bytes, title: str) -> str:
         if ext == "doc":
             return "doc"
         if ext == "ppt":
-            return "legacy_office"
+            return "ppt"
         if ext in ("xls", "xlsx"):
             return "xls"
         if ext != "hwp":
@@ -433,8 +438,14 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
             args = ["antiword", "-"]
         text = subprocess.check_output(args, input=blob, timeout=60, stderr=subprocess.DEVNULL)
         yield prefix + "doc", text.decode()
-    elif fmt == "legacy_office":
-        errors.append([prefix or fmt, "unsupported_legacy_office"])
+    elif fmt == "ppt":
+        text = subprocess.check_output(
+            ["tika", "--text", "--maxEmbeddedDepth=0", "-"],
+            input=blob,
+            timeout=120,
+            stderr=subprocess.DEVNULL,
+        )
+        yield prefix + "ppt", text.decode()
     elif fmt == "office":
         with ZipFile(BytesIO(blob)) as bundle:
             for name in bundle.namelist():
@@ -461,6 +472,11 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                     lines.clear()
             if lines:
                 yield f"{prefix}{name}!{n - len(lines) + 1}:{n}", "\n".join(lines)
+    elif fmt == "hml":
+        # Some .hwp attachments are HWPML. The TAIL includes binary data,
+        # and a generic XML text dump would index the encoded payload.
+        for n, section in enumerate(ElementTree.fromstring(blob).findall("./BODY/SECTION"), 1):
+            yield f"{prefix}section[{n}]", "\n".join("".join(c.itertext()) for c in section.iter("CHAR"))
     elif fmt in ("hwp", "hwpx"):
         if fmt == "hwpx":
             with ZipFile(BytesIO(blob)) as package:
