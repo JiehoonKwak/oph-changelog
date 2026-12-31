@@ -1606,8 +1606,17 @@ def _deduplicate_court_signals(signals: list[dict[str, Any]]) -> list[dict[str, 
                 set(primary.get("matched_keywords") or [])
                 | set(item.get("matched_keywords") or [])
             )
-            primary["alternate_urls"] = [item["url"]]
-            primary["also_seen_in"] = ["scourt_major_rulings"]
+            primary["alternate_urls"] = sorted(
+                set(primary.get("alternate_urls") or []) | {item["url"]}
+            )
+            primary["also_seen_in"] = sorted(
+                set(primary.get("also_seen_in") or []) | {"scourt_major_rulings"}
+            )
+            if item.get("change_status") in {"new", "changed"}:
+                if primary.get("change_status") == "unchanged":
+                    primary["change_status"] = "changed"
+                if item.get("title"):
+                    primary["alternate_title"] = item["title"]
             continue
         out.append(item)
     return out

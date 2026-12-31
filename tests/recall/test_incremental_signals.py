@@ -638,3 +638,71 @@ def test_whole_source_retry_restores_failed_explicit_window(monkeypatch, tmp_pat
     assert s2["window"]["basis"] == "retry_failed_window"
     assert s2["window"]["since"] == "2026-10-01"
     assert [row["board_article_id"] for row in r2["signals"]] == ["12400"]
+
+
+def test_court_deduplication_preserves_changed_scourt_summary_in_delta(monkeypatch, tmp_path):
+    state_file = tmp_path / "state.json"
+    scourt_title = {"value": "[민사] 백내장 수술 입원치료비 보험금 기각"}
+
+    def fake_one(sid, spec, cutoff, timeout):
+        if sid == "law_prec_api":
+            return (
+                [
+                    {
+                        "source_id": "law_prec_api",
+                        "case_key": "서울서부지방법원:2024나44829",
+                        "court": "서울서부지방법원",
+                        "case_number": "2024나44829",
+                        "prec_seq": "612965",
+                        "title": "서울서부지방법원 2024나44829 보험금",
+                        "published_at": "2025-04-11",
+                        "url": "https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq=612965",
+                        "matched_keywords": ["백내장"],
+                    }
+                ],
+                {},
+            )
+        if sid == "scourt_major_rulings":
+            return (
+                [
+                    {
+                        "source_id": "scourt_major_rulings",
+                        "case_key": "서울서부지방법원:2024나44829",
+                        "court": "서울서부지방법원",
+                        "case_number": "2024나44829",
+                        "title": scourt_title["value"],
+                        "published_at": "2025-11-05",
+                        "url": "https://www.scourt.go.kr/portal/dcboard/DcNewsViewAction.work?gubun=44&seqnum=27538&cbub_code=000215",
+                        "matched_keywords": ["백내장"],
+                    }
+                ],
+                {},
+            )
+        raise AssertionError(f"unexpected source {sid}")
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_one)
+
+    # Run 1 seeds both sources
+    r1 = signals.fetch_signals(
+        only={"law_prec_api", "scourt_major_rulings"},
+        since=date(2025, 1, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    assert r1["receipt"]["outcome"] == "candidates_found"
+
+    # Run 2: law_prec_api is unchanged, but scourt_major_rulings summary is revised -> MUST surface in delta!
+    scourt_title["value"] = "[민사] 백내장 수술 입원치료비 보험금 기각(요지 보완)"
+    r2 = signals.fetch_signals(
+        only={"law_prec_api", "scourt_major_rulings"},
+        since=date(2025, 1, 1),
+        state_path=state_file,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r2["receipt"]["outcome"] == "candidates_found"
+    assert r2["receipt"]["is_clean_no_op"] is False
+    assert r2["new_or_changed_count"] == 1
+    delta_row = r2["new_or_changed_signals"][0]
+    assert delta_row["case_key"] == "서울서부지방법원:2024나44829"
+    assert delta_row["change_status"] == "changed"
+    assert "요지 보완" in delta_row["alternate_title"]
