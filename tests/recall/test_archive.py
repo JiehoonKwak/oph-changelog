@@ -705,3 +705,34 @@ def test_hearing_filter_and_transient_form_are_checked(invoke, monkeypatch, tmp_
     early = "2023-12-31"
     mismatch = invoke("archive", *args, "--refresh")
     assert mismatch["sources"][source]["partitions"][0]["error"] == "hearing_filter_ignored"
+
+
+def test_pdf_stream_failure_keeps_page_and_separate_ocr_provenance(monkeypatch):
+    from pypdf.errors import PyPdfError
+
+    from oph_changelog.archive import extract
+
+    class Page(dict):
+        def extract_text(self):
+            raise PyPdfError("publisher stream exceeds reader limits")
+
+    class Reader:
+        def __init__(self, stream):
+            self.pages = (Page(), Page({"/Resources": {"/XObject": True}}))
+
+    raw = pdf()
+
+    def poppler(command, *, input, **kwargs):
+        assert input == raw and command[0] == "pdftotext"
+        n = command[command.index("-f") + 1]
+        assert n == command[command.index("-l") + 1]
+        return b"FALLBACK\n\f" if n == "1" else b"\f"
+
+    monkeypatch.setattr(extract, "PdfReader", Reader)
+    monkeypatch.setattr(extract.subprocess, "check_output", poppler)
+    monkeypatch.setattr(extract, "ocr_available", lambda: True)
+    monkeypatch.setattr(extract, "_ocr", lambda blob, n: f"OCR{n}")
+    errors = []
+    found = [(where, text.strip()) for where, text in chunks(raw, "pdf", errors)]
+    assert found == [("p.1", "FALLBACK"), ("ocr:p.2", "OCR2")]
+    assert not errors

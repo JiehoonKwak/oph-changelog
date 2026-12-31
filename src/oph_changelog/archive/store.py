@@ -358,6 +358,7 @@ class Store:
                     "TimeoutExpired",
                     "CalledProcessError",
                     "CalamineError",
+                    "LimitReachedError",
                 )
                 or (reason in ("image_only", "no_text", "unknown_format") and ocr_available())
                 for _, reason in json.loads(issues)

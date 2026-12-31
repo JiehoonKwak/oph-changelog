@@ -422,7 +422,18 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
     elif fmt == "pdf":
         logging.getLogger("pypdf").setLevel(logging.ERROR)
         for n, page in enumerate(PdfReader(BytesIO(blob)).pages, 1):
-            if (text := page.extract_text()).strip():
+            try:
+                text = page.extract_text()
+            except PyPdfError:
+                # Some safety letters exceed pypdf's per-stream token limit.
+                # Use a separate local reader for that page; keep pypdf's limits.
+                text = subprocess.check_output(
+                    ["pdftotext", "-layout", "-f", str(n), "-l", str(n), "-", "-"],
+                    input=blob,
+                    timeout=60,
+                    stderr=subprocess.DEVNULL,
+                ).decode()
+            if text.strip():
                 yield f"{prefix}p.{n}", text
             elif "/Resources" in page and page["/Resources"].get("/XObject"):
                 if ocr_available():
