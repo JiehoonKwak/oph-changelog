@@ -8,9 +8,10 @@ When reviewing changes under `data/`, judge whether the structured clinical, reg
 
 _(Extends root `AGENTS.md` review rules with `data/`-specific checks.)_
 
-- **Omitted Dispute or Consent Pitfalls (P0)**: Adding or revising a coverage rule without linking known private-indemnity (`실손보험`) exclusion precedents or informed-consent traps that materially qualify the rule.
+- **Omitted Denial or Dispute Pitfalls (P0)**: Adding or revising a coverage rule without linking known HIRA denial precedents (`공개심의사례`), private-indemnity (`실손보험`) exclusion precedents, or informed-consent traps that materially qualify the rule.
 - **Tracked Pre-Notice Linkage (P1)**: Omitting `proposal_notice_number` when finalizing a tracked `행정예고`.
 - **Bi-Temporal Publication-Date Accuracy (P1)**: Setting `observed_at` to today's crawl date instead of the artifact's actual publication date (hiding historical records under `known_at` queries), or conflating `approved_pending_effective` with `effective_current`.
+- **Formula-Estimate Comparison (P1)**: Reporting formula estimates without comparing against the official HIRA operational fee table.
 
 ### Explicit Safe Paths (Do Not Flag)
 
