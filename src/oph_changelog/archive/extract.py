@@ -226,6 +226,7 @@ FORMATS = {
     "pptx",
     "html",
     "htm",
+    "txt",
     "xml",
     "json",
     "hwp",
@@ -251,12 +252,15 @@ def notice_numbers(text: str) -> list[str]:
     return sorted({f"{year}-{seq}" for year, seq in NUMBER.findall(text)})
 
 
-def html(blob: bytes) -> BeautifulSoup:
+def _decode(blob: bytes) -> str:
     try:
-        text = blob.decode("utf-8-sig")
+        return blob.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = blob.decode("cp949", errors="replace")
-    return BeautifulSoup(text, "html.parser")
+        return blob.decode("cp949", errors="replace")
+
+
+def html(blob: bytes) -> BeautifulSoup:
+    return BeautifulSoup(_decode(blob), "html.parser")
 
 
 def clean(node) -> str:
@@ -312,6 +316,8 @@ def file_type(blob: bytes, title: str) -> str:
         return {"doc": "doc", "ppt": "ppt", "xls": "xls", "xlsx": "xls"}.get(ext, "hwp")
     if ext == "json" and blob.lstrip().startswith(b"{") and "mebItemInfo" in json.loads(blob):
         return "json"
+    if ext == "txt" and b"\x00" not in blob and not blob.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
+        return "txt"
     if ext in FORMATS - {"html", "htm", "xml"}:
         raise ValueError("unexpected_attachment_body")
     if ext == "xml":
@@ -585,6 +591,11 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
         ):
             if fields.get(field):
                 yield prefix + "mebItemInfo." + field, str(fields[field])
+    elif fmt == "txt":
+        text = _decode(blob)
+        if "\ufffd" in text:
+            errors.append([prefix or fmt, "unmapped_glyph"])
+        yield prefix + "txt", text
     elif fmt == "xml":
         yield prefix + "xml", " ".join(ElementTree.fromstring(blob).itertext())
     else:

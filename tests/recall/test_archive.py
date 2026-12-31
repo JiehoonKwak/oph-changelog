@@ -290,6 +290,56 @@ def test_drg_direct_workbook_month_only_and_broken_day_heading(invoke, tmp_path)
     assert not next(x for x in report["candidates"] if x["kind"] == "post")["effective"]
 
 
+def test_numeric_drg_tables_need_their_own_code_labels_and_stay_days(invoke, tmp_path):
+    # Older spreadsheets store some leading zeroes as formatting only. An
+    # insurer row need not be preceded by a total, or share the modern day range.
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        for n, title in enumerate(("DRG수가표(1999.09월부터 적용)", "DRG 수가표(2010년1월적용)")):
+            entry = Entry("hira_drg", HIRA + f"/bbsDummy.do?brdBltNo={n}", title)
+            page = detail(
+                title,
+                "2012-01-01",
+                "",
+                f"""<ul class="file_ulist"><li><a onclick="goDown('붙임','/files/{n}.xlsx')">표</a></li></ul>""",
+            )
+            store.register(entry)
+            (child,) = collect.read_document(store, entry, page, "network")
+            book = Workbook()
+            sheet = book.active
+            sheet.title = "의원"
+            sheet.append(["DRG_NO", "구분", *(f"{d}일" for d in range(1, 101))])
+            sheet.append([39100, "보험자", *range(101, 201)])
+            if n:
+                sheet["CN1"] = "80일"
+                names = book.create_sheet("명칭")
+                names.append(["DRG번호", "질병군"])
+                names.append(["039100", "수정체 합성"])
+            data = BytesIO()
+            book.save(data)
+            collect.read_document(store, child, data.getvalue(), "network")
+    years = {y["year"]: y for y in invoke("audit-gaps", "--source", "drg")["drg"]["years"]}
+    (unlabelled,) = years[1999]["numeric_files"]
+    assert unlabelled["basis"] == "1999-09" and not unlabelled["lens_labels"]
+    assert years[2001]["archive_status"] == "unverified"
+    (legacy,) = years[2010]["numeric_files"]
+    assert legacy["lens_labels"] == {"39100": {"code": "039100", "cell": "명칭!A2"}}
+    assert legacy["day_header_gaps"] == {"의원!CN1": 90}
+    assert not years[2010]["standalone_files"] and not years[2010]["gold"]
+
+
+def test_legacy_drg_text_is_searchable_without_accepting_html_errors(invoke, tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    table = cache / "기준수가.txt"
+    table.write_bytes("기준수가표\r\n합성 수정체 자료".encode("cp949"))
+    (cache / "기준수가.txt.url").write_text(HIRA + "/cms/inform/01/test.txt")
+    assert invoke("archive", "--offline", "--cache-dir", str(cache))["versions_added"] == 1
+    (hit,) = invoke("audit-gaps", "--search", "기준수가표")["search_hits"]
+    assert hit["locators"] == ["txt"]
+    with pytest.raises(ValueError, match="unexpected_attachment_body"):
+        collect.file_type(b"<html>error</html>", "table.txt")
+
+
 def test_number_is_evidence_not_an_event_key(invoke, monkeypatch):
     source = "mohw_notices"
 
