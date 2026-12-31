@@ -499,6 +499,55 @@ def test_joint_ministerial_decree_requires_both_promulgation_numbers():
             list(law_document(decree, mismatch))
 
 
+def test_law_annex_without_embedded_text_is_recovered_from_saved_xml(invoke, tmp_path, monkeypatch):
+    law = Entry(
+        "law_history",
+        "https://www.law.go.kr/DRF/lawService.do?MST=11",
+        "예시법",
+        "2010-02-01",
+        "2010-03-01",
+        "law",
+    )
+    raw = """<법령><별표>
+    <별표단위><별표제목>등록 대상</별표제목><별표번호>01</별표번호><별표내용/>
+    <별표서식파일링크>/LSW/flDownload.do?flSeq=1</별표서식파일링크></별표단위>
+    <별표단위><별표번호>02</별표번호><별표시행일자>20100501</별표시행일자>
+    <별표내용>시력 검사</별표내용>
+    <별표서식PDF파일링크>/LSW/flDownload.do?flSeq=2</별표서식PDF파일링크></별표단위>
+    <별표단위><별표구분>서식</별표구분><별표내용>청사 방문 신청서</별표내용>
+    <별표서식파일링크>/LSW/flDownload.do?flSeq=3</별표서식파일링크></별표단위>
+    </별표></법령>""".encode()
+    with open_archive(tmp_path / "local", create=True) as store, store.db:
+        store.register(law)
+        store.version(law, store.index(raw, "xml"), "network")
+    requested = []
+
+    def fetch(url, **kwargs):
+        requested.append(url)
+        return workbook("망막") if url.endswith("=1") else pdf()
+
+    monkeypatch.setattr(signals, "fetch_bytes", fetch)
+    monkeypatch.setattr(collect, "feeds", lambda *_: ())
+    scope = ("--source", "law_history")
+    for _ in range(2):
+        assert invoke("archive", *scope, "--offline")["versions_added"] == 0
+        invoke("archive", *scope)
+    assert requested == [f"https://www.law.go.kr/LSW/flDownload.do?flSeq={n}" for n in (1, 2)]
+    annexes = [
+        x
+        for x in invoke("audit-gaps", *scope, "--manifest")
+        if x["record"] == "item" and x["parent"] == law.id
+    ]
+    assert sorted((a["url"][-1], a["status"], a["effective"]) for a in annexes) == [
+        ("1", "ok", "2010-03-01"),
+        ("2", "ok", "2010-05-01"),
+        ("3", "listed", "2010-03-01"),
+    ]
+    assert any(
+        h["parent"] == law.id for h in invoke("audit-gaps", *scope, "--search", "망막")["search_hits"]
+    )
+
+
 def test_master_rows_in_distinct_effective_periods_and_api_failure(invoke, monkeypatch):
     from oph_changelog.archive import services
 

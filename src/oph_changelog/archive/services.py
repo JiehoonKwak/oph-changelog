@@ -302,6 +302,7 @@ def law_document(item, raw):
             raise ValueError("wrong_law_version")
     elif root.findtext("행정규칙기본정보/행정규칙일련번호") != item.meta["serial"]:
         raise ValueError("wrong_rule_version")
+    yield from law_annexes(item, root)
     for section in root.iter("첨부파일"):
         for name, link in zip(
             section.findall("첨부파일명"), section.findall("첨부파일링크"), strict=True
@@ -320,4 +321,37 @@ def law_document(item, raw):
                 item.effective,
                 "attachment",
                 item.id,
+            )
+
+
+def law_annexes(item, root):
+    """A schedule is part of a particular legal version, separate from 첨부파일."""
+    for section in root.iter("별표단위"):
+        label = section.findtext("별표구분") or "별표"
+        number = section.findtext("별표번호") or ""
+        branch = section.findtext("별표가지번호") or ""
+        heading = section.findtext("별표제목문자열") or section.findtext("별표제목") or ""
+        name = f"{label} {number}" + (f"-{branch}" if branch.strip("0") else "")
+        title = f"{name} {heading.strip()}".strip()
+        date = section.findtext("별표시행일자")
+        text = " ".join(t for node in section.findall("별표내용") for t in node.itertext()).strip()
+        # Older rules can link to the entire schedule while returning no text.
+        # Keep both original and PDF links. Only skip a separate rendition
+        # of a statute form when its embedded text is present and unrelated.
+        listed = item.source == "law_history" and bool(text) and not terms(title + " " + text)
+        for tag in ("별표서식파일링크", "별표서식PDF파일링크"):
+            link = (section.findtext(tag) or "").strip()
+            if not link:
+                continue
+            if not re.fullmatch(r"/LSW/flDownload\.do\?flSeq=\d+", link):
+                raise ValueError("unexpected_legal_attachment")
+            yield Entry(
+                item.source,
+                "https://www.law.go.kr" + link,
+                title + (" (PDF)" if tag == "별표서식PDF파일링크" else ""),
+                item.published,
+                day(date) if date and date != "00000000" else item.effective,
+                "attachment",
+                item.id,
+                {"annex": tag, "listed_only": listed},
             )

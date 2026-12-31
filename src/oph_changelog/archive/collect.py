@@ -167,11 +167,30 @@ def register_listing(store, item, observed, pinned=()):
         store.version(item, digest(encode(asdict(item)).encode()), "index", retrieved=observed)
 
 
-def replay_masters(store, selected, linked_codes):
+def replay_snapshots(store, selected, linked_codes):
     """Discover newly recognised codes in verified pages without refreshing a snapshot."""
     db = store.db
     issues = []
     for source in selected:
+        if source in GROUPS["law"]:
+            from .services import law_annexes
+
+            # Re-evaluate linked schedules using the saved version's XML,
+            # without another round of authenticated bulk requests.
+            laws = db.execute(
+                "SELECT * FROM inventory WHERE source=? AND kind='law' AND status='ok'", (source,)
+            ).fetchall()
+            for row in laws:
+                sha = row["sha256"]
+                path = store.path(sha)
+                if not path.is_file() or digest(raw := path.read_bytes()) != sha:
+                    continue
+                try:
+                    with db:
+                        register_children(store, law_annexes(store.entry(row), ET.fromstring(raw)))
+                except (ValueError, ET.ParseError) as exc:
+                    issues.append([sha, problem(exc)])
+            continue
         if source not in GROUPS["data_go_kr"]:
             continue
         by_part = {f.part: f for f in feeds(source, "")}
@@ -365,8 +384,17 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
         if removed:
             store.changes += removed
             store.retire_children(item.source)
+    return register_children(store, details, recheck)
+
+
+def register_children(store, details, recheck=False):
+    pending = []
     for child in details:
+        if child.meta.get("listed_only"):
+            store.register(child, queue=False)
+            continue
         store.register(child)
+        pending.append(child)
         if recheck:
             # A revised posting may reuse both filename and download URL.
             store.db.execute(
@@ -374,7 +402,7 @@ def read_document(store, item, raw, origin, at_time=None, *, recheck=False):
                WHERE id=? AND status IN ('ok','metadata_only')""",
                 (child.id,),
             )
-    return details
+    return pending
 
 
 async def download(store, client, source, cache, limit, refresh, pinned):
@@ -646,7 +674,7 @@ def collect(
         # against the final permit set without making receipt order significant.
         current = permit_claims(db).keys() if prices in selected and "mfds_drugs" in selected else linked
         replay = selected if offline else [prices] if current != linked else []
-        replay_issues = replay_masters(store, replay, current)
+        replay_issues = replay_snapshots(store, replay, current)
         added = db.execute("SELECT count(*) FROM versions").fetchone()[0] - before
         results = coverage(db, selected)
         complete = not offline and not replay_issues and all(x["complete"] for x in results.values())
