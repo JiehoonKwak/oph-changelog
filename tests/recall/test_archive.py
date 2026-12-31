@@ -543,6 +543,16 @@ def test_cache_import_lock_checksums_and_incomplete_members(invoke, tmp_path, mo
     assert bad["integrity"]["problems"] == [[digest(raw), "checksum_mismatch"]]
     assert invoke("archive", *args)["integrity"]["problems"] == []
     assert stored.read_bytes() == raw
+    # A later listing can reuse the bytes even without the external cache.
+    # No publisher retrieval timestamp was available for this sidecar.
+    with open_archive(archive, write=True) as store, store.db:
+        url = path.with_name(path.name + ".url").read_text()
+        store.register(Entry("mohw_notices", url, "수가.zip", kind="attachment"))
+    reused = invoke("archive", "--source", "mohw_notices", "--max-pages", "0")
+    assert not reused["requests"] and reused["versions_added"] == 1
+    versions = [r for r in invoke("audit-gaps", "--manifest") if r["record"] == "version"]
+    assert len(versions) == 2 and {v["origin"] for v in versions} == {"local_import"}
+    assert len({v["retrieved_at"] for v in versions}) == 1
     mixed = BytesIO()
     with ZipFile(mixed, "w") as zipped:
         zipped.writestr("nested.zip", raw)
@@ -1292,15 +1302,18 @@ def test_unmapped_pdf_glyph_retains_the_rest_of_the_page_and_later_pages(tmp_pat
 
     from oph_changelog.archive import extract
 
-    pages = [Mock(), Mock()]
+    pages = [Mock(), Mock(), Mock()]
     pages[0].extract_text.return_value = "수가\udfb3표"
     pages[1].extract_text.return_value = "C05100"
+    pages[2].extract_text.return_value = "코드 \ud800"
+    monkeypatch.setattr(extract, "_poppler_text", lambda _, n: "코드 42" if n == 3 else "\f")
     monkeypatch.setattr(extract, "PdfReader", lambda _: Mock(pages=pages))
     with open_archive(tmp_path, create=True) as store:
         sha = store.index(pdf(), "pdf")
         assert [tuple(row) for row in store.db.execute("SELECT locator,body FROM documents")] == [
             ("p.1", "수가\ufffd표"),
             ("p.2", "C05100"),
+            ("p.3", "코드 42"),
         ]
         errors = store.db.execute("SELECT errors FROM objects WHERE sha256=?", (sha,)).fetchone()[0]
         assert json.loads(errors) == [["p.1", "unmapped_glyph"]]

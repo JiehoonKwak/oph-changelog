@@ -571,6 +571,8 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                 # Use a separate local reader for that page; keep pypdf's limits.
                 text = _poppler_text(blob, n)
             else:
+                # A malformed ToUnicode map can yield lone UTF-16 surrogates.
+                text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
                 # Unsupported CMaps can silently replace all digits. If the
                 # second reader is unavailable, retain the partially readable page.
                 if "\ufffd" in text:
@@ -580,9 +582,7 @@ def chunks(blob: bytes, fmt: str, errors: list, prefix="", depth=0) -> Iterator[
                             text = other
                     except (FileNotFoundError, subprocess.SubprocessError) as exc:
                         errors.append([f"{prefix}p.{n}", type(exc).__name__])
-            # A malformed ToUnicode map can yield lone UTF-16 surrogates.
             # A page of only replacement characters still needs OCR.
-            text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
             if text.replace("\ufffd", "").strip():
                 if "\ufffd" in text:
                     errors.append([f"{prefix}p.{n}", "unmapped_glyph"])

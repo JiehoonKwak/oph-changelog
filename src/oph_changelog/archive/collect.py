@@ -513,7 +513,7 @@ async def download(store, client, source, cache, limit, refresh, pinned):
         hit = fetched.get(url) or (None if refresh or row["sha256"] else cache.get(url))
         try:
             if hit:
-                path, sha, at_time = hit
+                path, sha, at_time, origin = hit
                 raw = path.read_bytes() if path.is_file() else b""
                 if digest(raw) != sha or (item.kind == "permit" and not raw.lstrip().startswith(b"{")):
                     hit = None
@@ -529,11 +529,11 @@ async def download(store, client, source, cache, limit, refresh, pinned):
                 at_time = now()
             with db:
                 children = read_document(
-                    store, item, raw, "cache" if hit else "network", at_time, recheck=bool(row["sha256"])
+                    store, item, raw, origin if hit else "network", at_time, recheck=bool(row["sha256"])
                 )
             if not hit and item.kind == "attachment" and source not in RESTRICTED:
                 sha = digest(raw)
-                fetched[url] = (store.path(sha), sha, at_time)
+                fetched[url] = (store.path(sha), sha, at_time, "cache")
             if source == "mfds_devices" or (
                 source == "mfds_changes"
                 and not item.meta.get("matches")
@@ -648,13 +648,13 @@ def collect(
         before = db.execute("SELECT count(*) FROM versions").fetchone()[0]
         cache = {}
 
-        def remember(url, path, sha, at_time):
+        def remember(url, path, sha, at_time, origin="cache"):
             # An address can be reused after correction. Only reuse an
             # unambiguous cache entry when fetching the current edition.
             if url in cache and (cache[url] is None or cache[url][1] != sha):
                 cache[url] = None
-            else:
-                cache[url] = (path, sha, at_time)
+            elif url not in cache or at_time:
+                cache[url] = (path, sha, at_time, origin)
 
         for url, info in cached_originals(store, selected):
             remember(url, *info)

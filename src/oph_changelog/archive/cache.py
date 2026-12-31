@@ -129,11 +129,14 @@ def cache_files(root, selected, known=None):
 def cached_originals(store, selected):
     # An offline import may predate discovery of the parent posting.
     rows = store.db.execute(
-        """SELECT url,sha256,checked_at FROM inventory
+        """SELECT url,sha256,checked_at,EXISTS (
+          SELECT 1 FROM versions v WHERE v.id=i.id AND v.sha256=i.sha256
+            AND v.retrieved_at=i.checked_at AND v.origin='local_import'
+        ) FROM inventory i
         WHERE kind IN ('cached','attachment') AND status='ok'
         AND source IN (SELECT value FROM json_each(?)) ORDER BY checked_at,id""",
         (encode(selected),),
     )
-    for url, sha, at_time in rows:
+    for url, sha, at_time, imported in rows:
         if store.path(sha).is_file():
-            yield canonical(url), (store.path(sha), sha, at_time)
+            yield canonical(url), (store.path(sha), sha, at_time, "local_import" if imported else "cache")
