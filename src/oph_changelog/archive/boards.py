@@ -138,7 +138,7 @@ def landmarks(source):
     if source == "hira_drg":
         for n in (1352533, 1356640, 1351578, 1351635):
             yield Entry(source, f"{HIRA}/cms/inform/01/{n}_27106.html", str(n))
-        for n in (6275, 6547, 6205):
+        for n in (6275, 6547, 6205, 6210):
             yield Entry(
                 source,
                 f"{HIRA}/bbsDummy.do?brdBltNo={n}&brdScnBltNo=4&pgmid=HIRAA020002000100",

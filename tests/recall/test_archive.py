@@ -1026,3 +1026,15 @@ def test_small_batches_reach_other_permits_before_supplemental_files(invoke, mon
     for i in range(4):
         invoke("archive", "--source", src, "--max-documents", "1")
     assert seen == ["91", "92", "file", "file"]
+
+
+def test_hira_fee_and_criteria_books_are_reconcilable_without_mirroring_casebooks():
+    from oph_changelog.archive.cache import source_for
+
+    url = HIRA + "/ebooksc/example.pdf"
+    name = Path("book.pdf")
+    for role in ("operational_fee_table", "guideline_summary"):
+        assert source_for(url, {"artifact_role": role}, name) == "hira_criteria"
+    assert source_for(url, {"artifact_role": "case_decision"}, name) in collect.RESTRICTED
+    assert source_for(url, {"license_class": "kogl_4_link_only"}, name) in collect.RESTRICTED
+    assert source_for(url, {}, name) is None

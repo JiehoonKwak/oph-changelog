@@ -20,19 +20,23 @@ def source_for(url, record, path):
     ):
         source = "mohw_notices"
     elif parsed.hostname == "www.hira.or.kr" and (
+        record.get("license_class") == "kogl_4_link_only"
+        or record.get("artifact_role") == "case_decision"
+        or (not record and ("InsuAdtCrtrPopup" in url or parsed.path == "/download.do"))
+    ):
+        source = "hira_case_reviews"
+    elif parsed.hostname == "www.hira.or.kr" and (
         record.get("source_id") == "hira_drg"
         or parsed.path.startswith("/cms/inform/01/")
         or parsed.path.startswith("/rb/drg/")
         or ("일자별수가" in path.stem.replace(" ", "") and path.suffix.lower() == ".zip")
     ):
         source = "hira_drg"
-    elif parsed.hostname == "www.hira.or.kr" and (
-        record.get("license_class") == "kogl_4_link_only"
-        or record.get("artifact_role") == "case_decision"
-        or (not record and ("InsuAdtCrtrPopup" in url or parsed.path == "/download.do"))
-    ):
-        source = "hira_case_reviews"
-    elif parsed.hostname == "www.hira.or.kr" and parsed.path in (
+    elif (
+        parsed.hostname == "www.hira.or.kr"
+        and parsed.path.startswith("/ebooksc/")
+        and record.get("artifact_role") in ("operational_fee_table", "guideline_summary")
+    ) or parsed.hostname == "www.hira.or.kr" and parsed.path in (
         "/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do",
         "/bbs/bbsCDownLoad.do",
         "/download.do",

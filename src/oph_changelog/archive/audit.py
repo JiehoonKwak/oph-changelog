@@ -282,8 +282,11 @@ def _gold(db, selected, catalog):
         seen[canonical(url)].add(sha)
     groups = defaultdict(list)
     missing = []
+    unmapped = Counter()
     for a in catalog.artifacts.values():
         source = source_for(a.source_url, a.model_dump(), Path(a.filename_raw or ""))
+        if source is None:
+            unmapped[a.source_id] += 1
         if source not in selected:
             continue
         url = canonical(a.source_url)
@@ -302,6 +305,11 @@ def _gold(db, selected, catalog):
                 }
             )
     return {
+        "scope": {
+            "catalog": len(catalog.artifacts),
+            "selected": sum(map(len, groups.values())),
+            "unmapped": dict(sorted(unmapped.items())),
+        },
         "by_year": [
             {
                 "source": src,
