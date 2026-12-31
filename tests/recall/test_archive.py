@@ -101,7 +101,10 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
         (1351635, 0, "고시 제2016-202호 정정", "2016-10-31", "correction"),
     ]
     legacy, modern = [], []
-    media = """<ul class="file_ulist"><li><a onclick="goDown('동영상 합성 영상','/files/review.etc')">영상</a></li></ul>"""
+    media = """<ul class="file_ulist">
+      <li><a onclick="goDown('동영상 합성 영상','/files/review.etc')">영상</a></li>
+      <li><a onclick="goDown('drg','/files/drg.CAB')">설치 파일</a></li>
+      <li><a onclick="goDown('drg2','/files/drg2.cab')">분할 설치 파일</a></li></ul>"""
     data = {}
     urls = {}
     for cms, bbs, title, posted, key in postings:
@@ -161,7 +164,7 @@ def test_drg_aliases_crosswalk_and_new_bytes_resurface(invoke, monkeypatch, tmp_
     args = ("--source", "drg")
     receipt = invoke("archive", *args)
     assert receipt["outcome"] == "updated" and receipt["versions_added"] == 17
-    assert receipt["sources"]["hira_drg"]["inventory"]["non_document"] == 1
+    assert receipt["sources"]["hira_drg"]["inventory"]["non_document"] == 3
     calls.clear()
     assert invoke("archive", *args)["outcome"] == "no_change"
     assert not calls

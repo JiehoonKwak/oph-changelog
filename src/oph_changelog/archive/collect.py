@@ -37,10 +37,10 @@ GROUPS = {
 SOURCES = sum(GROUPS.values(), ())
 # These public decisions may be inspected and matched, but their bodies are not mirrored.
 RESTRICTED = {"hira_case_reviews", "hira_review_guides"}
-# The legacy HIRA board identifies training videos and codecs by extension.
-# The current board labels those same .mp4 and .exe files as "etc".
+# HIRA's billing program uses drg.CAB or numbered parts alongside install.exe.
+# The current board also labels some training videos and codecs as "etc".
 NON_DOCUMENT = re.compile(
-    r"(?:\.(?:wmv|mp4|avi|exe|msi|mov|wav|mp3)|^(?:동영상\s+.+|코덱\s*프로그램)\.etc)\s*$",
+    r"(?:\.(?:wmv|mp4|avi|exe|msi|mov|wav|mp3)|^drg\d*\.cab|^(?:동영상\s+.+|코덱\s*프로그램)\.etc)\s*$",
     re.IGNORECASE,
 )
 
