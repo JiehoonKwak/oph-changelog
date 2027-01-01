@@ -195,14 +195,16 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     ]
     assert rss_row["alert_kind"] == "medwatch_rss"
 
-    # Lifecycle transition (Early Alert -> Recall Confirmed) MUST keep candidate_id and report 'changed'.
+    # Lifecycle transition (Early Alert -> Recall Confirmed) OUTSIDE overlap_days (Dec 28 < cutoff Dec 30)
+    # MUST still keep candidate_id and report 'changed' without repeating an explicit `since`.
     iol_status["value"] = "Recall Confirmed"
     r2 = signals.fetch_signals(
         only={"fda_medwatch"},
-        since=date(2026, 11, 1),
         state_path=state_file,
-        now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+        overlap_days=2,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
+    assert r2["receipt"]["sources"]["fda_medwatch"]["window"]["since"] == "2026-12-29"
     assert [row["url"] for row in r2["new_or_changed_signals"]] == [iol_row["url"]]
     changed = r2["new_or_changed_signals"][0]
     assert changed["candidate_id"] == iol_row["candidate_id"]
@@ -222,6 +224,84 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     assert "oldest" in (src3["coverage_gap"] or "").lower()
 
 
+def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_only_keywords(
+    monkeypatch, tmp_path
+):
+    # 1. Archive gaps on primary tables MUST NOT disappear when a failed RSS partition recovers on retry.
+    state_file = tmp_path / "archive_retry.json"
+    rss_empty = {"flag": True}
+
+    def archive_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages()
+        if url == signals.FDA_MEDWATCH_RSS_URL and rss_empty["flag"]:
+            return "<rss><channel><title>Empty</title></channel></rss>"
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", archive_pages)
+    r1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2023, 1, 1),
+        state_path=state_file,
+        now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+    )
+    assert r1["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
+    assert r1["receipt"]["sources"]["fda_medwatch"]["last_success_at"] is None
+
+    rss_empty["flag"] = False
+    r2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=state_file,
+        retry_failed=True,
+        now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC),
+    )
+    s2 = r2["receipt"]["sources"]["fda_medwatch"]
+    assert s2["status"] == "coverage_gap"
+    assert s2["enumeration"]["coverage_complete"] is False
+    assert s2["last_success_at"] is None
+
+    # 2. When only RSS description contains the ophthalmic keyword at the same URL as a generic table row,
+    # correlation before filtering MUST emit the authoritative table row with Recall Confirmed status.
+    generic_url = (
+        "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
+        "generic-sterile-kit"
+    )
+    pages = _healthy_fda_pages()
+    pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
+        "<table><tbody>"
+        f"{CAPTURED_FDA_WATCHMAN_ROW}"
+        '<tr><td>12/29/2026</td>'
+        '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/generic-sterile-kit">'
+        'Example Corp Recalls Sterile Procedure Kit</a></td>'
+        '<td>General Hospital</td>'
+        '<td>Recall Confirmed</td></tr>'
+        '<tr><td>01/31/2025</td>'
+        '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
+        '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+        "</tbody></table>"
+    )
+    pages[signals.FDA_MEDWATCH_RSS_URL] = (
+        "<rss><channel>"
+        "<item>"
+        "<title>Example Corp Recalls Sterile Procedure Kit</title>"
+        f"<link>{generic_url}</link>"
+        "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+        "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
+        "</item>"
+        "</channel></rss>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: pages[url])
+    r3 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 12, 1),
+        now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+    )
+    matched = [row for row in r3["signals"] if row["url"] == generic_url]
+    assert len(matched) == 1
+    assert matched[0]["alert_kind"] == "device_recall_or_early_alert"
+    assert matched[0]["status"] == "Recall Confirmed"
+    assert matched[0]["lifecycle_stage"] == "recall_confirmed"
+
+
 def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_dates(
     monkeypatch, tmp_path
 ):
@@ -237,6 +317,16 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
             "missing_status_column",
             signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
             '<table><tbody><tr><td>12/29/2026</td><td><a href="/a">Changed 2-col table</a></td></tr></tbody></table>',
+        ),
+        (
+            "mixed_valid_and_malformed_row",
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+            (
+                "<table><tbody>"
+                f"{CAPTURED_FDA_WATCHMAN_ROW}"
+                '<tr><td>12/30/2026</td><td><a href="/g">Glaucoma Shunt Missing Status</a></td><td>Ophthalmic</td></tr>'
+                "</tbody></table>"
+            ),
         ),
         (
             "unparseable_date",
@@ -377,7 +467,7 @@ def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_
     assert iol_matches[0]["product_area"] == "Ophthalmic Devices"
 
 
-def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_accept_header(monkeypatch):
+def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_rejects_http_downgrade(monkeypatch):
     seen_req: dict[str, object] = {}
 
     class _FakeResp:
@@ -390,7 +480,7 @@ def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_accept_header(
         def read(self):
             return b"<rss/>"
 
-    def fake_urlopen(req, timeout=20.0):
+    def fake_open(req, timeout=20.0):
         seen_req["url"] = req.full_url
         seen_req["headers"] = {k.lower(): v for k, v in req.header_items()}
         seen_req["timeout"] = timeout
@@ -399,7 +489,7 @@ def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_accept_header(
     def forbid_curl(*args, **kwargs):
         raise AssertionError("www.fda.gov GET should use stdlib urllib, not macOS curl")
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(signals._FDA_HTTPS_OPENER, "open", fake_open)
     monkeypatch.setattr(signals.subprocess, "run", forbid_curl)
 
     raw = signals.fetch_bytes(signals.FDA_MEDWATCH_RSS_URL, timeout=15.0)
@@ -409,6 +499,25 @@ def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_accept_header(
     assert headers["user-agent"] == signals.COLLECTOR_AGENT
     assert "mozilla" not in headers["user-agent"].lower()
     assert headers["accept"] == "*/*"
+
+    # Redirect downgrade from HTTPS -> HTTP MUST be rejected before following.
+    handler = signals._HttpsOnlyRedirectHandler()
+    req = urllib.request.Request(signals.FDA_MEDWATCH_RSS_URL)
+    try:
+        handler.redirect_request(req, None, 302, "Found", {}, "http://www.fda.gov/downgrade")
+        raise AssertionError("expected HTTPS-to-HTTP redirect downgrade to raise _HttpFailure")
+    except signals._HttpFailure:
+        pass
+
+
+def test_keyword_matching_preserves_optic_nerve_and_eye_drop_terms_while_blocking_reagent_noise():
+    assert "시신경" in signals._matches("안저 검사 시신경 병변 평가", signals.OPHTHO_KO_KEYWORDS)
+    assert "시력교정" in signals._matches("수술 전 검사 시력교정 안내", signals.OPHTHO_KO_KEYWORDS)
+    assert "사시" in signals._matches("소아 사시수술 분쟁", signals.OPHTHO_KO_KEYWORDS)
+    assert not signals._matches("일반면역검사시약 혈청 검사시 정성 분석", signals.OPHTHO_KO_KEYWORDS)
+    assert "eye drops" in signals._matches("Recall of Lubricant Eye Drops", signals.OPHTHO_EN_KEYWORDS)
+    assert "eye ointment" in signals._matches("Sterile Eye Ointment Contamination", signals.OPHTHO_EN_KEYWORDS)
+    assert "dry eye" in signals._matches("Dry Eye Device Alert", signals.OPHTHO_EN_KEYWORDS)
 
 
 def _mfds_xml(total_count: int, items: list[dict[str, str]]) -> str:
@@ -549,15 +658,17 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
     assert hoya["api_closure_approved"] is False
     assert "미승인" in hoya["status"]
 
-    # Later MFDS approval (보고완료 -> 승인) keeps candidate_id and surfaces as 'changed'.
+    # Later MFDS approval (보고완료 -> 승인) OUTSIDE overlap_days (Dec 24 < cutoff Dec 30)
+    # MUST keep candidate_id and surface as 'changed' without repeating an explicit `since`.
     hoya_state["code"] = "3"
     hoya_state["name"] = "승인"
     r2 = signals.fetch_signals(
         only={"mfds_device_recall_api"},
-        since=date(2026, 12, 18),
         state_path=state_file,
+        overlap_days=2,
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
+    assert r2["receipt"]["sources"]["mfds_device_recall_api"]["window"]["since"] == "2026-12-30"
     assert [row["dept_receipt_no"] for row in r2["new_or_changed_signals"]] == ["202600242485"]
     changed = r2["new_or_changed_signals"][0]
     assert changed["candidate_id"] == hoya["candidate_id"]
@@ -668,6 +779,72 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
         )
 
     _run_case("zero_total_page2", zero_total_page2)
+
+    # Case 6: mid-scan totalCount shrinkage/rebound (6 -> 5 -> 6) with keys AB / DE / FG (missing C)
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 4)
+
+    def drifted_totals(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        if page == "1":
+            return _mfds_xml(
+                6,
+                [
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "B", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        if page == "2":
+            return _mfds_xml(
+                5,
+                [
+                    {"DEPT_RECEIPT_NO": "20260004", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "D", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260005", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "E", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        return _mfds_xml(
+            6,
+            [
+                {"DEPT_RECEIPT_NO": "20260006", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "F", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"DEPT_RECEIPT_NO": "20260007", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "G", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        )
+
+    _run_case("drifted_totals_6_5_6", drifted_totals)
+
+    # Case 7: overfull page with duplicate key (totalCount=4, page 1 returns 3 items A, B, A)
+    def overfull_duplicate(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        if page == "1":
+            return _mfds_xml(
+                4,
+                [
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "B", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        return _mfds_xml(
+            4,
+            [
+                {"DEPT_RECEIPT_NO": "20260003", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "C", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"DEPT_RECEIPT_NO": "20260004", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "D", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        )
+
+    _run_case("overfull_duplicate", overfull_duplicate)
+
+    # Case 8: multi-page response missing DEPT_RECEIPT_NO keys (cannot prove pagination uniqueness)
+    def missing_keys_multipage(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        return _mfds_xml(
+            4,
+            [
+                {"ITEM_NAME": f"기기{page}A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"ITEM_NAME": f"기기{page}B", "REPORT_SUBMIT_DATE": "20261221000000"},
+            ],
+        )
+
+    _run_case("missing_keys_multipage", missing_keys_multipage)
 
 
 def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path):
