@@ -45,13 +45,17 @@ CAPTURED_FDA_DRUG_COMM_2DIGIT_YEAR_ROW = (
 )
 
 
-def _healthy_fda_pages(iol_status: str = "Early Alert - FDA Collecting Information") -> dict[str, str]:
+def _healthy_fda_pages(
+    iol_status: str = "Early Alert - FDA Collecting Information",
+    *,
+    iol_href: str = "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector",
+) -> dict[str, str]:
     return {
         signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL: (
             "<table><tbody>"
             f"{CAPTURED_FDA_WATCHMAN_ROW}"
             '<tr><td>12/28/2026</td>'
-            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector">'
+            f'<td><a data-entity-uuid="11111111-2222-3333-4444-555555555555" href="{iol_href}">'
             'Early Alert: Example Corp Recalls Toric Intraocular Lens Injector</a></td>'
             '<td>Ophthalmic Devices</td>'
             f'<td>{iol_status}</td></tr>'
@@ -150,9 +154,12 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     monkeypatch, tmp_path
 ):
     iol_status = {"value": "Early Alert - FDA Collecting Information"}
+    iol_href = {
+        "value": "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector"
+    }
 
     def fake_get(url, *, timeout=20.0, encoding="utf-8"):
-        return _healthy_fda_pages(iol_status["value"])[url]
+        return _healthy_fda_pages(iol_status["value"], iol_href=iol_href["value"])[url]
 
     monkeypatch.setattr(signals, "_http_get", fake_get)
     state_file = tmp_path / "state.json"
@@ -201,9 +208,13 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     ]
     assert rss_row["alert_kind"] == "medwatch_rss"
 
-    # Lifecycle transition (Early Alert -> Recall Confirmed) OUTSIDE overlap_days (Dec 28 < cutoff Dec 30)
-    # MUST still keep candidate_id and report 'changed' without repeating an explicit `since`.
+    # Lifecycle transition (Early Alert -> Recall Confirmed) OUTSIDE overlap_days (Dec 28 < cutoff Dec 29)
+    # EVEN WHEN FDA renames the canonical URL slug (keeping data-entity-uuid and original date)
+    # MUST keep candidate_id and report 'changed' without repeating an explicit `since`.
     iol_status["value"] = "Recall Confirmed"
+    iol_href["value"] = (
+        "/medical-devices/medical-device-recalls-and-early-alerts/toric-iol-injector-recall-confirmed"
+    )
     r2 = signals.fetch_signals(
         only={"fda_medwatch"},
         state_path=state_file,
@@ -211,12 +222,52 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
     assert r2["receipt"]["sources"]["fda_medwatch"]["window"]["since"] == "2026-12-29"
-    assert [row["url"] for row in r2["new_or_changed_signals"]] == [iol_row["url"]]
+    confirmed_url = f"https://www.fda.gov{iol_href['value']}"
+    assert [row["url"] for row in r2["new_or_changed_signals"]] == [confirmed_url]
     changed = r2["new_or_changed_signals"][0]
+    assert changed["candidate_id"] == "fda_medwatch:uuid:11111111-2222-3333-4444-555555555555"
     assert changed["candidate_id"] == iol_row["candidate_id"]
     assert changed["change_status"] == "changed"
     assert changed["status"] == "Recall Confirmed"
     assert changed["lifecycle_stage"] == "recall_confirmed"
+
+    # Legacy schema-v1 state files persisted `fda_medwatch:<url>:<title-prefix>`.
+    # Upgrading MUST still recognize those tracked alerts outside overlap_days and detect transitions.
+    legacy_state = tmp_path / "legacy_v1_state.json"
+    legacy_url = (
+        "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
+        "early-alert-iol-injector"
+    )
+    legacy_state.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "fda_medwatch": {
+                        "last_success_at": "2027-01-01T00:00:00Z",
+                        "last_attempt_at": "2027-01-01T00:00:00Z",
+                        "last_status": "ok",
+                        "seen": {
+                            f"fda_medwatch:{legacy_url}:Early Alert: Example Corp Recalls Toric Intraocular Lens Injector": "oldfingerprint00",
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    iol_href["value"] = "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector"
+    iol_status["value"] = "Recall Confirmed"
+    r_legacy = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=legacy_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    legacy_hits = [row for row in r_legacy["new_or_changed_signals"] if row["url"] == legacy_url]
+    assert len(legacy_hits) == 1
+    assert legacy_hits[0]["change_status"] == "changed"
+    assert legacy_hits[0]["status"] == "Recall Confirmed"
 
     # Cutoff older than an active table's oldest row MUST honestly report coverage_gap (archive boundary).
     r3 = signals.fetch_signals(
@@ -528,6 +579,17 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
             "malformed row",
         ),
         (
+            "device_comm_missing_product_area_col",
+            signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL,
+            (
+                '<table><tbody>'
+                '<tr><td>12/20/2026</td><td><a href="/laser">Generic Laser System Safety Communication</a></td></tr>'
+                '<tr><td>10/25/2024</td><td><a href="/old">Old Comm</a></td><td>General</td></tr>'
+                '</tbody></table>'
+            ),
+            "malformed row",
+        ),
+        (
             "unparseable_date",
             signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL,
             (
@@ -636,6 +698,7 @@ def test_fda_medwatch_retry_after_timeout_preserves_lifecycle_and_rights_metadat
     s1 = r1["receipt"]["sources"]["fda_medwatch"]
     assert s1["status"] == "failed"
     assert s1["enumeration"]["coverage_complete"] is False
+    assert "fda_medwatch" in r1["errors"]
 
     fail_early_alerts["flag"] = False
     r2 = signals.fetch_signals(

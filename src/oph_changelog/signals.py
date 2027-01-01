@@ -831,6 +831,10 @@ def _parse_fda_table_rows(
             malformed += 1
             continue
         product_area = " ".join(tds[2].get_text(" ", strip=True).split()) if len(tds) >= 3 else ""
+        if min_cols >= 3 and not product_area:
+            malformed += 1
+            continue
+        entity_uuid = str(a.get("data-entity-uuid") or "").strip()
         if require_status:
             status = " ".join(tds[3].get_text(" ", strip=True).split())
             if not status:
@@ -858,6 +862,8 @@ def _parse_fda_table_rows(
             }
             if product_area:
                 row["product_area"] = product_area
+        if entity_uuid:
+            row["fda_entity_uuid"] = entity_uuid
         out.append(row)
     return out, malformed
 
@@ -924,6 +930,7 @@ def _fetch_fda_medwatch(
     rss_date_by_url: dict[str, date] = {}
     table_context_by_url: dict[str, str] = {}
     table_date_by_url: dict[str, date] = {}
+    uuid_by_url: dict[str, str] = {}
     failures: list[str] = []
     first_exc: Exception | None = None
     gaps: list[str] = []
@@ -945,7 +952,7 @@ def _fetch_fda_medwatch(
                     body,
                     base_url=url,
                     alert_kind="device_safety_communication",
-                    min_cols=2,
+                    min_cols=3,
                     require_status=False,
                 )
             elif part_id == "drug_safety_communications":
@@ -982,6 +989,8 @@ def _fetch_fda_medwatch(
                 ):
                     rss_date_by_url[canon] = dt_val
             else:
+                if entity_uuid := str(raw_row.get("fda_entity_uuid") or "").strip():
+                    uuid_by_url[canon] = entity_uuid
                 table_context_by_url[canon] = (
                     f"{table_context_by_url[canon]} {ctx}"
                     if canon in table_context_by_url
@@ -991,6 +1000,11 @@ def _fetch_fda_medwatch(
                     canon not in table_date_by_url or dt_val > table_date_by_url[canon]
                 ):
                     table_date_by_url[canon] = dt_val
+
+    if failures:
+        if not parsed_by_part and first_exc is not None:
+            raise first_exc
+        raise RuntimeError("; ".join(failures[:3]))
 
     all_hits: list[dict[str, Any]] = []
     for part_id, is_primary_table, parsed, malformed in parsed_by_part:
@@ -1011,10 +1025,14 @@ def _fetch_fda_medwatch(
                     table_oldest = row_dt
 
             emitted = {k: v for k, v in raw_row.items() if not k.startswith("_") and v != ""}
-            cid = _candidate_identity(emitted)
-            already_tracked = cid in seen_ids
-
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
+            if canon in uuid_by_url and "fda_entity_uuid" not in emitted:
+                emitted["fda_entity_uuid"] = uuid_by_url[canon]
+            cid = _candidate_identity(emitted)
+            already_tracked = (cid in seen_ids) or (
+                bool(canon) and f"fda_medwatch:{canon}" in seen_ids
+            )
+
             blob_parts = [
                 str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
             ]
@@ -1024,7 +1042,7 @@ def _fetch_fda_medwatch(
                 blob_parts.append(table_context_by_url[canon])
             hits = _matches(" ".join(blob_parts), OPHTHO_EN_KEYWORDS)
             # Check previously tracked candidates before keyword/cutoff filtering so lifecycle transitions
-            # remain visible even after RSS rollover or outside overlap_days.
+            # remain visible even after RSS rollover, URL slug renames (via UUID), or outside overlap_days.
             if not hits and not already_tracked:
                 continue
 
@@ -1049,12 +1067,6 @@ def _fetch_fda_medwatch(
                 f"{part_id} oldest active row {table_oldest.isoformat()} > cutoff {since.isoformat()}"
             )
 
-    if failures:
-        meta.partitions_succeeded = 0
-        meta.coverage_complete = False
-        if not parsed_by_part and first_exc is not None:
-            raise first_exc
-        meta.error = "; ".join(failures[:3])
     if gaps:
         meta.coverage_complete = False
         meta.coverage_gap = "fda_medwatch coverage/schema gap: " + "; ".join(gaps)
@@ -2977,6 +2989,16 @@ def _canonical_url_for_id(url: str) -> str:
     )
 
 
+_FDA_LEGACY_KEY_RE = re.compile(r"^fda_medwatch:(https?://[^:]+)(?::|$)")
+
+
+def _fda_legacy_url_key(seen_key: str) -> str | None:
+    m = _FDA_LEGACY_KEY_RE.match(seen_key)
+    if not m:
+        return None
+    return f"fda_medwatch:{_canonical_url_for_id(m.group(1))}"
+
+
 def _candidate_identity(item: dict[str, Any]) -> str:
     sid = str(item.get("source_id") or "")
     if sid in {"law_prec_api", "scourt_major_rulings"} and item.get("case_key"):
@@ -3000,8 +3022,11 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
-    if sid == "fda_medwatch" and item.get("url"):
-        return f"fda_medwatch:{_canonical_url_for_id(str(item['url']))}"
+    if sid == "fda_medwatch":
+        if entity_uuid := str(item.get("fda_entity_uuid") or "").strip():
+            return f"fda_medwatch:uuid:{entity_uuid}"
+        if item.get("url"):
+            return f"fda_medwatch:{_canonical_url_for_id(str(item['url']))}"
     if sid == "mfds_device_recall_api" and item.get("dept_receipt_no"):
         return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item.get('recall_item_seq') or '1'}"
     if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
@@ -3074,17 +3099,16 @@ def _deduplicate_partition_rows(rows: list[dict[str, Any]]) -> list[dict[str, An
                 set(existing.get("matched_keywords") or [])
                 | set(row.get("matched_keywords") or [])
             )
-            # Prefer structured FDA table rows over bounded MedWatch RSS duplicates;
-            # when both are RSS entries at the same URL, keep the newer-dated RSS entry.
+            # When duplicate RSS-only entries share an identity, keep the newer-dated RSS entry.
             replace = False
-            if existing.get("alert_kind") == "medwatch_rss":
-                if row.get("alert_kind") not in {None, "", "medwatch_rss"}:
+            if (
+                existing.get("alert_kind") == "medwatch_rss"
+                and row.get("alert_kind") == "medwatch_rss"
+            ):
+                old_dt = _parse_fda_date(str(existing.get("published_at") or ""))
+                new_dt = _parse_fda_date(str(row.get("published_at") or ""))
+                if new_dt is not None and (old_dt is None or new_dt > old_dt):
                     replace = True
-                elif row.get("alert_kind") == "medwatch_rss":
-                    old_dt = _parse_fda_date(str(existing.get("published_at") or ""))
-                    new_dt = _parse_fda_date(str(row.get("published_at") or ""))
-                    if new_dt is not None and (old_dt is None or new_dt > old_dt):
-                        replace = True
             if replace:
                 upgraded = dict(row)
                 if kws:
@@ -3205,10 +3229,10 @@ def fetch_signals(
         meta = _SourceOutcome()
         prev_seen_map = cfg["prev"].get("seen") if isinstance(cfg["prev"], dict) else None
         prev_seen_ids = set(prev_seen_map.keys()) if isinstance(prev_seen_map, dict) else set()
-        if cfg["pending"] and isinstance(cfg["pending"].get("partial_by_partition"), dict):
-            for cached_rows in cfg["pending"]["partial_by_partition"].values():
-                for cached_row in cached_rows:
-                    prev_seen_ids.add(_candidate_identity(cached_row))
+        if sid == "fda_medwatch":
+            for key in list(prev_seen_ids):
+                if legacy_key := _fda_legacy_url_key(key):
+                    prev_seen_ids.add(legacy_key)
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
@@ -3297,12 +3321,9 @@ def fetch_signals(
             merged_by_part: dict[str, list[dict[str, Any]]] = dict(
                 pending.get("partial_by_partition") or {}
             )
-            for newly_failed in meta.failed_partitions:
-                merged_by_part.pop(newly_failed, None)
             merged_by_part.update(meta.partial_by_partition)
             merged_succeeded = sorted(
-                (set(prior_succeeded) - set(meta.failed_partitions))
-                | set(meta.succeeded_partitions)
+                set(prior_succeeded) | set(meta.succeeded_partitions)
             )
             still_failed = sorted(
                 (set(pending.get("failed_partitions") or []) - set(meta.succeeded_partitions))
@@ -3315,9 +3336,10 @@ def fetch_signals(
                 meta.partitions_total, len(merged_succeeded) + len(still_failed)
             )
             meta.partial_by_partition = merged_by_part
-            merged_rows: list[dict[str, Any]] = list(items)
+            merged_rows: list[dict[str, Any]] = []
             for part_rows in merged_by_part.values():
                 merged_rows.extend(part_rows)
+            merged_rows.extend(items)
             items = _deduplicate_partition_rows(merged_rows)
             for item in items:
                 item.setdefault("license_class", spec.license_class)
@@ -3335,6 +3357,12 @@ def fetch_signals(
         status = _classify_source_status(meta)
         is_complete_ok = status == "ok" and meta.coverage_complete
 
+        legacy_fda_fps: dict[str, set[str]] = {}
+        if sid == "fda_medwatch":
+            for k, v in prev_seen.items():
+                if legacy_key := _fda_legacy_url_key(k):
+                    legacy_fda_fps.setdefault(legacy_key, set()).add(v)
+
         annotated_items: list[dict[str, Any]] = []
         new_seen_map: dict[str, str] = {}
         new_or_changed_count = 0
@@ -3344,12 +3372,18 @@ def fetch_signals(
             fp = _candidate_fingerprint(enriched)
             enriched["candidate_id"] = cid
             enriched["fingerprint"] = fp
-            if state_path is None or cid not in prev_seen:
+            prior_fp = prev_seen.get(cid)
+            legacy_fps: set[str] | None = None
+            if prior_fp is None and sid == "fda_medwatch" and enriched.get("url"):
+                legacy_fps = legacy_fda_fps.get(
+                    f"fda_medwatch:{_canonical_url_for_id(str(enriched['url']))}"
+                )
+            if state_path is None or (prior_fp is None and not legacy_fps):
                 change_status = "new"
-            elif prev_seen[cid] != fp:
-                change_status = "changed"
+            elif prior_fp is not None:
+                change_status = "changed" if prior_fp != fp else "unchanged"
             else:
-                change_status = "unchanged"
+                change_status = "unchanged" if fp in (legacy_fps or set()) else "changed"
             enriched["change_status"] = change_status
             if change_status in {"new", "changed"}:
                 new_or_changed_count += 1
