@@ -120,7 +120,14 @@ def test_fda_device_recalls_early_alerts_parser_preserves_watchman_and_lifecycle
         "</tbody></table>"
     )
 
-    rows = signals._parse_fda_device_recalls_early_alerts(html)
+    rows, malformed = signals._parse_fda_table_rows(
+        html,
+        base_url=signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+        alert_kind="device_recall_or_early_alert",
+        min_cols=4,
+        require_status=True,
+    )
+    assert malformed == 0
     assert len(rows) == 3
 
     watchman = rows[0]
@@ -160,8 +167,7 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     src = r1["receipt"]["sources"]["fda_medwatch"]
     assert src["status"] == "ok"
     assert src["enumeration"]["coverage_complete"] is True
-    assert src["enumeration"]["partitions_total"] == 4
-    assert src["enumeration"]["partitions_succeeded"] == 4
+    assert src["enumeration"]["pages_fetched"] == 4
     # Confirms 2-digit year '9-1-21' parses cleanly as 2021-09-01.
     assert src["enumeration"]["oldest_seen_date"] == "2021-09-01"
 
@@ -337,41 +343,145 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
     assert r4["new_or_changed_signals"][0]["change_status"] == "changed"
     assert r4["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
 
-    # 3. Partial retry of either table OR RSS independently MUST still correlate generic-title table status.
-    rss_has_kit["flag"] = True
-    kit_status["value"] = "Recall Confirmed"
-    for fail_url in (
-        signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
-        signals.FDA_MEDWATCH_RSS_URL,
+    # 3. Atomic retry after EITHER table OR RSS failure MUST preserve correlation in BOTH directions:
+    # (a) Dec 28 generic table row + Dec 23 ophthalmic RSS entry with Dec 25 cutoff
+    # (b) Dec 20 ophthalmic table row + Dec 28 generic RSS entry with Dec 25 cutoff
+    # AND preserve license_class / private_fulltext_only on every returned candidate.
+    for direction, table_date, table_title, rss_date, rss_desc in (
+        (
+            "rss_keyword_table_date",
+            "12/28/2026",
+            "Example Corp Recalls Sterile Procedure Kit",
+            "Wed, 23 Dec 2026 00:00:00 EST",
+            "Contains contaminated sterile eye drops used during eye ointment prep.",
+        ),
+        (
+            "table_keyword_rss_date",
+            "12/20/2026",
+            "Example Corp Recalls Sterile Ophthalmic Procedure Kit",
+            "Mon, 28 Dec 2026 00:00:00 EST",
+            "Updated recall notice for hospital inventory.",
+        ),
     ):
-        retry_state = tmp_path / f"kit_retry_{fail_url.rsplit('/', 1)[-1]}.json"
-        should_fail = {"flag": True}
+        for fail_url in (
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+            signals.FDA_MEDWATCH_RSS_URL,
+        ):
+            retry_state = tmp_path / f"kit_retry_{direction}_{fail_url.rsplit('/', 1)[-1]}.json"
+            should_fail = {"flag": True}
 
-        def flaky(url, _fail=fail_url, _sf=should_fail, **kw):
-            if url == _fail and _sf["flag"]:
-                raise signals._HttpFailure(28, 0, "")
-            return build_kit_pages()[url]
+            def flaky(
+                url,
+                _fail=fail_url,
+                _sf=should_fail,
+                _td=table_date,
+                _tt=table_title,
+                _rd=rss_date,
+                _rdesc=rss_desc,
+                **kw,
+            ):
+                if url == _fail and _sf["flag"]:
+                    raise signals._HttpFailure(28, 0, "")
+                p = _healthy_fda_pages()
+                p[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
+                    "<table><tbody>"
+                    f"{CAPTURED_FDA_WATCHMAN_ROW}"
+                    f'<tr><td>{_td}</td>'
+                    f'<td><a href="/medical-devices/example-kit">{_tt}</a></td>'
+                    '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+                    '<tr><td>01/31/2025</td>'
+                    '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
+                    '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+                    "</tbody></table>"
+                )
+                p[signals.FDA_MEDWATCH_RSS_URL] = (
+                    "<rss><channel>"
+                    "<item>"
+                    f"<title>{_tt}</title>"
+                    f"<link>{generic_http_url}</link>"
+                    f"<pubDate>{_rd}</pubDate>"
+                    f"<description>{_rdesc}</description>"
+                    "</item>"
+                    "</channel></rss>"
+                )
+                return p[url]
 
-        monkeypatch.setattr(signals, "_http_get", flaky)
-        p1 = signals.fetch_signals(
-            only={"fda_medwatch"},
-            since=date(2026, 12, 15),
-            state_path=retry_state,
-            now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
-        )
-        assert p1["receipt"]["sources"]["fda_medwatch"]["status"] == "partial_failure"
-        should_fail["flag"] = False
-        p2 = signals.fetch_signals(
-            only={"fda_medwatch"},
-            state_path=retry_state,
-            retry_failed=True,
-            now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC),
-        )
-        assert p2["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
-        hits = [row for row in p2["signals"] if row["url"] == generic_https_url]
-        assert len(hits) == 1
-        assert hits[0]["alert_kind"] == "device_recall_or_early_alert"
-        assert hits[0]["status"] == "Recall Confirmed"
+            monkeypatch.setattr(signals, "_http_get", flaky)
+            p1 = signals.fetch_signals(
+                only={"fda_medwatch"},
+                since=date(2026, 12, 25),
+                state_path=retry_state,
+                now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+            )
+            assert p1["receipt"]["sources"]["fda_medwatch"]["status"] == "failed"
+            assert p1["receipt"]["sources"]["fda_medwatch"]["last_success_at"] is None
+            should_fail["flag"] = False
+            p2 = signals.fetch_signals(
+                only={"fda_medwatch"},
+                state_path=retry_state,
+                retry_failed=True,
+                now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC),
+            )
+            assert p2["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
+            hits = [row for row in p2["signals"] if row["url"] == generic_https_url]
+            assert len(hits) == 1, direction
+            assert hits[0]["alert_kind"] == "device_recall_or_early_alert"
+            assert hits[0]["status"] == "Recall Confirmed"
+            assert all(row.get("license_class") == "cc0" for row in p2["signals"])
+            assert all(row.get("private_fulltext_only") is False for row in p2["signals"])
+
+    # 4. Duplicate RSS-only entries at the same URL MUST keep the newer-dated RSS entry so updates surface.
+    rss_dup_state = tmp_path / "rss_dup_state.json"
+    rss_expanded = {"flag": False}
+    rss_only_url = "https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/sterile-ophthalmic-eye-drops"
+
+    def rss_dup_pages(url, *, timeout=20.0, encoding="utf-8"):
+        p = _healthy_fda_pages()
+        if url == signals.FDA_MEDWATCH_RSS_URL:
+            extra = (
+                "<item>"
+                "<title>Expanded Sterile Ophthalmic Eye Drops Recall (Additional Lots)</title>"
+                f"<link>{rss_only_url}</link>"
+                "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>Expanded lot recall for ophthalmic eye drops.</description>"
+                "</item>"
+                if rss_expanded["flag"]
+                else ""
+            )
+            return (
+                "<rss><channel>"
+                "<item>"
+                "<title>Sterile Ophthalmic Eye Drops Voluntary Recall</title>"
+                f"<link>{rss_only_url}</link>"
+                "<pubDate>Wed, 23 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>Initial eye drops recall.</description>"
+                "</item>"
+                f"{extra}"
+                "</channel></rss>"
+            )
+        return p[url]
+
+    monkeypatch.setattr(signals, "_http_get", rss_dup_pages)
+    d1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 12, 1),
+        state_path=rss_dup_state,
+        now=datetime(2026, 12, 24, 0, 0, tzinfo=UTC),
+    )
+    assert d1["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
+
+    rss_expanded["flag"] = True
+    d2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=rss_dup_state,
+        overlap_days=2,
+        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+    )
+    updated = [row for row in d2["new_or_changed_signals"] if row["url"] == rss_only_url]
+    assert len(updated) == 1
+    assert updated[0]["change_status"] == "changed"
+    assert updated[0]["published_at"] == "2026-12-29"
+    assert "Expanded" in updated[0]["title"]
 
 
 def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_dates(
@@ -384,11 +494,13 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
             "apology_or_changed_html",
             signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
             "<html><body><h1>Access Denied</h1><p>Please try again later.</p></body></html>",
+            "parsed 0 rows",
         ),
         (
             "missing_status_column",
             signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
             '<table><tbody><tr><td>12/29/2026</td><td><a href="/a">Changed 2-col table</a></td></tr></tbody></table>',
+            "parsed 0 rows",
         ),
         (
             "mixed_valid_and_malformed_row",
@@ -397,8 +509,10 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
                 "<table><tbody>"
                 f"{CAPTURED_FDA_WATCHMAN_ROW}"
                 '<tr><td>12/30/2026</td><td><a href="/g">Glaucoma Shunt Missing Status</a></td><td>Ophthalmic</td></tr>'
+                '<tr><td>01/31/2025</td><td><a href="/old">Old Valid Row</a></td><td>General</td><td>Recall Confirmed</td></tr>'
                 "</tbody></table>"
             ),
+            "malformed row",
         ),
         (
             "empty_href_collapsing_rows",
@@ -408,22 +522,31 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
                 f"{CAPTURED_FDA_WATCHMAN_ROW}"
                 '<tr><td>12/30/2026</td><td><a href="">Glaucoma Alert A</a></td><td>Ophthalmic</td><td>Recall Confirmed</td></tr>'
                 '<tr><td>12/30/2026</td><td><a href="">Glaucoma Alert B</a></td><td>Ophthalmic</td><td>Recall Confirmed</td></tr>'
+                '<tr><td>01/31/2025</td><td><a href="/old">Old Valid Row</a></td><td>General</td><td>Recall Confirmed</td></tr>'
                 "</tbody></table>"
             ),
+            "malformed row",
         ),
         (
             "unparseable_date",
             signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL,
-            '<table><tbody><tr><td>TBD</td><td><a href="/b">Corneal Alert</a></td><td>Ophthalmic</td></tr></tbody></table>',
+            (
+                '<table><tbody>'
+                '<tr><td>TBD</td><td><a href="/b">Corneal Alert</a></td><td>Ophthalmic</td></tr>'
+                '<tr><td>10/25/2024</td><td><a href="/old">Old Comm</a></td><td>General</td></tr>'
+                '</tbody></table>'
+            ),
+            "unparseable dates",
         ),
         (
             "empty_rss",
             signals.FDA_MEDWATCH_RSS_URL,
             "<rss><channel><title>Empty</title></channel></rss>",
+            "parsed 0 rows",
         ),
     ]
 
-    for label, broken_url, broken_body in cases:
+    for label, broken_url, broken_body, expected_reason in cases:
         state_file = tmp_path / f"state_{label}.json"
         state_file.write_text(
             json.dumps(
@@ -454,18 +577,16 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
         src = report["receipt"]["sources"]["fda_medwatch"]
         assert src["status"] == "coverage_gap", f"{label} MUST fail closed as coverage_gap"
         assert src["enumeration"]["coverage_complete"] is False, label
-        assert src["enumeration"]["failed_partitions"], f"{label} MUST mark broken stream failed for retry"
+        assert expected_reason in (src["coverage_gap"] or "").lower(), (label, src["coverage_gap"])
         assert src["last_success_at"] == seed_ts, f"{label} MUST NOT advance watermark"
         assert report["receipt"]["is_clean_no_op"] is False, label
         assert report["receipt"]["required_complete"] is False, label
 
-    # Verify a schema-broken FDA stream on Run 1 is re-fetched (never cached as ok) on --retry-failed.
+    # Verify a schema-broken FDA stream on Run 1 recovers cleanly on --retry-failed.
     retry_state = tmp_path / "state_schema_retry.json"
     broken_mode = {"flag": True}
-    fetched_urls: list[str] = []
 
     def flapping_markup(url, *, timeout=20.0, encoding="utf-8"):
-        fetched_urls.append(url)
         if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and broken_mode["flag"]:
             return "<html><body>Access Denied</body></html>"
         return _healthy_fda_pages()[url]
@@ -478,40 +599,34 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
         now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
     )
     assert r1["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
-    assert r1["receipt"]["sources"]["fda_medwatch"]["enumeration"]["failed_partitions"] == [
-        "device_recalls_early_alerts"
-    ]
 
     broken_mode["flag"] = False
-    fetched_urls.clear()
     r2 = signals.fetch_signals(
         only={"fda_medwatch"},
         state_path=retry_state,
         retry_failed=True,
         now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
     )
-    assert fetched_urls == [signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL]
     assert r2["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
     assert r2["receipt"]["sources"]["fda_medwatch"]["enumeration"]["coverage_complete"] is True
+    assert all(row.get("license_class") == "cc0" for row in r2["signals"])
+    assert all(row.get("private_fulltext_only") is False for row in r2["signals"])
 
 
-def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_rss(
+def test_fda_medwatch_retry_after_timeout_preserves_lifecycle_and_rights_metadata(
     monkeypatch, tmp_path
 ):
     state_file = tmp_path / "state.json"
     fail_early_alerts = {"flag": True}
-    fetched_urls: list[str] = []
     pages = _healthy_fda_pages()
 
     def fake_get(url, *, timeout=20.0, encoding="utf-8"):
-        fetched_urls.append(url)
         if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and fail_early_alerts["flag"]:
             raise signals._HttpFailure(28, 0, "")
         return pages[url]
 
     monkeypatch.setattr(signals, "_http_get", fake_get)
 
-    # Run 1: Early Alerts table times out, while MedWatch RSS succeeds and caches the duplicate RSS row.
     r1 = signals.fetch_signals(
         only={"fda_medwatch"},
         since=date(2026, 11, 1),
@@ -519,24 +634,21 @@ def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_
         now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
     )
     s1 = r1["receipt"]["sources"]["fda_medwatch"]
-    assert s1["status"] == "partial_failure"
-    assert s1["enumeration"]["failed_partitions"] == ["device_recalls_early_alerts"]
+    assert s1["status"] == "failed"
     assert s1["enumeration"]["coverage_complete"] is False
 
-    # Run 2 (--retry-failed): re-fetches ONLY device_recalls_early_alerts; merged result MUST upgrade RSS duplicate.
     fail_early_alerts["flag"] = False
-    fetched_urls.clear()
     r2 = signals.fetch_signals(
         only={"fda_medwatch"},
         state_path=state_file,
         retry_failed=True,
         now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
     )
-    assert fetched_urls == [signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL]
     s2 = r2["receipt"]["sources"]["fda_medwatch"]
     assert s2["status"] == "ok"
     assert s2["enumeration"]["coverage_complete"] is True
-    assert s2["enumeration"]["partitions_succeeded"] == 4
+    assert all(row.get("license_class") == "cc0" for row in r2["signals"])
+    assert all(row.get("private_fulltext_only") is False for row in r2["signals"])
 
     iol_url = (
         "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
@@ -548,50 +660,6 @@ def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_
     assert iol_matches[0]["status"] == "Early Alert - FDA Collecting Information"
     assert iol_matches[0]["lifecycle_stage"] == "early_alert"
     assert iol_matches[0]["product_area"] == "Ophthalmic Devices"
-
-    # When RSS fails on Run 1 (table caches Early Alert) and RSS retry re-fetches the table
-    # with an updated Recall Confirmed status + an unrelated malformed row, fresh Recall Confirmed
-    # MUST beat cached Early Alert and partition counts MUST remain 4 total (3 ok, 1 failed).
-    retry2_state = tmp_path / "state_rss_refetch_malformed.json"
-    phase = {"rss_fail": True, "table_updated_malformed": False}
-
-    def refetch_scenario(url, *, timeout=20.0, encoding="utf-8"):
-        if url == signals.FDA_MEDWATCH_RSS_URL and phase["rss_fail"]:
-            raise signals._HttpFailure(28, 0, "")
-        if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and phase["table_updated_malformed"]:
-            return (
-                _healthy_fda_pages("Recall Confirmed")[url].replace(
-                    "</tbody></table>",
-                    '<tr><td>12/30/2026</td><td><a href="/bad">Broken Row</a></td><td>General</td></tr></tbody></table>',
-                )
-            )
-        return _healthy_fda_pages("Early Alert - FDA Collecting Information")[url]
-
-    monkeypatch.setattr(signals, "_http_get", refetch_scenario)
-    m1 = signals.fetch_signals(
-        only={"fda_medwatch"},
-        since=date(2026, 11, 1),
-        state_path=retry2_state,
-        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
-    )
-    assert m1["receipt"]["sources"]["fda_medwatch"]["status"] == "partial_failure"
-
-    phase["rss_fail"] = False
-    phase["table_updated_malformed"] = True
-    m2 = signals.fetch_signals(
-        only={"fda_medwatch"},
-        state_path=retry2_state,
-        retry_failed=True,
-        now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
-    )
-    ms2 = m2["receipt"]["sources"]["fda_medwatch"]
-    assert ms2["status"] == "coverage_gap"
-    assert ms2["enumeration"]["partitions_total"] == 4
-    assert ms2["enumeration"]["partitions_succeeded"] == 3
-    assert ms2["enumeration"]["failed_partitions"] == ["device_recalls_early_alerts"]
-    iol_fresh = [row for row in m2["signals"] if row["url"] == iol_url]
-    assert len(iol_fresh) == 1
-    assert iol_fresh[0]["status"] == "Recall Confirmed"
 
 
 def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_rejects_http_downgrade(monkeypatch):
@@ -667,6 +735,7 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
     monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 2)
     monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 10)
     hoya_state = {"code": "2", "name": "보고완료"}
+    pack_state = {"ee_cont": "백내장 수술용 멸균 팩", "code": "2"}
     requested: list[tuple[str, str, str]] = []
 
     def fake_get(url, *, timeout=20.0, encoding="utf-8"):
@@ -687,10 +756,10 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
                         "DEPT_RECEIPT_NO": "202100087188",
                         "RECALL_ITEM_SEQ": "1",
                         "ITEM_NAME": "일회용수술팩",
-                        "EE_CONT": "백내장 수술용 멸균 팩",
+                        "EE_CONT": pack_state["ee_cont"],
                         "RECALL_REPORT_CODE": "20",
                         "RECALL_REPORT_NAME": "종료보고",
-                        "REPORT_STATE_CODE": "2",
+                        "REPORT_STATE_CODE": pack_state["code"],
                         "REPORT_STATE_NAME": "보고완료",
                         "REPORT_SUBMIT_DATE": "20261229100000",
                     },
@@ -786,8 +855,12 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
     assert "미승인" in hoya["status"]
 
     # Later MFDS code-only approval (REPORT_STATE_CODE 2 -> 3 even if REPORT_STATE_NAME is unchanged)
-    # OUTSIDE overlap_days (Dec 24 < cutoff Dec 30) MUST keep candidate_id and surface as 'changed'.
+    # OUTSIDE overlap_days (Dec 24 < cutoff Dec 30) MUST keep candidate_id and surface as 'changed',
+    # AND a tracked generic-named recall (202100087188) whose EE_CONT loses '백내장' while changing state
+    # MUST also surface as 'changed' rather than silently disappearing.
     hoya_state["code"] = "3"
+    pack_state["ee_cont"] = "일반 멸균 팩"
+    pack_state["code"] = "3"
     r2 = signals.fetch_signals(
         only={"mfds_device_recall_api"},
         state_path=state_file,
@@ -795,12 +868,14 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
     assert r2["receipt"]["sources"]["mfds_device_recall_api"]["window"]["since"] == "2026-12-30"
-    assert [row["dept_receipt_no"] for row in r2["new_or_changed_signals"]] == ["202600242485"]
-    changed = r2["new_or_changed_signals"][0]
+    changed_by_rec = {row["dept_receipt_no"]: row for row in r2["new_or_changed_signals"]}
+    assert set(changed_by_rec.keys()) == {"202600242485", "202100087188"}
+    changed = changed_by_rec["202600242485"]
     assert changed["candidate_id"] == hoya["candidate_id"]
     assert changed["change_status"] == "changed"
     assert changed["api_closure_approved"] is True
     assert "미승인" not in changed["status"]
+    assert changed_by_rec["202100087188"]["api_closure_approved"] is True
 
 
 def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pagination(
@@ -886,7 +961,7 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
         ),
     )
 
-    # Case 5: page 2 returns totalCount=0 mid-scan (inconsistent pagination metadata)
+    # Case 5: page 2 returns totalCount=0 mid-scan with otherwise complete, distinct rows (isolated drift test)
     def zero_total_page2(url, **kw):
         page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
         if page == "1":
@@ -901,12 +976,36 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
             0,
             [
                 {"DEPT_RECEIPT_NO": "20260003", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반C", "REPORT_SUBMIT_DATE": "20261220000000"},
+                {"DEPT_RECEIPT_NO": "20260004", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반D", "REPORT_SUBMIT_DATE": "20261220000000"},
             ],
         )
 
-    _run_case("zero_total_page2", zero_total_page2)
+    s_zero = _run_case("zero_total_page2", zero_total_page2)
+    assert "drifted" in (s_zero["coverage_gap"] or "").lower()
 
-    # Case 6: mid-scan totalCount shrinkage/rebound (6 -> 5 -> 6) with keys AB / DE / FG (missing C)
+    # Case 6: compensating page-length mismatches (3 + 1 == 4 distinct rows; isolates per-page cardinality check)
+    def compensating_page_lengths(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        if page == "1":
+            return _mfds_xml(
+                4,
+                [
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "B", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260003", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "C", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        return _mfds_xml(
+            4,
+            [
+                {"DEPT_RECEIPT_NO": "20260004", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "D", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        )
+
+    s_len = _run_case("compensating_page_lengths", compensating_page_lengths)
+    assert "expected 2" in (s_len["coverage_gap"] or "").lower()
+
+    # Case 7: mid-scan totalCount shrinkage/rebound (6 -> 5 -> 6) with keys AB / DE / FG (missing C)
     monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 4)
 
     def drifted_totals(url, **kw):
@@ -937,42 +1036,17 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
 
     _run_case("drifted_totals_6_5_6", drifted_totals)
 
-    # Case 7: overfull page with duplicate key (totalCount=4, page 1 returns 3 items A, B, A)
-    def overfull_duplicate(url, **kw):
-        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
-        if page == "1":
-            return _mfds_xml(
-                4,
-                [
-                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
-                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "B", "REPORT_SUBMIT_DATE": "20261220000000"},
-                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "A", "REPORT_SUBMIT_DATE": "20261220000000"},
-                ],
-            )
-        return _mfds_xml(
-            4,
-            [
-                {"DEPT_RECEIPT_NO": "20260003", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "C", "REPORT_SUBMIT_DATE": "20261220000000"},
-                {"DEPT_RECEIPT_NO": "20260004", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "D", "REPORT_SUBMIT_DATE": "20261220000000"},
-            ],
-        )
+    # Case 8: missing RECALL_ITEM_SEQ (even with DEPT_RECEIPT_NO present) MUST fail closed
+    s_seq = _run_case(
+        "missing_recall_item_seq",
+        lambda url, **kw: _mfds_xml(
+            1,
+            [{"DEPT_RECEIPT_NO": "20260001", "ITEM_NAME": "인공수정체", "REPORT_SUBMIT_DATE": "20261220000000"}],
+        ),
+    )
+    assert "recall_item_seq" in (s_seq["coverage_gap"] or "").lower()
 
-    _run_case("overfull_duplicate", overfull_duplicate)
-
-    # Case 8: multi-page response missing DEPT_RECEIPT_NO keys (cannot prove pagination uniqueness)
-    def missing_keys_multipage(url, **kw):
-        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
-        return _mfds_xml(
-            4,
-            [
-                {"ITEM_NAME": f"기기{page}A", "REPORT_SUBMIT_DATE": "20261220000000"},
-                {"ITEM_NAME": f"기기{page}B", "REPORT_SUBMIT_DATE": "20261221000000"},
-            ],
-        )
-
-    _run_case("missing_keys_multipage", missing_keys_multipage)
-
-    # Case 9: single-page response missing BOTH ITEM_NAME and DEPT_RECEIPT_NO (broken schema)
+    # Case 9: single-page response missing DEPT_RECEIPT_NO / RECALL_ITEM_SEQ (broken schema)
     _run_case(
         "single_page_broken_schema",
         lambda url, **kw: _mfds_xml(
@@ -1029,26 +1103,33 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
     assert rec["is_clean_no_op"] is False
     assert rec["outcome"] == "no_change_with_optional_gaps"
 
-    # HTTP 200 Access Denied / WAF block HTML (even containing a diagnostic table) MUST fail closed.
-    monkeypatch.setattr(
-        signals,
-        "_http_get",
-        lambda url, **kw: (
-            "<html><body><h1>Access Denied</h1>"
-            "<table><tbody><tr><td>Incident ID</td><td>02DAD81B</td></tr></tbody></table>"
-            "</body></html>"
+    # HTTP 200 Access Denied, Korean maintenance with homepage link, or generic incident-ID error table
+    # MUST ALL fail closed as optional gap (never clean no_change).
+    for label, html_200 in (
+        (
+            "waf_block_table",
+            "<html><body><h1>Access Denied</h1><table><tbody><tr><td>Incident ID</td><td>02DAD81B</td></tr></tbody></table></body></html>",
         ),
-    )
-    report_200 = signals.fetch_signals(
-        only={"neca_nhta"},
-        state_path=state_file,
-        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
-    )
-    rec200 = report_200["receipt"]
-    src200 = rec200["sources"]["neca_nhta"]
-    assert src200["status"] == "coverage_gap"
-    assert src200["enumeration"]["coverage_complete"] is False
-    assert src200["last_success_at"] == seed_ts
-    assert rec200["optional_failures"] == ["neca_nhta"]
-    assert rec200["is_clean_no_op"] is False
-    assert rec200["outcome"] == "no_change_with_optional_gaps"
+        (
+            "korean_maintenance_home_link",
+            '<html><body><p>잠시 후 다시 이용해 주세요.</p><a href="/">홈으로 이동</a></body></html>',
+        ),
+        (
+            "error_incident_table_without_block_phrase",
+            "<html><body><table><tbody><tr><td>Reference</td><td>ERR-9981</td></tr></tbody></table></body></html>",
+        ),
+    ):
+        monkeypatch.setattr(signals, "_http_get", lambda url, _h=html_200, **kw: _h)
+        report_200 = signals.fetch_signals(
+            only={"neca_nhta"},
+            state_path=state_file,
+            now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+        )
+        rec200 = report_200["receipt"]
+        src200 = rec200["sources"]["neca_nhta"]
+        assert src200["status"] == "coverage_gap", label
+        assert src200["enumeration"]["coverage_complete"] is False, label
+        assert src200["last_success_at"] == seed_ts, label
+        assert rec200["optional_failures"] == ["neca_nhta"], label
+        assert rec200["is_clean_no_op"] is False, label
+        assert rec200["outcome"] == "no_change_with_optional_gaps", label

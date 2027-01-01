@@ -862,32 +862,6 @@ def _parse_fda_table_rows(
     return out, malformed
 
 
-def _parse_fda_device_recalls_early_alerts(
-    html: str, *, base_url: str = FDA_DEVICE_RECALLS_EARLY_ALERTS_URL
-) -> list[dict[str, Any]]:
-    rows, _ = _parse_fda_table_rows(
-        html,
-        base_url=base_url,
-        alert_kind="device_recall_or_early_alert",
-        min_cols=4,
-        require_status=True,
-    )
-    return rows
-
-
-def _parse_fda_safety_communications(
-    html: str, *, base_url: str, alert_kind: str
-) -> list[dict[str, Any]]:
-    rows, _ = _parse_fda_table_rows(
-        html,
-        base_url=base_url,
-        alert_kind=alert_kind,
-        min_cols=2,
-        require_status=False,
-    )
-    return rows
-
-
 def _parse_fda_medwatch_rss_checked(xml_text: str) -> tuple[list[dict[str, Any]], int]:
     root = ET.fromstring(xml_text)
     out: list[dict[str, Any]] = []
@@ -917,11 +891,6 @@ def _parse_fda_medwatch_rss_checked(xml_text: str) -> tuple[list[dict[str, Any]]
     return out, malformed
 
 
-def _parse_fda_medwatch_rss(xml_text: str) -> list[dict[str, Any]]:
-    rows, _ = _parse_fda_medwatch_rss_checked(xml_text)
-    return rows
-
-
 _FDA_STREAMS: tuple[tuple[str, str, bool], ...] = (
     ("device_recalls_early_alerts", FDA_DEVICE_RECALLS_EARLY_ALERTS_URL, True),
     ("device_safety_communications", FDA_DEVICE_SAFETY_COMMUNICATIONS_URL, True),
@@ -934,19 +903,18 @@ def _fetch_fda_medwatch(
     since: date,
     timeout: float,
     *,
-    only_partitions: set[str] | None = None,
     prev_seen_ids: set[str] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch distinct official FDA safety tables plus bounded MedWatch RSS (discovery supplement only)."""
+    """Atomically fetch all 4 correlated FDA streams (3 official tables + MedWatch RSS discovery feed).
+
+    Because RSS descriptions and publication dates correlate with generic-title table rows by canonical URL,
+    all 4 streams are fetched together as a single atomic unit so retries never lose correlation context.
+    """
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "date_range"
-    streams = (
-        [s for s in _FDA_STREAMS if s[0] in only_partitions]
-        if only_partitions is not None
-        else list(_FDA_STREAMS)
-    )
-    meta.partitions_total = len(_FDA_STREAMS)
+    meta.partitions_total = 1
+    meta.partitions_succeeded = 1
     meta.pages_fetched = 0
     meta.rows_scanned = 0
     seen_ids = prev_seen_ids or set()
@@ -954,14 +922,13 @@ def _fetch_fda_medwatch(
     parsed_by_part: list[tuple[str, bool, list[dict[str, Any]], int]] = []
     rss_context_by_url: dict[str, str] = {}
     rss_date_by_url: dict[str, date] = {}
-    fetched_part_ids: set[str] = set()
+    table_context_by_url: dict[str, str] = {}
+    table_date_by_url: dict[str, date] = {}
     failures: list[str] = []
     first_exc: Exception | None = None
     gaps: list[str] = []
 
-    def _fetch_stream(part_id: str, url: str, is_primary_table: bool) -> None:
-        nonlocal first_exc
-        fetched_part_ids.add(part_id)
+    for part_id, url, is_primary_table in _FDA_STREAMS:
         try:
             body = _http_get(url, timeout=timeout)
             meta.pages_fetched += 1
@@ -995,53 +962,45 @@ def _fetch_fda_medwatch(
             if first_exc is None:
                 first_exc = exc
             failures.append(f"{part_id}: {exc}")
-            meta.failed_partitions.append(part_id)
-            return
+            continue
 
         parsed_by_part.append((part_id, is_primary_table, parsed, malformed))
-        if part_id == "medwatch_rss":
-            for raw_row in parsed:
-                canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
-                if canon:
-                    ctx = " ".join(
-                        str(raw_row.get(k) or "") for k in ("title", "_description")
-                    )
-                    rss_context_by_url[canon] = (
-                        f"{rss_context_by_url[canon]} {ctx}"
-                        if canon in rss_context_by_url
-                        else ctx
-                    )
-                    rss_dt = _parse_fda_date(str(raw_row.get("published_at") or ""))
-                    if rss_dt is not None and (
-                        canon not in rss_date_by_url or rss_dt > rss_date_by_url[canon]
-                    ):
-                        rss_date_by_url[canon] = rss_dt
-
-    for part_id, url, is_primary_table in streams:
-        _fetch_stream(part_id, url, is_primary_table)
-
-    # On RSS-only partial retries, if RSS has any ophthalmic match, re-fetch omitted primary tables
-    # without relying on URL path prefixes so every correlated URL keeps authoritative table status.
-    if (
-        only_partitions is not None
-        and "medwatch_rss" in fetched_part_ids
-        and any(_matches(ctx, OPHTHO_EN_KEYWORDS) for ctx in rss_context_by_url.values())
-    ):
-        for part_id, url, is_primary_table in _FDA_STREAMS:
-            if is_primary_table and part_id not in fetched_part_ids:
-                _fetch_stream(part_id, url, is_primary_table)
+        for raw_row in parsed:
+            canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
+            if not canon:
+                continue
+            ctx = " ".join(
+                str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
+            )
+            dt_val = _parse_fda_date(str(raw_row.get("published_at") or ""))
+            if part_id == "medwatch_rss":
+                rss_context_by_url[canon] = (
+                    f"{rss_context_by_url[canon]} {ctx}" if canon in rss_context_by_url else ctx
+                )
+                if dt_val is not None and (
+                    canon not in rss_date_by_url or dt_val > rss_date_by_url[canon]
+                ):
+                    rss_date_by_url[canon] = dt_val
+            else:
+                table_context_by_url[canon] = (
+                    f"{table_context_by_url[canon]} {ctx}"
+                    if canon in table_context_by_url
+                    else ctx
+                )
+                if dt_val is not None and (
+                    canon not in table_date_by_url or dt_val > table_date_by_url[canon]
+                ):
+                    table_date_by_url[canon] = dt_val
 
     all_hits: list[dict[str, Any]] = []
     for part_id, is_primary_table, parsed, malformed in parsed_by_part:
         meta.rows_scanned += len(parsed)
         if not parsed:
             gaps.append(f"{part_id} parsed 0 rows (changed markup or blocked response)")
-            meta.failed_partitions.append(part_id)
             continue
 
         dated_rows = 0
         table_oldest: date | None = None
-        part_hits: list[dict[str, Any]] = []
 
         for raw_row in parsed:
             row_dt = _parse_fda_date(str(raw_row.get("published_at") or ""))
@@ -1056,54 +1015,46 @@ def _fetch_fda_medwatch(
             already_tracked = cid in seen_ids
 
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
-            extra_rss = rss_context_by_url.get(canon, "")
-            blob = " ".join(
-                str(raw_row.get(k) or "")
-                for k in ("title", "product_area", "_description")
-            )
-            if extra_rss:
-                blob = f"{blob} {extra_rss}"
-            hits = _matches(blob, OPHTHO_EN_KEYWORDS)
+            blob_parts = [
+                str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
+            ]
+            if canon in rss_context_by_url:
+                blob_parts.append(rss_context_by_url[canon])
+            if canon in table_context_by_url:
+                blob_parts.append(table_context_by_url[canon])
+            hits = _matches(" ".join(blob_parts), OPHTHO_EN_KEYWORDS)
             # Check previously tracked candidates before keyword/cutoff filtering so lifecycle transitions
             # remain visible even after RSS rollover or outside overlap_days.
             if not hits and not already_tracked:
                 continue
-            effective_dt = row_dt
-            if canon in rss_date_by_url:
-                rss_dt = rss_date_by_url[canon]
-                effective_dt = max(row_dt, rss_dt) if row_dt is not None else rss_dt
+
+            dates = [
+                d
+                for d in (row_dt, rss_date_by_url.get(canon), table_date_by_url.get(canon))
+                if d is not None
+            ]
+            effective_dt = max(dates) if dates else None
             if effective_dt is not None and effective_dt < since and not already_tracked:
                 continue
             if hits:
                 emitted["matched_keywords"] = hits[:5]
-            part_hits.append(emitted)
+            all_hits.append(emitted)
 
-        stream_gap = False
         if malformed:
-            stream_gap = True
             gaps.append(f"{part_id} had {malformed} malformed row(s)")
         if dated_rows < len(parsed):
-            stream_gap = True
             gaps.append(f"{part_id} unparseable dates ({dated_rows}/{len(parsed)} valid)")
         if is_primary_table and table_oldest is not None and since < table_oldest:
-            stream_gap = True
             gaps.append(
                 f"{part_id} oldest active row {table_oldest.isoformat()} > cutoff {since.isoformat()}"
             )
 
-        if stream_gap:
-            meta.failed_partitions.append(part_id)
-        else:
-            meta.succeeded_partitions.append(part_id)
-            meta.partial_by_partition[part_id] = part_hits
-        all_hits.extend(part_hits)
-
-    meta.partitions_succeeded = len(meta.succeeded_partitions)
     if failures:
-        if not meta.succeeded_partitions and first_exc is not None:
+        meta.partitions_succeeded = 0
+        meta.coverage_complete = False
+        if not parsed_by_part and first_exc is not None:
             raise first_exc
         meta.error = "; ".join(failures[:3])
-        meta.coverage_complete = False
     if gaps:
         meta.coverage_complete = False
         meta.coverage_gap = "fda_medwatch coverage/schema gap: " + "; ".join(gaps)
@@ -1393,7 +1344,7 @@ def _fetch_data_go_kr_page(
 
 
 def _parse_mfds_device_item(
-    item: ET.Element, endpoint: str
+    item: ET.Element, endpoint: str, *, seen_ids: set[str] | None = None
 ) -> tuple[date | None, dict[str, Any] | None]:
     pub_raw = next(
         (
@@ -1404,13 +1355,20 @@ def _parse_mfds_device_item(
         "",
     )
     parsed_pub = _parse_mfds_date(pub_raw)
-    blob = " ".join((el.text or "").strip() for el in item)
-    hits = _matches(blob, OPHTHO_KO_KEYWORDS)
-    if not hits:
-        return parsed_pub, None
-
     dept_receipt_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
     recall_item_seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip()
+    tracked_cid = (
+        f"mfds_device_recall_api:{dept_receipt_no}:{recall_item_seq}"
+        if dept_receipt_no and recall_item_seq
+        else ""
+    )
+    already_tracked = bool(seen_ids and tracked_cid and tracked_cid in seen_ids)
+
+    blob = " ".join((el.text or "").strip() for el in item)
+    hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+    if not hits and not already_tracked:
+        return parsed_pub, None
+
     title = next(
         (
             (item.findtext(tag) or "").strip()
@@ -1459,11 +1417,12 @@ def _parse_mfds_device_item(
             if dept_receipt_no
             else endpoint
         ),
-        "matched_keywords": hits[:5],
     }
-    if dept_receipt_no:
+    if hits:
+        row["matched_keywords"] = hits[:5]
+    if dept_receipt_no and recall_item_seq:
         row["dept_receipt_no"] = dept_receipt_no
-        row["recall_item_seq"] = recall_item_seq or "1"
+        row["recall_item_seq"] = recall_item_seq
     if status:
         row["status"] = status
     if recall_report_name or report_state_name or recall_report_code or report_state_code:
@@ -1536,11 +1495,10 @@ def _fetch_mfds_device_recalls(
 
     rows: list[dict[str, Any]] = []
     seen_item_keys: set[tuple[str, str]] = set()
-    missing_receipt_keys = 0
-    all_legacy_prduct_schema = True
+    missing_identity_keys = 0
 
     def _consume(page_idx: int, page_items: list[ET.Element]) -> None:
-        nonlocal missing_receipt_keys, all_legacy_prduct_schema
+        nonlocal missing_identity_keys
         expected_len = (
             page_size
             if page_idx < expected_pages
@@ -1553,33 +1511,13 @@ def _fetch_mfds_device_recalls(
             )
         meta.rows_scanned += len(page_items)
         for item in page_items:
-            if not (item.findtext("PRDUCT") or "").strip():
-                all_legacy_prduct_schema = False
             rec_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
-            if rec_no:
-                seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip() or "1"
+            seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip()
+            if rec_no and seq:
                 seen_item_keys.add((rec_no, seq))
             else:
-                missing_receipt_keys += 1
-                fallback_title = next(
-                    (
-                        (item.findtext(tag) or "").strip()
-                        for tag in ("ITEM_NAME", "PRDUCT", "MEA_CLASS_NAME", "RTRVL_RESN_CN")
-                        if item.findtext(tag)
-                    ),
-                    "",
-                )
-                fallback_pub = next(
-                    (
-                        (item.findtext(tag) or "").strip()
-                        for tag in ("REPORT_SUBMIT_DATE", "RECALL_COMMAND_DATE", "COMMAND_DATE")
-                        if item.findtext(tag)
-                    ),
-                    "",
-                )
-                if fallback_title or fallback_pub:
-                    seen_item_keys.add((fallback_title, fallback_pub))
-            parsed_pub, row = _parse_mfds_device_item(item, endpoint)
+                missing_identity_keys += 1
+            parsed_pub, row = _parse_mfds_device_item(item, endpoint, seen_ids=seen_ids)
             if parsed_pub is not None:
                 _record_date_bounds(meta, parsed_pub)
             if row is not None and (
@@ -1614,9 +1552,10 @@ def _fetch_mfds_device_recalls(
             f"mfds_device_recall_api scanned {meta.rows_scanned}/{total_count} rows "
             f"across {meta.pages_fetched} pages"
         )
-    if missing_receipt_keys and (expected_pages > 1 or not all_legacy_prduct_schema):
+    if missing_identity_keys:
         gaps.append(
-            f"mfds_device_recall_api missing DEPT_RECEIPT_NO on {missing_receipt_keys}/{meta.rows_scanned} rows"
+            f"mfds_device_recall_api missing DEPT_RECEIPT_NO/RECALL_ITEM_SEQ on "
+            f"{missing_identity_keys}/{meta.rows_scanned} rows"
         )
     if len(seen_item_keys) != meta.rows_scanned or len(seen_item_keys) != total_count:
         gaps.append(
@@ -1815,8 +1754,6 @@ def _fetch_hira_master(
 _COURT_PREC_QUERIES = (
     "백내장",
     "인공수정체",
-    "수정체",
-    "콘택트렌즈",
     "녹내장",
     "망막박리",
     "황반원공",
@@ -1842,8 +1779,6 @@ _AMBIGUOUS_COURT_QUERIES = frozenset({"안과의사", "안과의원", "안과병
 _SCOURT_MAJOR_QUERIES = (
     "백내장",
     "인공수정체",
-    "수정체",
-    "콘택트렌즈",
     "녹내장",
     "망막",
     "안내염",
@@ -2892,10 +2827,18 @@ def _fetch_nhis_copay(
     return out
 
 
+_NECA_BOARD_LINK_MARKERS = (
+    "/publicationservice/",
+    "/alarmservice/",
+    "/evlprstservice/",
+    "/nhta/",
+)
+
+
 def _fetch_neca_nhta(
     url: str, timeout: float, *, outcome: _SourceOutcome | None = None
 ) -> list[dict[str, Any]]:
-    """Fetch NECA NHTA board links while failing closed on HTTP 200 WAF/block pages."""
+    """Fetch NECA NHTA board links while failing closed on HTTP 200 block/maintenance/unrelated HTML."""
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "page_links"
     html = _http_get(url, timeout=timeout)
@@ -2905,22 +2848,35 @@ def _fetch_neca_nhta(
     text_low = soup.get_text(" ", strip=True).lower()
     blocked_marker = any(
         token in text_low
-        for token in ("access denied", "bad request", "request blocked", "서비스 이용이 제한", "비정상적인 접근")
+        for token in (
+            "access denied",
+            "bad request",
+            "request blocked",
+            "서비스 이용이 제한",
+            "비정상적인 접근",
+            "시스템 점검",
+            "서비스 점검",
+            "오류가 발생",
+        )
     )
-    if blocked_marker or (not rows and not anchors):
+    dated_table_rows = 0
+    for tr in rows:
+        tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
+        row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
+        if row_date is not None:
+            dated_table_rows += 1
+            _record_date_bounds(meta, row_date)
+    has_neca_board_links = any(
+        any(marker in str(a.get("href") or "").lower() for marker in _NECA_BOARD_LINK_MARKERS)
+        for a in anchors
+    )
+    if blocked_marker or (dated_table_rows == 0 and not has_neca_board_links):
         meta.coverage_complete = False
-        meta.coverage_gap = "neca_nhta returned blocked or unrecognized HTML (no board rows/links)"
+        meta.coverage_gap = "neca_nhta returned blocked, maintenance, or unrecognized HTML (no HTA board evidence)"
         return []
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
-    if rows:
-        meta.rows_scanned = len(rows)
-        for tr in rows:
-            tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
-            row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
-            _record_date_bounds(meta, row_date)
-    else:
-        meta.rows_scanned = len(anchors)
+    meta.rows_scanned = len(rows) if rows else len(anchors)
     for a in anchors:
         text = _clean_board_title(a.get_text(" ", strip=True))
         if len(text) < 4:
@@ -2969,7 +2925,6 @@ def _fetch_one_source(
             items = _fetch_fda_medwatch(
                 cutoff,
                 timeout,
-                only_partitions=only_partitions,
                 prev_seen_ids=prev_seen_ids,
                 outcome=meta,
             )
@@ -3198,11 +3153,18 @@ def _deduplicate_partition_rows(rows: list[dict[str, Any]]) -> list[dict[str, An
                 set(existing.get("matched_keywords") or [])
                 | set(row.get("matched_keywords") or [])
             )
-            # Prefer structured FDA table rows over bounded MedWatch RSS duplicates even across partial retries.
-            if (
-                existing.get("alert_kind") == "medwatch_rss"
-                and row.get("alert_kind") not in {None, "", "medwatch_rss"}
-            ):
+            # Prefer structured FDA table rows over bounded MedWatch RSS duplicates;
+            # when both are RSS entries at the same URL, keep the newer-dated RSS entry.
+            replace = False
+            if existing.get("alert_kind") == "medwatch_rss":
+                if row.get("alert_kind") not in {None, "", "medwatch_rss"}:
+                    replace = True
+                elif row.get("alert_kind") == "medwatch_rss":
+                    old_dt = _parse_fda_date(str(existing.get("published_at") or ""))
+                    new_dt = _parse_fda_date(str(row.get("published_at") or ""))
+                    if new_dt is not None and (old_dt is None or new_dt > old_dt):
+                        replace = True
+            if replace:
                 upgraded = dict(row)
                 if kws:
                     upgraded["matched_keywords"] = kws
@@ -3436,6 +3398,9 @@ def fetch_signals(
             for part_rows in merged_by_part.values():
                 merged_rows.extend(part_rows)
             items = _deduplicate_partition_rows(merged_rows)
+            for item in items:
+                item.setdefault("license_class", spec.license_class)
+                item.setdefault("private_fulltext_only", spec.private_fulltext_only)
             if not still_failed and not meta.coverage_gap:
                 meta.error = None
                 meta.coverage_complete = True

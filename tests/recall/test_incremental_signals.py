@@ -722,7 +722,7 @@ def test_mfds_same_title_different_dates_keep_distinct_identities_and_reach_no_c
     state_file = tmp_path / "state.json"
 
     r1 = signals.fetch_signals(
-        only={"mfds_device_recall_api"},
+        only={"mfds_drug_recall_api"},
         since=date(2026, 12, 1),
         state_path=state_file,
         now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
@@ -733,7 +733,7 @@ def test_mfds_same_title_different_dates_keep_distinct_identities_and_reach_no_c
 
     # Identical repeat run MUST classify as clean no-op rather than flapping 'changed'.
     r2 = signals.fetch_signals(
-        only={"mfds_device_recall_api"},
+        only={"mfds_drug_recall_api"},
         since=date(2026, 12, 1),
         state_path=state_file,
         now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
