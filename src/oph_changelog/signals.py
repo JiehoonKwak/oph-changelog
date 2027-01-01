@@ -2216,7 +2216,7 @@ _NECA_DOWNLOAD_EXTS: tuple[str, ...] = (
     ".pptx",
     ".zip",
 )
-_NECA_BLOCK_MARKERS: tuple[str, ...] = (
+_NECA_HARD_BLOCK_MARKERS: tuple[str, ...] = (
     "access denied",
     "request blocked",
     "400 bad request",
@@ -2230,10 +2230,12 @@ _NECA_BLOCK_MARKERS: tuple[str, ...] = (
     "웹방화벽",
     "접근이 차단",
     "접근이 거부",
-    "서비스 점검",
-    "시스템 점검",
     "페이지를 찾을 수 없",
     "요청하신 페이지",
+)
+_NECA_MAINTENANCE_MARKERS: tuple[str, ...] = (
+    "서비스 점검",
+    "시스템 점검",
 )
 
 
@@ -2272,9 +2274,9 @@ def _fetch_neca_nhta(
     Validation and extraction share the same per-row contract: a row is accepted only when it has both
     a parseable publication date (outside the title cell) and a usable detail <a href> under
     /publicationservice/pblcnmdltchevl/ (excluding listing, directory, and download/file links).
-    Recognized HTA rows or dated interactive rows without an extractable detail link fail closed as a
-    coverage_gap so the checkpoint watermark never advances over unreadable content, while unrelated
-    announcement links in the same table are excluded.
+    Recognized HTA rows or dated interactive/download-only rows without an extractable detail link
+    fail closed as a coverage_gap so the checkpoint watermark never advances over unreadable content,
+    while unrelated announcement links in the same table are excluded.
     """
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "page_links"
@@ -2283,21 +2285,26 @@ def _fetch_neca_nhta(
 
     html = _http_get(url, timeout=timeout)
     soup = BeautifulSoup(html, "html.parser")
-    # Inspect page chrome outside data tables so document-level error/WAF/maintenance pages fail
-    # closed even if they retain a diagnostic or cached table, without letting an unrelated
-    # maintenance announcement row inside a valid table block real reports.
+    # Hard HTTP/WAF error banners fail closed anywhere in visible document text (including tables),
+    # while maintenance phrases are checked only in page chrome outside <table> so an unrelated
+    # maintenance notice row inside a mixed board does not reject valid reports.
+    doc_parts: list[str] = []
     chrome_parts: list[str] = []
     for node in soup.find_all(string=True):
         parent = node.parent
         if parent is not None and parent.name in {"script", "style"}:
             continue
-        if parent is not None and (parent.name == "table" or parent.find_parent("table") is not None):
-            continue
         text = str(node).strip()
-        if text:
+        if not text:
+            continue
+        doc_parts.append(text)
+        if parent is None or (parent.name != "table" and parent.find_parent("table") is None):
             chrome_parts.append(text)
+    doc_text = " ".join(" ".join(doc_parts).split()).lower()
     chrome_text = " ".join(" ".join(chrome_parts).split()).lower()
-    if any(marker in chrome_text for marker in _NECA_BLOCK_MARKERS):
+    if any(marker in doc_text for marker in _NECA_HARD_BLOCK_MARKERS) or any(
+        marker in chrome_text for marker in _NECA_MAINTENANCE_MARKERS
+    ):
         meta.coverage_complete = False
         meta.coverage_gap = "neca_nhta returned HTTP 200 block, error, or maintenance page"
         return []
@@ -2323,7 +2330,9 @@ def _fetch_neca_nhta(
         has_hta_id = hta_match is not None
 
         qualifying_links: list[tuple[str, str, Any]] = []
+        unrelated_page_anchor_ids: set[int] = set()
         has_report_path_link = False
+        has_download_link = False
         has_broken_link = False
 
         for a in tr.find_all("a"):
@@ -2343,20 +2352,31 @@ def _fetch_neca_nhta(
                 continue
             host = parsed.netloc.lower()
             path_low = parsed.path.lower()
-            if host == listing_host and path_low.startswith(_NECA_REPORT_PATH_PREFIX):
-                path_trimmed = parsed.path.rstrip("/").lower()
-                if path_trimmed in {listing_path, _NECA_REPORT_PATH_PREFIX.rstrip("/")}:
-                    continue
+            in_report_path = host == listing_host and path_low.startswith(_NECA_REPORT_PATH_PREFIX)
+            path_trimmed = parsed.path.rstrip("/").lower()
+            if in_report_path and path_trimmed in {listing_path, _NECA_REPORT_PATH_PREFIX.rstrip("/")}:
+                continue
+            if _is_neca_download_link(a, path_low):
+                has_download_link = True
+                if in_report_path:
+                    has_report_path_link = True
+                continue
+            if in_report_path:
                 has_report_path_link = True
-                if _is_neca_download_link(a, path_low):
-                    continue
                 norm_url = urllib.parse.urlunsplit(("https", host, parsed.path, parsed.query, ""))
                 title = _clean_board_title(a.get_text(" ", strip=True))
                 if len(title) >= 2:
                     qualifying_links.append((norm_url, title, a.find_parent("td")))
+            else:
+                unrelated_page_anchor_ids.add(id(a))
 
-        has_interactive_trigger = (
-            tr.find("button") is not None or tr.find(attrs={"onclick": True}) is not None
+        has_report_interactive_trigger = (
+            tr.has_attr("onclick")
+            or tr.find("button") is not None
+            or any(
+                id(el) not in unrelated_page_anchor_ids
+                for el in tr.find_all(attrs={"onclick": True})
+            )
         )
 
         if qualifying_links:
@@ -2389,7 +2409,14 @@ def _fetch_neca_nhta(
             if (
                 has_hta_id
                 or has_report_path_link
-                or (row_date is not None and (has_interactive_trigger or has_broken_link))
+                or (
+                    row_date is not None
+                    and (
+                        has_report_interactive_trigger
+                        or has_broken_link
+                        or (has_download_link and not unrelated_page_anchor_ids)
+                    )
+                )
             ):
                 malformed_report_rows += 1
 

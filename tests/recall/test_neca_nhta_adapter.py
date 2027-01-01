@@ -153,6 +153,20 @@ def test_neca_nhta_fails_closed_on_unextractable_rows_even_with_valid_neighbor(
             "<td>2026.12.28</td></tr>"),
         ),
         (
+            "seq_row_level_onclick",
+            (
+                '<tr onclick="fnView(128)"><td>128</td><td>망막 검사</td><td>2026.12.28</td></tr>'
+            ),
+        ),
+        (
+            "seq_outside_prefix_download_only",
+            (
+                "<tr><td>128</td>"
+                '<td><a download href="/common/fileDown.do?fileId=128">다운로드</a></td>'
+                "<td>2026.12.28</td></tr>"
+            ),
+        ),
+        (
             "undated_report_with_date_only_in_title",
             ("<tr><td>HTA-2026-406</td>"
             '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpView.do?seq=406">'
@@ -194,7 +208,8 @@ def test_neca_nhta_excludes_unrelated_announcement_rows_including_maintenance_no
         "</tr>"
         "<tr>"
         "<td>공지</td>"
-        '<td><a href="/alarmservice/noticeView.do?seq=32">시스템 점검 안내</a></td>'
+        '<td><a href="/alarmservice/noticeView.do?seq=32" onclick="return openNotice(32)">'
+        "시스템 점검 안내</a></td>"
         "<td>2026.12.28</td>"
         "</tr>"
         "<tr>"
@@ -229,6 +244,16 @@ def test_neca_nhta_rejects_http_200_block_maintenance_error_and_unrelated_boards
             ("<html><head><title>404 Not Found</title></head><body>"
             "<h1>요청하신 페이지를 찾을 수 없습니다.</h1>"
             f"<table><tbody>{_VALID_NEIGHBOR_ROW}</tbody></table></body></html>"),
+            "block, error, or maintenance",
+        ),
+        # Error banner rendered inside <table> alongside a valid report row MUST still fail closed.
+        (
+            "table_inline_access_denied_with_valid_neighbor",
+            (
+                "<table><tbody>"
+                '<tr><td colspan="3">Access Denied</td></tr>'
+                f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
+            ),
             "block, error, or maintenance",
         ),
         # Access Denied page WITH a diagnostic table
