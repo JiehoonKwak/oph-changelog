@@ -2202,7 +2202,20 @@ def _fetch_nhis_copay(
 
 
 _NECA_HTA_ID_RE = re.compile(r"\bHTA-\d{4}-\d+\b", re.IGNORECASE)
+_NECA_EXACT_DATE_RE = re.compile(r"^\s*20\d{2}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{1,2}\s*$")
 _NECA_REPORT_PATH_PREFIX = "/publicationservice/pblcnmdltchevl/"
+_NECA_DOWNLOAD_EXTS: tuple[str, ...] = (
+    ".pdf",
+    ".hwp",
+    ".hwpx",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".zip",
+)
 _NECA_BLOCK_MARKERS: tuple[str, ...] = (
     "access denied",
     "request blocked",
@@ -2224,6 +2237,29 @@ _NECA_BLOCK_MARKERS: tuple[str, ...] = (
 )
 
 
+def _is_neca_download_link(anchor: Any, path_low: str) -> bool:
+    if anchor.has_attr("download"):
+        return True
+    if any(tok in path_low for tok in ("download", "filedown", "attach", "fileview")):
+        return True
+    return path_low.endswith(_NECA_DOWNLOAD_EXTS)
+
+
+def _extract_neca_row_date(tds: list[Any], detail_td: Any | None) -> date | None:
+    """Extract the publication date from row cells without letting dates in the title override it."""
+    non_title_tds = [td for td in tds if td is not detail_td] if len(tds) > 1 else tds
+    # Prefer a dedicated date-only cell (right-to-left), then any non-title cell containing a date.
+    for td in reversed(non_title_tds):
+        cell_text = " ".join(td.get_text(" ", strip=True).split())
+        if _NECA_EXACT_DATE_RE.match(cell_text) and (dt := _extract_first_date(cell_text)):
+            return dt
+    for td in reversed(non_title_tds):
+        cell_text = " ".join(td.get_text(" ", strip=True).split())
+        if dt := _extract_first_date(cell_text):
+            return dt
+    return None
+
+
 def _fetch_neca_nhta(
     url: str,
     since: date,
@@ -2234,10 +2270,11 @@ def _fetch_neca_nhta(
     """Single-pass row-level validation and extraction for NECA HTA report listings.
 
     Validation and extraction share the same per-row contract: a row is accepted only when it has both
-    a parseable date and a usable detail <a href> under /publicationservice/pblcnmdltchevl/ (distinct
-    from the listing URL). Recognized HTA rows or dated interactive rows without an extractable detail
-    link fail closed as a coverage_gap so the checkpoint watermark never advances over unreadable content,
-    while unrelated announcement links in the same table are excluded.
+    a parseable publication date (outside the title cell) and a usable detail <a href> under
+    /publicationservice/pblcnmdltchevl/ (excluding listing, directory, and download/file links).
+    Recognized HTA rows or dated interactive rows without an extractable detail link fail closed as a
+    coverage_gap so the checkpoint watermark never advances over unreadable content, while unrelated
+    announcement links in the same table are excluded.
     """
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "page_links"
@@ -2246,8 +2283,21 @@ def _fetch_neca_nhta(
 
     html = _http_get(url, timeout=timeout)
     soup = BeautifulSoup(html, "html.parser")
-    page_text = " ".join(soup.get_text(" ", strip=True).split()).lower()
-    if any(marker in page_text for marker in _NECA_BLOCK_MARKERS):
+    # Inspect page chrome outside data tables so document-level error/WAF/maintenance pages fail
+    # closed even if they retain a diagnostic or cached table, without letting an unrelated
+    # maintenance announcement row inside a valid table block real reports.
+    chrome_parts: list[str] = []
+    for node in soup.find_all(string=True):
+        parent = node.parent
+        if parent is not None and parent.name in {"script", "style"}:
+            continue
+        if parent is not None and (parent.name == "table" or parent.find_parent("table") is not None):
+            continue
+        text = str(node).strip()
+        if text:
+            chrome_parts.append(text)
+    chrome_text = " ".join(" ".join(chrome_parts).split()).lower()
+    if any(marker in chrome_text for marker in _NECA_BLOCK_MARKERS):
         meta.coverage_complete = False
         meta.coverage_gap = "neca_nhta returned HTTP 200 block, error, or maintenance page"
         return []
@@ -2269,26 +2319,25 @@ def _fetch_neca_nhta(
             continue
 
         row_text = " ".join(tr.get_text(" ", strip=True).split())
-        row_date = _extract_first_date(row_text)
         hta_match = _NECA_HTA_ID_RE.search(row_text)
         has_hta_id = hta_match is not None
 
-        qualifying_links: list[tuple[str, str]] = []
+        qualifying_links: list[tuple[str, str, Any]] = []
         has_report_path_link = False
-        has_unrelated_http_link = False
         has_broken_link = False
 
-        for a in tr.find_all("a", href=True):
-            raw_href = str(a.get("href") or "").strip()
-            low_href = raw_href.lower()
+        for a in tr.find_all("a"):
+            raw_href = a.get("href")
+            href_str = str(raw_href).strip() if raw_href is not None else ""
+            low_href = href_str.lower()
             if (
-                not raw_href
-                or raw_href.startswith("#")
+                not href_str
+                or href_str.startswith("#")
                 or low_href.startswith(("javascript:", "mailto:", "tel:"))
             ):
                 has_broken_link = True
                 continue
-            resolved = urllib.parse.urljoin(url, raw_href)
+            resolved = urllib.parse.urljoin(url, href_str)
             parsed = urllib.parse.urlsplit(resolved)
             if parsed.scheme.lower() not in {"http", "https"}:
                 continue
@@ -2299,21 +2348,24 @@ def _fetch_neca_nhta(
                 if path_trimmed in {listing_path, _NECA_REPORT_PATH_PREFIX.rstrip("/")}:
                     continue
                 has_report_path_link = True
-                if any(tok in path_low for tok in ("download", "filedown", "attach")):
+                if _is_neca_download_link(a, path_low):
                     continue
-                scheme = "https" if host == listing_host else parsed.scheme.lower()
-                norm_url = urllib.parse.urlunsplit((scheme, host, parsed.path, parsed.query, ""))
+                norm_url = urllib.parse.urlunsplit(("https", host, parsed.path, parsed.query, ""))
                 title = _clean_board_title(a.get_text(" ", strip=True))
                 if len(title) >= 2:
-                    qualifying_links.append((norm_url, title))
-            else:
-                has_unrelated_http_link = True
+                    qualifying_links.append((norm_url, title, a.find_parent("td")))
 
-        has_button = tr.find("button") is not None
+        has_interactive_trigger = (
+            tr.find("button") is not None or tr.find(attrs={"onclick": True}) is not None
+        )
 
-        if row_date is not None and qualifying_links:
+        if qualifying_links:
             qualifying_links.sort(key=lambda item: -len(item[1]))
-            detail_url, title = qualifying_links[0]
+            detail_url, title, detail_td = qualifying_links[0]
+            row_date = _extract_neca_row_date(tds, detail_td)
+            if row_date is None:
+                malformed_report_rows += 1
+                continue
             recognized_rows += 1
             _record_date_bounds(meta, row_date)
             if row_date < since or detail_url in seen_urls:
@@ -2332,16 +2384,14 @@ def _fetch_neca_nhta(
             if hta_match is not None:
                 item["report_no"] = hta_match.group(0).upper()
             out.append(item)
-        elif (
-            has_hta_id
-            or has_report_path_link
-            or (
-                row_date is not None
-                and (has_button or has_broken_link)
-                and not has_unrelated_http_link
-            )
-        ):
-            malformed_report_rows += 1
+        else:
+            row_date = _extract_neca_row_date(tds, None)
+            if (
+                has_hta_id
+                or has_report_path_link
+                or (row_date is not None and (has_interactive_trigger or has_broken_link))
+            ):
+                malformed_report_rows += 1
 
     meta.rows_scanned = recognized_rows
     if malformed_report_rows:
