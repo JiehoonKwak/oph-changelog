@@ -403,7 +403,11 @@ def test_required_vs_optional_failure_classification_and_cli_fail_on_error(
             fetched_sids.append("neca_nhta")
             if fail_mode["neca_nhta"]:
                 raise signals._HttpFailure(56, 0, "")
-            return '<a href="/nhta/1">일반 공지</a>'
+            return (
+                "<table><tbody><tr><td>HTA-2026-27</td>"
+                '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpView.do?seq=1">일반 평가보고서</a></td>'
+                "<td>2026.11.27</td></tr></tbody></table>"
+            )
         raise AssertionError(f"unexpected URL {url}")
 
     monkeypatch.setattr(signals, "_http_get", fake_get)

@@ -2828,20 +2828,18 @@ def _fetch_nhis_copay(
 
 
 _NECA_REPORT_ID_RE = re.compile(r"\bHTA-\d{4}-\d+\b", re.IGNORECASE)
-_NECA_DETAIL_PATH_PREFIXES = ("/publicationservice/", "/alarmservice/", "/evlprstservice/", "/nhta/")
-_NECA_LEGACY_ITEM_LINK_RE = re.compile(r"/nhta/\d+(?:\?|$)")
+_NECA_REPORT_PATH_PREFIX = "/publicationservice/pblcnmdltchevl/"
 
 
 def _fetch_neca_nhta(
     url: str, timeout: float, *, outcome: _SourceOutcome | None = None
 ) -> list[dict[str, Any]]:
-    """Fetch NECA NHTA board links while failing closed on HTTP 200 block/404/maintenance/unrelated HTML."""
+    """Fetch NECA HTA report list while failing closed on HTTP 200 block/404/maintenance/unrelated HTML."""
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "page_links"
     html = _http_get(url, timeout=timeout)
     soup = BeautifulSoup(html, "html.parser")
     rows = soup.select("table tbody tr")
-    anchors = soup.find_all("a", href=True)
     text_low = soup.get_text(" ", strip=True).lower()
     blocked_marker = any(
         token in text_low
@@ -2850,8 +2848,9 @@ def _fetch_neca_nhta(
             "bad request",
             "request blocked",
             "page not found",
-            "not found",
-            "404",
+            "404 not found",
+            "http 404",
+            "error 404",
             "찾을 수 없",
             "존재하지 않는 페이지",
             "서비스 이용이 제한",
@@ -2875,48 +2874,44 @@ def _fetch_neca_nhta(
             if str(a.get("href") or "").strip()
             and not str(a.get("href") or "").strip().startswith("#")
         ]
-        has_neca_detail_link = any(
+        has_report_detail_link = any(
             link
             and link != listing_norm
-            and any(p in urllib.parse.urlsplit(link).path.lower() for p in _NECA_DETAIL_PATH_PREFIXES)
+            and urllib.parse.urlsplit(link).path.lower().startswith(_NECA_REPORT_PATH_PREFIX)
             for link in row_links
         )
-        if row_date is not None and (_NECA_REPORT_ID_RE.search(row_text) or has_neca_detail_link):
+        if row_date is not None and (_NECA_REPORT_ID_RE.search(row_text) or has_report_detail_link):
             recognized_report_rows += 1
-    has_legacy_item_links = any(
-        _NECA_LEGACY_ITEM_LINK_RE.search(str(a.get("href") or "")) for a in anchors
-    )
-    if blocked_marker or (recognized_report_rows == 0 and not has_legacy_item_links):
+    if blocked_marker or recognized_report_rows == 0:
         meta.coverage_complete = False
         meta.coverage_gap = "neca_nhta returned blocked, maintenance, or unrecognized HTML (no HTA report-list evidence)"
         return []
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
-    meta.rows_scanned = len(rows) if rows else len(anchors)
-    for a in anchors:
-        text = _clean_board_title(a.get_text(" ", strip=True))
-        if len(text) < 4:
-            continue
-        hits = _matches(text, OPHTHO_KO_KEYWORDS)
-        if not hits:
-            continue
-        href = urllib.parse.urljoin(url, str(a["href"]))
-        if href in seen:
-            continue
-        seen.add(href)
-        item: dict[str, Any] = {
-            "source_id": "neca_nhta",
-            "title": text[:200],
-            "url": href,
-            "matched_keywords": hits[:5],
-        }
-        tr = a.find_parent("tr")
-        if tr is not None:
+    meta.rows_scanned = len(rows)
+    for tr in rows:
+        for a in tr.find_all("a", href=True):
+            text = _clean_board_title(a.get_text(" ", strip=True))
+            if len(text) < 4:
+                continue
+            hits = _matches(text, OPHTHO_KO_KEYWORDS)
+            if not hits:
+                continue
+            href = urllib.parse.urljoin(url, str(a["href"]))
+            if href in seen:
+                continue
+            seen.add(href)
+            item: dict[str, Any] = {
+                "source_id": "neca_nhta",
+                "title": text[:200],
+                "url": href,
+                "matched_keywords": hits[:5],
+            }
             tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
             row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
             if row_date:
                 item["published_at"] = row_date.isoformat()
-        out.append(item)
+            out.append(item)
     return out
 
 

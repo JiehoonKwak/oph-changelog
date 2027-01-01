@@ -1125,6 +1125,14 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
                 '신의료기술평가보고서</a></nav><p>요청하신 페이지를 찾을 수 없습니다.</p></body></html>'
             ),
         ),
+        (
+            "unrelated_alarmservice_board_row",
+            (
+                '<html><body><table><tbody><tr><td>2026-12-20</td>'
+                '<td><a href="/alarmservice/noticeView.do?seq=32">홈페이지 이용 안내</a></td>'
+                '</tr></tbody></table></body></html>'
+            ),
+        ),
     ):
         monkeypatch.setattr(signals, "_http_get", lambda url, _h=html_200, **kw: _h)
         report_200 = signals.fetch_signals(
@@ -1140,3 +1148,23 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
         assert rec200["optional_failures"] == ["neca_nhta"], label
         assert rec200["is_clean_no_op"] is False, label
         assert rec200["outcome"] == "no_change_with_optional_gaps", label
+
+    # Legitimate HTA report row numbered HTA-2026-404 MUST NOT be falsely rejected by HTTP 404 detection.
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: (
+            "<table><tbody><tr><td>HTA-2026-404</td>"
+            '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpView.do?seq=404">'
+            "망막 인공지능 영상 보조진단 신의료기술평가보고서</a></td>"
+            "<td>2026.12.28</td></tr></tbody></table>"
+        ),
+    )
+    report_404_id = signals.fetch_signals(
+        only={"neca_nhta"},
+        state_path=state_file,
+        now=datetime(2027, 1, 2, 0, 5, tzinfo=UTC),
+    )
+    assert report_404_id["receipt"]["sources"]["neca_nhta"]["status"] == "ok"
+    assert len(report_404_id["signals"]) == 1
+    assert "망막" in report_404_id["signals"][0]["title"]
