@@ -930,13 +930,6 @@ _FDA_STREAMS: tuple[tuple[str, str, bool], ...] = (
 )
 
 
-_FDA_TABLE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("device_recalls_early_alerts", "/medical-devices/medical-device-recalls-and-early-alerts/"),
-    ("device_safety_communications", "/medical-devices/safety-communications/"),
-    ("drug_safety_communications", "/drugs/drug-safety-communications/"),
-)
-
-
 def _fetch_fda_medwatch(
     since: date,
     timeout: float,
@@ -948,7 +941,6 @@ def _fetch_fda_medwatch(
     """Fetch distinct official FDA safety tables plus bounded MedWatch RSS (discovery supplement only)."""
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "date_range"
-    stream_map = {part_id: (url, is_primary) for part_id, url, is_primary in _FDA_STREAMS}
     streams = (
         [s for s in _FDA_STREAMS if s[0] in only_partitions]
         if only_partitions is not None
@@ -961,6 +953,7 @@ def _fetch_fda_medwatch(
 
     parsed_by_part: list[tuple[str, bool, list[dict[str, Any]], int]] = []
     rss_context_by_url: dict[str, str] = {}
+    rss_date_by_url: dict[str, date] = {}
     fetched_part_ids: set[str] = set()
     failures: list[str] = []
     first_exc: Exception | None = None
@@ -1013,24 +1006,25 @@ def _fetch_fda_medwatch(
                     rss_context_by_url[canon] = " ".join(
                         str(raw_row.get(k) or "") for k in ("title", "_description")
                     )
+                    rss_dt = _parse_fda_date(str(raw_row.get("published_at") or ""))
+                    if rss_dt is not None and (
+                        canon not in rss_date_by_url or rss_dt > rss_date_by_url[canon]
+                    ):
+                        rss_date_by_url[canon] = rss_dt
 
     for part_id, url, is_primary_table in streams:
         _fetch_stream(part_id, url, is_primary_table)
 
-    # On RSS-only partial retries, correlate any newly matched ophthalmic RSS URL back to its primary table
-    # so authoritative table lifecycle status (e.g. Recall Confirmed) is never lost to RSS-only metadata.
-    if only_partitions is not None and "medwatch_rss" in fetched_part_ids:
-        needed_tables: set[str] = set()
-        for canon_url, ctx in rss_context_by_url.items():
-            if not _matches(ctx, OPHTHO_EN_KEYWORDS):
-                continue
-            path = urllib.parse.urlsplit(canon_url).path
-            for table_part_id, prefix in _FDA_TABLE_PATH_PREFIXES:
-                if path.startswith(prefix) and table_part_id not in fetched_part_ids:
-                    needed_tables.add(table_part_id)
-        for table_part_id in sorted(needed_tables):
-            t_url, t_primary = stream_map[table_part_id]
-            _fetch_stream(table_part_id, t_url, t_primary)
+    # On RSS-only partial retries, if RSS has any ophthalmic match, re-fetch omitted primary tables
+    # without relying on URL path prefixes so every correlated URL keeps authoritative table status.
+    if (
+        only_partitions is not None
+        and "medwatch_rss" in fetched_part_ids
+        and any(_matches(ctx, OPHTHO_EN_KEYWORDS) for ctx in rss_context_by_url.values())
+    ):
+        for part_id, url, is_primary_table in _FDA_STREAMS:
+            if is_primary_table and part_id not in fetched_part_ids:
+                _fetch_stream(part_id, url, is_primary_table)
 
     all_hits: list[dict[str, Any]] = []
     for part_id, is_primary_table, parsed, malformed in parsed_by_part:
@@ -1069,7 +1063,11 @@ def _fetch_fda_medwatch(
             # remain visible even after RSS rollover or outside overlap_days.
             if not hits and not already_tracked:
                 continue
-            if row_dt is not None and row_dt < since and not already_tracked:
+            effective_dt = row_dt
+            if is_primary_table and canon in rss_date_by_url:
+                rss_dt = rss_date_by_url[canon]
+                effective_dt = max(row_dt, rss_dt) if row_dt is not None else rss_dt
+            if effective_dt is not None and effective_dt < since and not already_tracked:
                 continue
             if hits:
                 emitted["matched_keywords"] = hits[:5]
@@ -2904,7 +2902,7 @@ def _fetch_neca_nhta(
         token in text_low
         for token in ("access denied", "bad request", "request blocked", "서비스 이용이 제한", "비정상적인 접근")
     )
-    if not rows and (not anchors or blocked_marker):
+    if blocked_marker or (not rows and not anchors):
         meta.coverage_complete = False
         meta.coverage_gap = "neca_nhta returned blocked or unrecognized HTML (no board rows/links)"
         return []

@@ -260,16 +260,10 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
     assert s2["last_success_at"] is None
 
     # 2. When only RSS description contains the ophthalmic keyword at the same URL as a generic table row
-    # (including live-faithful HTTP RSS links vs HTTPS table links), correlation before filtering MUST emit
-    # the authoritative table row with Recall Confirmed status — and survive RSS rollover + partial retries.
-    generic_https_url = (
-        "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
-        "generic-sterile-kit"
-    )
-    generic_http_url = (
-        "http://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
-        "generic-sterile-kit"
-    )
+    # (including live-faithful HTTP RSS links vs HTTPS table links, non-standard paths outside fixed prefixes,
+    # and table dates earlier than RSS pubDate), correlation MUST emit the authoritative table row.
+    generic_https_url = "https://www.fda.gov/medical-devices/example-kit"
+    generic_http_url = "http://www.fda.gov/medical-devices/example-kit"
     kit_status = {"value": "Early Alert - FDA Collecting Information"}
     rss_has_kit = {"flag": True}
 
@@ -278,8 +272,8 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
         p[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
             "<table><tbody>"
             f"{CAPTURED_FDA_WATCHMAN_ROW}"
-            '<tr><td>12/29/2026</td>'
-            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/generic-sterile-kit">'
+            '<tr><td>11/30/2026</td>'
+            '<td><a href="/medical-devices/example-kit">'
             'Example Corp Recalls Sterile Procedure Kit</a></td>'
             '<td>General Hospital</td>'
             f'<td>{kit_status["value"]}</td></tr>'
@@ -294,7 +288,7 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
                 "<item>"
                 "<title>Example Corp Recalls Sterile Procedure Kit</title>"
                 f"<link>{generic_http_url}</link>"
-                "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+                "<pubDate>Tue, 15 Dec 2026 00:00:00 EST</pubDate>"
                 "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
                 "</item>"
                 if rss_has_kit["flag"]
@@ -311,9 +305,10 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
 
     kit_state = tmp_path / "kit_state.json"
     monkeypatch.setattr(signals, "_http_get", lambda url, **kw: build_kit_pages()[url])
+    # Cutoff 2026-12-15 is AFTER table date (11/30) but <= RSS date (12/15): authoritative table row MUST win.
     r3 = signals.fetch_signals(
         only={"fda_medwatch"},
-        since=date(2026, 12, 1),
+        since=date(2026, 12, 15),
         state_path=kit_state,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
@@ -984,11 +979,15 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
     assert rec["is_clean_no_op"] is False
     assert rec["outcome"] == "no_change_with_optional_gaps"
 
-    # HTTP 200 Access Denied / WAF block HTML MUST ALSO fail closed as optional gap (never clean no_change).
+    # HTTP 200 Access Denied / WAF block HTML (even containing a diagnostic table) MUST fail closed.
     monkeypatch.setattr(
         signals,
         "_http_get",
-        lambda url, **kw: "<html><body><h1>Access Denied</h1><p>Request blocked by WAF.</p></body></html>",
+        lambda url, **kw: (
+            "<html><body><h1>Access Denied</h1>"
+            "<table><tbody><tr><td>Incident ID</td><td>02DAD81B</td></tr></tbody></table>"
+            "</body></html>"
+        ),
     )
     report_200 = signals.fetch_signals(
         only={"neca_nhta"},
