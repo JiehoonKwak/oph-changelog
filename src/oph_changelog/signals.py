@@ -1003,8 +1003,13 @@ def _fetch_fda_medwatch(
             for raw_row in parsed:
                 canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
                 if canon:
-                    rss_context_by_url[canon] = " ".join(
+                    ctx = " ".join(
                         str(raw_row.get(k) or "") for k in ("title", "_description")
+                    )
+                    rss_context_by_url[canon] = (
+                        f"{rss_context_by_url[canon]} {ctx}"
+                        if canon in rss_context_by_url
+                        else ctx
                     )
                     rss_dt = _parse_fda_date(str(raw_row.get("published_at") or ""))
                     if rss_dt is not None and (
@@ -3409,9 +3414,12 @@ def fetch_signals(
             merged_by_part: dict[str, list[dict[str, Any]]] = dict(
                 pending.get("partial_by_partition") or {}
             )
+            for newly_failed in meta.failed_partitions:
+                merged_by_part.pop(newly_failed, None)
             merged_by_part.update(meta.partial_by_partition)
             merged_succeeded = sorted(
-                set(prior_succeeded) | set(meta.succeeded_partitions)
+                (set(prior_succeeded) - set(meta.failed_partitions))
+                | set(meta.succeeded_partitions)
             )
             still_failed = sorted(
                 (set(pending.get("failed_partitions") or []) - set(meta.succeeded_partitions))
@@ -3424,10 +3432,9 @@ def fetch_signals(
                 meta.partitions_total, len(merged_succeeded) + len(still_failed)
             )
             meta.partial_by_partition = merged_by_part
-            merged_rows: list[dict[str, Any]] = []
+            merged_rows: list[dict[str, Any]] = list(items)
             for part_rows in merged_by_part.values():
                 merged_rows.extend(part_rows)
-            merged_rows.extend(items)
             items = _deduplicate_partition_rows(merged_rows)
             if not still_failed and not meta.coverage_gap:
                 meta.error = None

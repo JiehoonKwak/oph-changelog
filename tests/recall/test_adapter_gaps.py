@@ -291,6 +291,12 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
                 "<pubDate>Tue, 15 Dec 2026 00:00:00 EST</pubDate>"
                 "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
                 "</item>"
+                "<item>"
+                "<title>Example Corp Recalls Sterile Procedure Kit (older generic entry)</title>"
+                f"<link>{generic_http_url}</link>"
+                "<pubDate>Mon, 14 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>General kit notice without ophthalmic terms.</description>"
+                "</item>"
                 if rss_has_kit["flag"]
                 else "<item>"
                 "<title>Unrelated Cardiology Update</title>"
@@ -542,6 +548,50 @@ def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_
     assert iol_matches[0]["status"] == "Early Alert - FDA Collecting Information"
     assert iol_matches[0]["lifecycle_stage"] == "early_alert"
     assert iol_matches[0]["product_area"] == "Ophthalmic Devices"
+
+    # When RSS fails on Run 1 (table caches Early Alert) and RSS retry re-fetches the table
+    # with an updated Recall Confirmed status + an unrelated malformed row, fresh Recall Confirmed
+    # MUST beat cached Early Alert and partition counts MUST remain 4 total (3 ok, 1 failed).
+    retry2_state = tmp_path / "state_rss_refetch_malformed.json"
+    phase = {"rss_fail": True, "table_updated_malformed": False}
+
+    def refetch_scenario(url, *, timeout=20.0, encoding="utf-8"):
+        if url == signals.FDA_MEDWATCH_RSS_URL and phase["rss_fail"]:
+            raise signals._HttpFailure(28, 0, "")
+        if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and phase["table_updated_malformed"]:
+            return (
+                _healthy_fda_pages("Recall Confirmed")[url].replace(
+                    "</tbody></table>",
+                    '<tr><td>12/30/2026</td><td><a href="/bad">Broken Row</a></td><td>General</td></tr></tbody></table>',
+                )
+            )
+        return _healthy_fda_pages("Early Alert - FDA Collecting Information")[url]
+
+    monkeypatch.setattr(signals, "_http_get", refetch_scenario)
+    m1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 11, 1),
+        state_path=retry2_state,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert m1["receipt"]["sources"]["fda_medwatch"]["status"] == "partial_failure"
+
+    phase["rss_fail"] = False
+    phase["table_updated_malformed"] = True
+    m2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=retry2_state,
+        retry_failed=True,
+        now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
+    )
+    ms2 = m2["receipt"]["sources"]["fda_medwatch"]
+    assert ms2["status"] == "coverage_gap"
+    assert ms2["enumeration"]["partitions_total"] == 4
+    assert ms2["enumeration"]["partitions_succeeded"] == 3
+    assert ms2["enumeration"]["failed_partitions"] == ["device_recalls_early_alerts"]
+    iol_fresh = [row for row in m2["signals"] if row["url"] == iol_url]
+    assert len(iol_fresh) == 1
+    assert iol_fresh[0]["status"] == "Recall Confirmed"
 
 
 def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_rejects_http_downgrade(monkeypatch):
