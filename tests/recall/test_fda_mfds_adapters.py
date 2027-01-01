@@ -215,6 +215,22 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     iol_href["value"] = (
         "/medical-devices/medical-device-recalls-and-early-alerts/toric-iol-injector-recall-confirmed"
     )
+    # Also test overlap_days=7 (where stale RSS link at old URL falls inside overlap):
+    # persisted url->uuid mapping MUST reconcile the stale RSS link into the confirmed recall
+    # without emitting a separate `new` RSS candidate.
+    r2_wide_state = tmp_path / "fda_wide_overlap_state.json"
+    r2_wide_state.write_text(state_file.read_text(encoding="utf-8"), encoding="utf-8")
+    r2_wide = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=r2_wide_state,
+        overlap_days=7,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    confirmed_url = f"https://www.fda.gov{iol_href['value']}"
+    assert [row["url"] for row in r2_wide["new_or_changed_signals"]] == [confirmed_url]
+    assert r2_wide["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert r2_wide["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
+
     r2 = signals.fetch_signals(
         only={"fda_medwatch"},
         state_path=state_file,
@@ -222,7 +238,6 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
     assert r2["receipt"]["sources"]["fda_medwatch"]["window"]["since"] == "2026-12-29"
-    confirmed_url = f"https://www.fda.gov{iol_href['value']}"
     assert [row["url"] for row in r2["new_or_changed_signals"]] == [confirmed_url]
     changed = r2["new_or_changed_signals"][0]
     assert changed["candidate_id"] == "fda_medwatch:uuid:11111111-2222-3333-4444-555555555555"
@@ -232,42 +247,86 @@ def test_fda_medwatch_combines_distinct_official_pages_filters_watchman_and_trac
     assert changed["lifecycle_stage"] == "recall_confirmed"
 
     # Legacy schema-v1 state files persisted `fda_medwatch:<url>:<title-prefix>`.
-    # Upgrading MUST still recognize those tracked alerts outside overlap_days and detect transitions.
+    # Upgrading MUST still recognize those tracked alerts outside overlap_days EVEN WHEN the table URL
+    # was renamed while RSS still retains the original link, and MUST NOT leak stale RSS on repeat runs.
     legacy_state = tmp_path / "legacy_v1_state.json"
     legacy_url = (
         "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
         "early-alert-iol-injector"
     )
-    legacy_state.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "sources": {
-                    "fda_medwatch": {
-                        "last_success_at": "2027-01-01T00:00:00Z",
-                        "last_attempt_at": "2027-01-01T00:00:00Z",
-                        "last_status": "ok",
-                        "seen": {
-                            f"fda_medwatch:{legacy_url}:Early Alert: Example Corp Recalls Toric Intraocular Lens Injector": "oldfingerprint00",
-                        },
-                    }
+    legacy_payload = {
+        "schema_version": 1,
+        "sources": {
+            "fda_medwatch": {
+                "last_success_at": "2027-01-01T00:00:00Z",
+                "last_attempt_at": "2027-01-01T00:00:00Z",
+                "last_status": "ok",
+                "seen": {
+                    f"fda_medwatch:{legacy_url}:Early Alert: Example Corp Recalls Toric Intraocular Lens Injector": "oldfingerprint00",
                 },
             }
-        ),
-        encoding="utf-8",
-    )
-    iol_href["value"] = "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector"
-    iol_status["value"] = "Recall Confirmed"
-    r_legacy = signals.fetch_signals(
+        },
+    }
+    legacy_state.write_text(json.dumps(legacy_payload), encoding="utf-8")
+    r_legacy_renamed = signals.fetch_signals(
         only={"fda_medwatch"},
         state_path=legacy_state,
         overlap_days=2,
         now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
     )
-    legacy_hits = [row for row in r_legacy["new_or_changed_signals"] if row["url"] == legacy_url]
-    assert len(legacy_hits) == 1
-    assert legacy_hits[0]["change_status"] == "changed"
-    assert legacy_hits[0]["status"] == "Recall Confirmed"
+    legacy_by_url = {row["url"]: row for row in r_legacy_renamed["new_or_changed_signals"]}
+    assert legacy_url not in legacy_by_url
+    assert confirmed_url in legacy_by_url
+    assert legacy_by_url[confirmed_url]["change_status"] == "changed"
+    assert legacy_by_url[confirmed_url]["status"] == "Recall Confirmed"
+    assert (
+        legacy_by_url[confirmed_url]["candidate_id"]
+        == "fda_medwatch:uuid:11111111-2222-3333-4444-555555555555"
+    )
+    # Second consecutive run MUST return clean no_change without re-emitting the stale RSS link.
+    r_legacy_repeat = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=legacy_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 3, 0, 0, tzinfo=UTC),
+    )
+    assert r_legacy_repeat["receipt"]["outcome"] == "no_change"
+    assert r_legacy_repeat["new_or_changed_signals"] == []
+    assert all(row["url"] != legacy_url for row in r_legacy_repeat["signals"])
+
+    # When FDA renames BOTH the URL slug AND the title on upgrade (Arrow-style Early Alert -> Confirmed Recall),
+    # HTTPS redirect resolution MUST reconcile the legacy URL to the current entity UUID outside overlap_days.
+    redirect_state = tmp_path / "legacy_v1_redirect_state.json"
+    redirect_state.write_text(json.dumps(legacy_payload), encoding="utf-8")
+
+    def renamed_title_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages(iol_status="Recall Confirmed", iol_href=iol_href["value"])
+        pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = pages[
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL
+        ].replace(
+            "Early Alert: Example Corp Recalls Toric Intraocular Lens Injector",
+            "Toric Intraocular Lens Injector Recall: Example Corp Removes Affected Units",
+        )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", renamed_title_pages)
+    monkeypatch.setattr(
+        signals,
+        "_resolve_fda_redirect_url",
+        lambda url, *, timeout=20.0: confirmed_url if url == legacy_url else None,
+    )
+    r_redirect = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=redirect_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    redirect_by_url = {row["url"]: row for row in r_redirect["new_or_changed_signals"]}
+    assert legacy_url not in redirect_by_url
+    assert confirmed_url in redirect_by_url
+    assert redirect_by_url[confirmed_url]["change_status"] == "changed"
+    assert redirect_by_url[confirmed_url]["status"] == "Recall Confirmed"
+    monkeypatch.setattr(signals, "_http_get", fake_get)
 
     # Cutoff older than an active table's oldest row MUST honestly report coverage_gap (archive boundary).
     r3 = signals.fetch_signals(

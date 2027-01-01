@@ -519,6 +519,7 @@ class _SourceOutcome:
     succeeded_partitions: list[str] = field(default_factory=list)
     failed_partitions: list[str] = field(default_factory=list)
     partial_by_partition: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    fda_url_to_uuid: dict[str, str] = field(default_factory=dict)
     coverage_complete: bool = True
     coverage_gap: str | None = None
     error: str | None = None
@@ -670,6 +671,30 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
         .replace("\r\n", "\n")
         .replace("\r", "\n")
     )
+
+
+_DEFAULT_HTTP_GET = _http_get
+
+
+def _resolve_fda_redirect_url(url: str, *, timeout: float = 20.0) -> str | None:
+    """Resolve an HTTPS-only redirect on www.fda.gov (e.g. Early Alert -> Confirmed Recall slug rename)."""
+    if _http_get is not _DEFAULT_HTTP_GET:
+        return None
+    norm = _normalize_fda_url(url)
+    parsed = urllib.parse.urlsplit(norm)
+    if parsed.scheme != "https" or parsed.netloc != "www.fda.gov":
+        return None
+    req = urllib.request.Request(
+        norm,
+        method="HEAD",
+        headers={"User-Agent": COLLECTOR_AGENT, "Accept": "*/*"},
+    )
+    try:
+        with _FDA_HTTPS_OPENER.open(req, timeout=min(timeout, 10.0)) as resp:
+            final = _normalize_fda_url(resp.geturl())
+            return final if final and final != norm else None
+    except (urllib.error.URLError, TimeoutError, _HttpFailure):
+        return None
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
@@ -910,12 +935,14 @@ def _fetch_fda_medwatch(
     timeout: float,
     *,
     prev_seen_ids: set[str] | None = None,
+    prev_url_to_uuid: dict[str, str] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
     """Atomically fetch all 4 correlated FDA streams (3 official tables + MedWatch RSS discovery feed).
 
-    Because RSS descriptions and publication dates correlate with generic-title table rows by canonical URL,
-    all 4 streams are fetched together as a single atomic unit so retries never lose correlation context.
+    Because RSS descriptions and publication dates correlate with generic-title table rows by canonical URL
+    or Drupal entity UUID, all 4 streams are fetched together as a single atomic unit so retries and URL
+    slug renames never lose correlation context or emit duplicate stale RSS candidates.
     """
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "date_range"
@@ -926,11 +953,14 @@ def _fetch_fda_medwatch(
     seen_ids = prev_seen_ids or set()
 
     parsed_by_part: list[tuple[str, bool, list[dict[str, Any]], int]] = []
-    rss_context_by_url: dict[str, str] = {}
-    rss_date_by_url: dict[str, date] = {}
-    table_context_by_url: dict[str, str] = {}
-    table_date_by_url: dict[str, date] = {}
-    uuid_by_url: dict[str, str] = {}
+    uuid_by_url: dict[str, str] = {
+        _canonical_url_for_id(str(k)): str(v).strip()
+        for k, v in (prev_url_to_uuid or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    table_title_uuids: list[tuple[str, str]] = []
+    rss_titles_by_url: dict[str, set[str]] = {}
+    rss_ophtho_urls: set[str] = set()
     failures: list[str] = []
     first_exc: Exception | None = None
     gaps: list[str] = []
@@ -976,35 +1006,102 @@ def _fetch_fda_medwatch(
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
             if not canon:
                 continue
-            ctx = " ".join(
-                str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
-            )
-            dt_val = _parse_fda_date(str(raw_row.get("published_at") or ""))
+            title_str = str(raw_row.get("title") or "").strip()
             if part_id == "medwatch_rss":
-                rss_context_by_url[canon] = (
-                    f"{rss_context_by_url[canon]} {ctx}" if canon in rss_context_by_url else ctx
-                )
-                if dt_val is not None and (
-                    canon not in rss_date_by_url or dt_val > rss_date_by_url[canon]
-                ):
-                    rss_date_by_url[canon] = dt_val
+                if title_str:
+                    rss_titles_by_url.setdefault(canon, set()).add(title_str)
+                ctx = " ".join(str(raw_row.get(k) or "") for k in ("title", "_description"))
+                if _matches(ctx, OPHTHO_EN_KEYWORDS):
+                    rss_ophtho_urls.add(canon)
             else:
                 if entity_uuid := str(raw_row.get("fda_entity_uuid") or "").strip():
                     uuid_by_url[canon] = entity_uuid
-                table_context_by_url[canon] = (
-                    f"{table_context_by_url[canon]} {ctx}"
-                    if canon in table_context_by_url
-                    else ctx
-                )
-                if dt_val is not None and (
-                    canon not in table_date_by_url or dt_val > table_date_by_url[canon]
-                ):
-                    table_date_by_url[canon] = dt_val
+                    if title_str:
+                        table_title_uuids.append((" ".join(title_str.lower().split()), entity_uuid))
 
     if failures:
         if not parsed_by_part and first_exc is not None:
             raise first_exc
         raise RuntimeError("; ".join(failures[:3]))
+
+    # Reconcile legacy URL-backed checkpoints and unmapped RSS links to current entity UUIDs
+    # (via HTTPS redirect first, then unambiguous title match) before correlation and filtering.
+    tracked_uuids: set[str] = set()
+    tracked_legacy_urls: set[str] = set()
+    legacy_titles_by_url: dict[str, set[str]] = {}
+    for key in seen_ids:
+        if key.startswith("fda_medwatch:uuid:"):
+            tracked_uuids.add(key.removeprefix("fda_medwatch:uuid:"))
+        elif parsed_leg := _parse_fda_legacy_key(key):
+            old_url, title_prefix = parsed_leg
+            tracked_legacy_urls.add(old_url)
+            if title_prefix:
+                legacy_titles_by_url.setdefault(old_url, set()).add(title_prefix)
+
+    for old_url in sorted(tracked_legacy_urls | rss_ophtho_urls):
+        if old_url in uuid_by_url:
+            continue
+        resolved = _resolve_fda_redirect_url(old_url, timeout=timeout)
+        if resolved:
+            resolved_canon = _canonical_url_for_id(resolved)
+            if resolved_canon in uuid_by_url:
+                uuid_by_url[old_url] = uuid_by_url[resolved_canon]
+                continue
+        candidate_titles = legacy_titles_by_url.get(old_url, set()) | rss_titles_by_url.get(
+            old_url, set()
+        )
+        matched_uuids: set[str] = set()
+        for raw_t in candidate_titles:
+            norm_t = " ".join(raw_t.lower().split())
+            if len(norm_t) < 15:
+                continue
+            for tbl_norm_t, tbl_uuid in table_title_uuids:
+                if tbl_norm_t == norm_t or tbl_norm_t.startswith(norm_t):
+                    matched_uuids.add(tbl_uuid)
+        if len(matched_uuids) == 1:
+            uuid_by_url[old_url] = next(iter(matched_uuids))
+
+    for old_url in tracked_legacy_urls:
+        if mapped_uuid := uuid_by_url.get(old_url):
+            tracked_uuids.add(mapped_uuid)
+    meta.fda_url_to_uuid = dict(uuid_by_url)
+
+    rss_context_by_key: dict[str, str] = {}
+    rss_date_by_key: dict[str, date] = {}
+    table_context_by_key: dict[str, str] = {}
+    table_date_by_key: dict[str, date] = {}
+    for part_id, _is_primary_table, parsed, _malformed in parsed_by_part:
+        for raw_row in parsed:
+            canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
+            if not canon:
+                continue
+            entity_key = str(raw_row.get("fda_entity_uuid") or "").strip() or uuid_by_url.get(
+                canon, canon
+            )
+            ctx = " ".join(
+                str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
+            )
+            dt_val = _parse_fda_date(str(raw_row.get("published_at") or ""))
+            if part_id == "medwatch_rss":
+                rss_context_by_key[entity_key] = (
+                    f"{rss_context_by_key[entity_key]} {ctx}"
+                    if entity_key in rss_context_by_key
+                    else ctx
+                )
+                if dt_val is not None and (
+                    entity_key not in rss_date_by_key or dt_val > rss_date_by_key[entity_key]
+                ):
+                    rss_date_by_key[entity_key] = dt_val
+            else:
+                table_context_by_key[entity_key] = (
+                    f"{table_context_by_key[entity_key]} {ctx}"
+                    if entity_key in table_context_by_key
+                    else ctx
+                )
+                if dt_val is not None and (
+                    entity_key not in table_date_by_key or dt_val > table_date_by_key[entity_key]
+                ):
+                    table_date_by_key[entity_key] = dt_val
 
     all_hits: list[dict[str, Any]] = []
     for part_id, is_primary_table, parsed, malformed in parsed_by_part:
@@ -1026,20 +1123,26 @@ def _fetch_fda_medwatch(
 
             emitted = {k: v for k, v in raw_row.items() if not k.startswith("_") and v != ""}
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
-            if canon in uuid_by_url and "fda_entity_uuid" not in emitted:
-                emitted["fda_entity_uuid"] = uuid_by_url[canon]
+            entity_uuid = str(raw_row.get("fda_entity_uuid") or "").strip() or uuid_by_url.get(
+                canon, ""
+            )
+            if entity_uuid:
+                emitted["fda_entity_uuid"] = entity_uuid
+            entity_key = entity_uuid or canon
             cid = _candidate_identity(emitted)
-            already_tracked = (cid in seen_ids) or (
-                bool(canon) and f"fda_medwatch:{canon}" in seen_ids
+            already_tracked = (
+                (cid in seen_ids)
+                or (bool(entity_uuid) and entity_uuid in tracked_uuids)
+                or (bool(canon) and canon in tracked_legacy_urls)
             )
 
             blob_parts = [
                 str(raw_row.get(k) or "") for k in ("title", "product_area", "_description")
             ]
-            if canon in rss_context_by_url:
-                blob_parts.append(rss_context_by_url[canon])
-            if canon in table_context_by_url:
-                blob_parts.append(table_context_by_url[canon])
+            if entity_key in rss_context_by_key:
+                blob_parts.append(rss_context_by_key[entity_key])
+            if entity_key in table_context_by_key:
+                blob_parts.append(table_context_by_key[entity_key])
             hits = _matches(" ".join(blob_parts), OPHTHO_EN_KEYWORDS)
             # Check previously tracked candidates before keyword/cutoff filtering so lifecycle transitions
             # remain visible even after RSS rollover, URL slug renames (via UUID), or outside overlap_days.
@@ -1048,7 +1151,7 @@ def _fetch_fda_medwatch(
 
             dates = [
                 d
-                for d in (row_dt, rss_date_by_url.get(canon), table_date_by_url.get(canon))
+                for d in (row_dt, rss_date_by_key.get(entity_key), table_date_by_key.get(entity_key))
                 if d is not None
             ]
             effective_dt = max(dates) if dates else None
@@ -2848,6 +2951,7 @@ def _fetch_one_source(
     max_pages: int = DEFAULT_MAX_PAGES,
     only_partitions: set[str] | None = None,
     prev_seen_ids: set[str] | None = None,
+    prev_url_to_uuid: dict[str, str] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Fetch a single source independently so callers can parallelize safely."""
@@ -2861,6 +2965,7 @@ def _fetch_one_source(
                 cutoff,
                 timeout,
                 prev_seen_ids=prev_seen_ids,
+                prev_url_to_uuid=prev_url_to_uuid,
                 outcome=meta,
             )
         elif sid == "openfda_drugs":
@@ -2989,14 +3094,14 @@ def _canonical_url_for_id(url: str) -> str:
     )
 
 
-_FDA_LEGACY_KEY_RE = re.compile(r"^fda_medwatch:(https?://[^:]+)(?::|$)")
+_FDA_LEGACY_KEY_RE = re.compile(r"^fda_medwatch:(https?://[^:]+)(?::(.*))?$")
 
 
-def _fda_legacy_url_key(seen_key: str) -> str | None:
+def _parse_fda_legacy_key(seen_key: str) -> tuple[str, str] | None:
     m = _FDA_LEGACY_KEY_RE.match(seen_key)
     if not m:
         return None
-    return f"fda_medwatch:{_canonical_url_for_id(m.group(1))}"
+    return _canonical_url_for_id(m.group(1)), (m.group(2) or "").strip()
 
 
 def _candidate_identity(item: dict[str, Any]) -> str:
@@ -3223,16 +3328,30 @@ def fetch_signals(
         }
         to_fetch.append(sid)
 
+    def _prev_fda_url_map(prev_entry: dict[str, Any] | None) -> dict[str, str]:
+        if not isinstance(prev_entry, dict):
+            return {}
+        out: dict[str, str] = {}
+        raw_map = prev_entry.get("fda_url_to_uuid")
+        if isinstance(raw_map, dict):
+            for k, v in raw_map.items():
+                if str(k).strip() and str(v).strip():
+                    out[_canonical_url_for_id(str(k))] = str(v).strip()
+        for sig in prev_entry.get("last_signals") or []:
+            if isinstance(sig, dict):
+                u = str(sig.get("fda_entity_uuid") or "").strip()
+                url = str(sig.get("url") or "").strip()
+                if u and url:
+                    out.setdefault(_canonical_url_for_id(url), u)
+        return out
+
     def _run_source(sid: str) -> tuple[list[dict[str, Any]], dict[str, str], _SourceOutcome]:
         spec = SOURCE_REGISTRY[sid]
         cfg = plan[sid]
         meta = _SourceOutcome()
         prev_seen_map = cfg["prev"].get("seen") if isinstance(cfg["prev"], dict) else None
         prev_seen_ids = set(prev_seen_map.keys()) if isinstance(prev_seen_map, dict) else set()
-        if sid == "fda_medwatch":
-            for key in list(prev_seen_ids):
-                if legacy_key := _fda_legacy_url_key(key):
-                    prev_seen_ids.add(legacy_key)
+        prev_url_to_uuid = _prev_fda_url_map(cfg["prev"]) if sid == "fda_medwatch" else None
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
@@ -3242,6 +3361,7 @@ def fetch_signals(
                 max_pages=max_pages,
                 only_partitions=cfg["only_partitions"],
                 prev_seen_ids=prev_seen_ids,
+                prev_url_to_uuid=prev_url_to_uuid,
                 outcome=meta,
             )
         else:
@@ -3357,11 +3477,18 @@ def fetch_signals(
         status = _classify_source_status(meta)
         is_complete_ok = status == "ok" and meta.coverage_complete
 
+        prev_url_to_uuid = _prev_fda_url_map(prev) if sid == "fda_medwatch" else {}
+        reconciled_url_to_uuid = (
+            prev_url_to_uuid | meta.fda_url_to_uuid if sid == "fda_medwatch" else {}
+        )
         legacy_fda_fps: dict[str, set[str]] = {}
         if sid == "fda_medwatch":
             for k, v in prev_seen.items():
-                if legacy_key := _fda_legacy_url_key(k):
-                    legacy_fda_fps.setdefault(legacy_key, set()).add(v)
+                if parsed_leg := _parse_fda_legacy_key(k):
+                    old_url, _ = parsed_leg
+                    legacy_fda_fps.setdefault(f"fda_medwatch:{old_url}", set()).add(v)
+                    if mapped_uuid := reconciled_url_to_uuid.get(old_url):
+                        legacy_fda_fps.setdefault(f"fda_medwatch:uuid:{mapped_uuid}", set()).add(v)
 
         annotated_items: list[dict[str, Any]] = []
         new_seen_map: dict[str, str] = {}
@@ -3374,10 +3501,12 @@ def fetch_signals(
             enriched["fingerprint"] = fp
             prior_fp = prev_seen.get(cid)
             legacy_fps: set[str] | None = None
-            if prior_fp is None and sid == "fda_medwatch" and enriched.get("url"):
-                legacy_fps = legacy_fda_fps.get(
-                    f"fda_medwatch:{_canonical_url_for_id(str(enriched['url']))}"
-                )
+            if prior_fp is None and sid == "fda_medwatch":
+                legacy_fps = legacy_fda_fps.get(cid)
+                if not legacy_fps and enriched.get("url"):
+                    legacy_fps = legacy_fda_fps.get(
+                        f"fda_medwatch:{_canonical_url_for_id(str(enriched['url']))}"
+                    )
             if state_path is None or (prior_fp is None and not legacy_fps):
                 change_status = "new"
             elif prior_fp is not None:
@@ -3460,6 +3589,10 @@ def fetch_signals(
                 "last_signals": annotated_items if is_complete_ok else [],
                 "last_receipt": src_receipt,
             }
+            if sid == "fda_medwatch":
+                merged_url_map = reconciled_url_to_uuid if is_complete_ok else prev_url_to_uuid
+                if merged_url_map:
+                    updated_entry["fda_url_to_uuid"] = merged_url_map
             if not is_complete_ok and meta.partitions_total > 1 and meta.failed_partitions:
                 updated_entry["pending_retry"] = {
                     "attempt_started_at": pending_started_at or run_iso,
