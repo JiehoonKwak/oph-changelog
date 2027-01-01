@@ -259,47 +259,118 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
     assert s2["enumeration"]["coverage_complete"] is False
     assert s2["last_success_at"] is None
 
-    # 2. When only RSS description contains the ophthalmic keyword at the same URL as a generic table row,
-    # correlation before filtering MUST emit the authoritative table row with Recall Confirmed status.
-    generic_url = (
+    # 2. When only RSS description contains the ophthalmic keyword at the same URL as a generic table row
+    # (including live-faithful HTTP RSS links vs HTTPS table links), correlation before filtering MUST emit
+    # the authoritative table row with Recall Confirmed status — and survive RSS rollover + partial retries.
+    generic_https_url = (
         "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
         "generic-sterile-kit"
     )
-    pages = _healthy_fda_pages()
-    pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
-        "<table><tbody>"
-        f"{CAPTURED_FDA_WATCHMAN_ROW}"
-        '<tr><td>12/29/2026</td>'
-        '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/generic-sterile-kit">'
-        'Example Corp Recalls Sterile Procedure Kit</a></td>'
-        '<td>General Hospital</td>'
-        '<td>Recall Confirmed</td></tr>'
-        '<tr><td>01/31/2025</td>'
-        '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
-        '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
-        "</tbody></table>"
+    generic_http_url = (
+        "http://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
+        "generic-sterile-kit"
     )
-    pages[signals.FDA_MEDWATCH_RSS_URL] = (
-        "<rss><channel>"
-        "<item>"
-        "<title>Example Corp Recalls Sterile Procedure Kit</title>"
-        f"<link>{generic_url}</link>"
-        "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
-        "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
-        "</item>"
-        "</channel></rss>"
-    )
-    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: pages[url])
+    kit_status = {"value": "Early Alert - FDA Collecting Information"}
+    rss_has_kit = {"flag": True}
+
+    def build_kit_pages():
+        p = _healthy_fda_pages()
+        p[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
+            "<table><tbody>"
+            f"{CAPTURED_FDA_WATCHMAN_ROW}"
+            '<tr><td>12/29/2026</td>'
+            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/generic-sterile-kit">'
+            'Example Corp Recalls Sterile Procedure Kit</a></td>'
+            '<td>General Hospital</td>'
+            f'<td>{kit_status["value"]}</td></tr>'
+            '<tr><td>01/31/2025</td>'
+            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
+            '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+            "</tbody></table>"
+        )
+        p[signals.FDA_MEDWATCH_RSS_URL] = (
+            "<rss><channel>"
+            + (
+                "<item>"
+                "<title>Example Corp Recalls Sterile Procedure Kit</title>"
+                f"<link>{generic_http_url}</link>"
+                "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
+                "</item>"
+                if rss_has_kit["flag"]
+                else "<item>"
+                "<title>Unrelated Cardiology Update</title>"
+                "<link>http://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/unrelated</link>"
+                "<pubDate>Thu, 31 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>Cardiology device update.</description>"
+                "</item>"
+            )
+            + "</channel></rss>"
+        )
+        return p
+
+    kit_state = tmp_path / "kit_state.json"
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: build_kit_pages()[url])
     r3 = signals.fetch_signals(
         only={"fda_medwatch"},
         since=date(2026, 12, 1),
+        state_path=kit_state,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
-    matched = [row for row in r3["signals"] if row["url"] == generic_url]
+    matched = [row for row in r3["signals"] if row["url"] == generic_https_url]
     assert len(matched) == 1
     assert matched[0]["alert_kind"] == "device_recall_or_early_alert"
-    assert matched[0]["status"] == "Recall Confirmed"
-    assert matched[0]["lifecycle_stage"] == "recall_confirmed"
+    assert matched[0]["status"] == "Early Alert - FDA Collecting Information"
+    assert matched[0]["lifecycle_stage"] == "early_alert"
+
+    # After RSS rollover drops the generic-title item, table transition Early Alert -> Recall Confirmed MUST still surface.
+    rss_has_kit["flag"] = False
+    kit_status["value"] = "Recall Confirmed"
+    r4 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=kit_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert [row["url"] for row in r4["new_or_changed_signals"]] == [generic_https_url]
+    assert r4["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert r4["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
+
+    # 3. Partial retry of either table OR RSS independently MUST still correlate generic-title table status.
+    rss_has_kit["flag"] = True
+    kit_status["value"] = "Recall Confirmed"
+    for fail_url in (
+        signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+        signals.FDA_MEDWATCH_RSS_URL,
+    ):
+        retry_state = tmp_path / f"kit_retry_{fail_url.rsplit('/', 1)[-1]}.json"
+        should_fail = {"flag": True}
+
+        def flaky(url, _fail=fail_url, _sf=should_fail, **kw):
+            if url == _fail and _sf["flag"]:
+                raise signals._HttpFailure(28, 0, "")
+            return build_kit_pages()[url]
+
+        monkeypatch.setattr(signals, "_http_get", flaky)
+        p1 = signals.fetch_signals(
+            only={"fda_medwatch"},
+            since=date(2026, 12, 1),
+            state_path=retry_state,
+            now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+        )
+        assert p1["receipt"]["sources"]["fda_medwatch"]["status"] == "partial_failure"
+        should_fail["flag"] = False
+        p2 = signals.fetch_signals(
+            only={"fda_medwatch"},
+            state_path=retry_state,
+            retry_failed=True,
+            now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC),
+        )
+        assert p2["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
+        hits = [row for row in p2["signals"] if row["url"] == generic_https_url]
+        assert len(hits) == 1
+        assert hits[0]["alert_kind"] == "device_recall_or_early_alert"
+        assert hits[0]["status"] == "Recall Confirmed"
 
 
 def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_dates(
@@ -325,6 +396,17 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
                 "<table><tbody>"
                 f"{CAPTURED_FDA_WATCHMAN_ROW}"
                 '<tr><td>12/30/2026</td><td><a href="/g">Glaucoma Shunt Missing Status</a></td><td>Ophthalmic</td></tr>'
+                "</tbody></table>"
+            ),
+        ),
+        (
+            "empty_href_collapsing_rows",
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+            (
+                "<table><tbody>"
+                f"{CAPTURED_FDA_WATCHMAN_ROW}"
+                '<tr><td>12/30/2026</td><td><a href="">Glaucoma Alert A</a></td><td>Ophthalmic</td><td>Recall Confirmed</td></tr>'
+                '<tr><td>12/30/2026</td><td><a href="">Glaucoma Alert B</a></td><td>Ophthalmic</td><td>Recall Confirmed</td></tr>'
                 "</tbody></table>"
             ),
         ),
@@ -658,10 +740,9 @@ def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminate
     assert hoya["api_closure_approved"] is False
     assert "미승인" in hoya["status"]
 
-    # Later MFDS approval (보고완료 -> 승인) OUTSIDE overlap_days (Dec 24 < cutoff Dec 30)
-    # MUST keep candidate_id and surface as 'changed' without repeating an explicit `since`.
+    # Later MFDS code-only approval (REPORT_STATE_CODE 2 -> 3 even if REPORT_STATE_NAME is unchanged)
+    # OUTSIDE overlap_days (Dec 24 < cutoff Dec 30) MUST keep candidate_id and surface as 'changed'.
     hoya_state["code"] = "3"
-    hoya_state["name"] = "승인"
     r2 = signals.fetch_signals(
         only={"mfds_device_recall_api"},
         state_path=state_file,
@@ -846,6 +927,15 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
 
     _run_case("missing_keys_multipage", missing_keys_multipage)
 
+    # Case 9: single-page response missing BOTH ITEM_NAME and DEPT_RECEIPT_NO (broken schema)
+    _run_case(
+        "single_page_broken_schema",
+        lambda url, **kw: _mfds_xml(
+            1,
+            [{"RTRVL_RESN_CN": "알 수 없는 응답", "REPORT_SUBMIT_DATE": "20261220000000"}],
+        ),
+    )
+
 
 def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path):
     spec = signals.SOURCE_REGISTRY["neca_nhta"]
@@ -893,3 +983,23 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
     assert rec["all_complete"] is False
     assert rec["is_clean_no_op"] is False
     assert rec["outcome"] == "no_change_with_optional_gaps"
+
+    # HTTP 200 Access Denied / WAF block HTML MUST ALSO fail closed as optional gap (never clean no_change).
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: "<html><body><h1>Access Denied</h1><p>Request blocked by WAF.</p></body></html>",
+    )
+    report_200 = signals.fetch_signals(
+        only={"neca_nhta"},
+        state_path=state_file,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    rec200 = report_200["receipt"]
+    src200 = rec200["sources"]["neca_nhta"]
+    assert src200["status"] == "coverage_gap"
+    assert src200["enumeration"]["coverage_complete"] is False
+    assert src200["last_success_at"] == seed_ts
+    assert rec200["optional_failures"] == ["neca_nhta"]
+    assert rec200["is_clean_no_op"] is False
+    assert rec200["outcome"] == "no_change_with_optional_gaps"

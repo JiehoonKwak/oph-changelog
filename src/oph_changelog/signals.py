@@ -783,6 +783,16 @@ def _classify_fda_lifecycle(status: str, title: str = "") -> str:
     return ""
 
 
+def _normalize_fda_url(url: str) -> str:
+    parsed = urllib.parse.urlsplit((url or "").strip())
+    scheme = parsed.scheme.lower()
+    netloc = parsed.netloc.lower()
+    if netloc == "www.fda.gov" and scheme == "http":
+        scheme = "https"
+    path = parsed.path.rstrip("/") or parsed.path
+    return urllib.parse.urlunsplit((scheme, netloc, path, parsed.query, ""))
+
+
 def _parse_fda_table_rows(
     html: str,
     *,
@@ -794,6 +804,7 @@ def _parse_fda_table_rows(
     soup = BeautifulSoup(html, "html.parser")
     out: list[dict[str, Any]] = []
     malformed = 0
+    base_norm = _normalize_fda_url(base_url)
     for tr in soup.select("table tbody tr"):
         tds = tr.find_all("td")
         if not tds:
@@ -803,6 +814,14 @@ def _parse_fda_table_rows(
             continue
         a = tds[1].find("a", href=True) or tr.find("a", href=True)
         if a is None:
+            malformed += 1
+            continue
+        raw_href = str(a.get("href") or "").strip()
+        if not raw_href or raw_href.startswith("#") or raw_href.lower().startswith("javascript:"):
+            malformed += 1
+            continue
+        resolved_url = _normalize_fda_url(urllib.parse.urljoin(base_url, raw_href))
+        if not resolved_url or resolved_url == base_norm:
             malformed += 1
             continue
         date_raw = " ".join(tds[0].get_text(" ", strip=True).split())
@@ -822,7 +841,7 @@ def _parse_fda_table_rows(
                 "alert_kind": alert_kind,
                 "title": title,
                 "published_at": parsed_dt.isoformat() if parsed_dt else date_raw,
-                "url": urllib.parse.urljoin(base_url, str(a["href"])),
+                "url": resolved_url,
                 "product_area": product_area,
                 "status": status,
                 "lifecycle_stage": _classify_fda_lifecycle(status, title),
@@ -833,7 +852,7 @@ def _parse_fda_table_rows(
                 "alert_kind": alert_kind,
                 "title": title,
                 "published_at": parsed_dt.isoformat() if parsed_dt else date_raw,
-                "url": urllib.parse.urljoin(base_url, str(a["href"])),
+                "url": resolved_url,
                 "status": "FDA Safety Communication",
                 "lifecycle_stage": "safety_communication",
             }
@@ -875,7 +894,7 @@ def _parse_fda_medwatch_rss_checked(xml_text: str) -> tuple[list[dict[str, Any]]
     malformed = 0
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()
-        link = (item.findtext("link") or "").strip()
+        link = _normalize_fda_url(item.findtext("link") or "")
         if not title or not link:
             malformed += 1
             continue
@@ -911,6 +930,13 @@ _FDA_STREAMS: tuple[tuple[str, str, bool], ...] = (
 )
 
 
+_FDA_TABLE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("device_recalls_early_alerts", "/medical-devices/medical-device-recalls-and-early-alerts/"),
+    ("device_safety_communications", "/medical-devices/safety-communications/"),
+    ("drug_safety_communications", "/drugs/drug-safety-communications/"),
+)
+
+
 def _fetch_fda_medwatch(
     since: date,
     timeout: float,
@@ -922,10 +948,11 @@ def _fetch_fda_medwatch(
     """Fetch distinct official FDA safety tables plus bounded MedWatch RSS (discovery supplement only)."""
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "date_range"
+    stream_map = {part_id: (url, is_primary) for part_id, url, is_primary in _FDA_STREAMS}
     streams = (
-        tuple(s for s in _FDA_STREAMS if s[0] in only_partitions)
+        [s for s in _FDA_STREAMS if s[0] in only_partitions]
         if only_partitions is not None
-        else _FDA_STREAMS
+        else list(_FDA_STREAMS)
     )
     meta.partitions_total = len(_FDA_STREAMS)
     meta.pages_fetched = 0
@@ -934,11 +961,14 @@ def _fetch_fda_medwatch(
 
     parsed_by_part: list[tuple[str, bool, list[dict[str, Any]], int]] = []
     rss_context_by_url: dict[str, str] = {}
+    fetched_part_ids: set[str] = set()
     failures: list[str] = []
     first_exc: Exception | None = None
     gaps: list[str] = []
 
-    for part_id, url, is_primary_table in streams:
+    def _fetch_stream(part_id: str, url: str, is_primary_table: bool) -> None:
+        nonlocal first_exc
+        fetched_part_ids.add(part_id)
         try:
             body = _http_get(url, timeout=timeout)
             meta.pages_fetched += 1
@@ -973,7 +1003,7 @@ def _fetch_fda_medwatch(
                 first_exc = exc
             failures.append(f"{part_id}: {exc}")
             meta.failed_partitions.append(part_id)
-            continue
+            return
 
         parsed_by_part.append((part_id, is_primary_table, parsed, malformed))
         if part_id == "medwatch_rss":
@@ -983,6 +1013,24 @@ def _fetch_fda_medwatch(
                     rss_context_by_url[canon] = " ".join(
                         str(raw_row.get(k) or "") for k in ("title", "_description")
                     )
+
+    for part_id, url, is_primary_table in streams:
+        _fetch_stream(part_id, url, is_primary_table)
+
+    # On RSS-only partial retries, correlate any newly matched ophthalmic RSS URL back to its primary table
+    # so authoritative table lifecycle status (e.g. Recall Confirmed) is never lost to RSS-only metadata.
+    if only_partitions is not None and "medwatch_rss" in fetched_part_ids:
+        needed_tables: set[str] = set()
+        for canon_url, ctx in rss_context_by_url.items():
+            if not _matches(ctx, OPHTHO_EN_KEYWORDS):
+                continue
+            path = urllib.parse.urlsplit(canon_url).path
+            for table_part_id, prefix in _FDA_TABLE_PATH_PREFIXES:
+                if path.startswith(prefix) and table_part_id not in fetched_part_ids:
+                    needed_tables.add(table_part_id)
+        for table_part_id in sorted(needed_tables):
+            t_url, t_primary = stream_map[table_part_id]
+            _fetch_stream(table_part_id, t_url, t_primary)
 
     all_hits: list[dict[str, Any]] = []
     for part_id, is_primary_table, parsed, malformed in parsed_by_part:
@@ -1004,6 +1052,10 @@ def _fetch_fda_medwatch(
                 if table_oldest is None or row_dt < table_oldest:
                     table_oldest = row_dt
 
+            emitted = {k: v for k, v in raw_row.items() if not k.startswith("_") and v != ""}
+            cid = _candidate_identity(emitted)
+            already_tracked = cid in seen_ids
+
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
             extra_rss = rss_context_by_url.get(canon, "") if is_primary_table else ""
             blob = " ".join(
@@ -1013,14 +1065,14 @@ def _fetch_fda_medwatch(
             if extra_rss:
                 blob = f"{blob} {extra_rss}"
             hits = _matches(blob, OPHTHO_EN_KEYWORDS)
-            if not hits:
+            # Check previously tracked candidates before keyword/cutoff filtering so lifecycle transitions
+            # remain visible even after RSS rollover or outside overlap_days.
+            if not hits and not already_tracked:
                 continue
-
-            emitted = {k: v for k, v in raw_row.items() if not k.startswith("_") and v != ""}
-            emitted["matched_keywords"] = hits[:5]
-            # Keep previously seen candidates regardless of cutoff so lifecycle updates outside overlap_days surface.
-            if row_dt is not None and row_dt < since and _candidate_identity(emitted) not in seen_ids:
+            if row_dt is not None and row_dt < since and not already_tracked:
                 continue
+            if hits:
+                emitted["matched_keywords"] = hits[:5]
             part_hits.append(emitted)
 
         stream_gap = False
@@ -1370,20 +1422,30 @@ def _parse_mfds_device_item(
     report_state_name = (item.findtext("REPORT_STATE_NAME") or "").strip()
     # API report workflow state is distinct from public recall termination on emedi.mfds.go.kr:
     # e.g. 종료보고 + 보고완료 means submitter filed a closure report not yet approved by MFDS (public status: 진행중).
-    api_closure_approved = (
-        recall_report_name == "종료보고" or recall_report_code == "20"
-    ) and (report_state_name == "승인" or report_state_code == "3")
-    if recall_report_name == "종료보고" and report_state_name and not api_closure_approved:
-        status = f"보고:{recall_report_name} / 상태:{report_state_name} (식약처 미승인·공고 진행여부 확인)"
-    else:
-        status = " / ".join(
-            part
-            for part in (
-                f"보고:{recall_report_name}" if recall_report_name else "",
-                f"상태:{report_state_name}" if report_state_name else "",
-            )
-            if part
+    is_closure_report = recall_report_name == "종료보고" or recall_report_code == "20"
+    api_closure_approved = is_closure_report and (
+        report_state_name == "승인" or report_state_code == "3"
+    )
+    report_label = (
+        f"{recall_report_name}({recall_report_code})"
+        if recall_report_name and recall_report_code
+        else (recall_report_name or recall_report_code)
+    )
+    state_label = (
+        f"{report_state_name}({report_state_code})"
+        if report_state_name and report_state_code
+        else (report_state_name or report_state_code)
+    )
+    status = " / ".join(
+        part
+        for part in (
+            f"보고:{report_label}" if report_label else "",
+            f"상태:{state_label}" if state_label else "",
         )
+        if part
+    )
+    if is_closure_report and not api_closure_approved and status:
+        status += " (식약처 미승인·공고 진행여부 확인)"
 
     row: dict[str, Any] = {
         "source_id": "mfds_device_recall_api",
@@ -1472,10 +1534,10 @@ def _fetch_mfds_device_recalls(
     rows: list[dict[str, Any]] = []
     seen_item_keys: set[tuple[str, str]] = set()
     missing_receipt_keys = 0
-    has_item_name_schema = False
+    all_legacy_prduct_schema = True
 
     def _consume(page_idx: int, page_items: list[ET.Element]) -> None:
-        nonlocal missing_receipt_keys, has_item_name_schema
+        nonlocal missing_receipt_keys, all_legacy_prduct_schema
         expected_len = (
             page_size
             if page_idx < expected_pages
@@ -1488,8 +1550,8 @@ def _fetch_mfds_device_recalls(
             )
         meta.rows_scanned += len(page_items)
         for item in page_items:
-            if (item.findtext("ITEM_NAME") or "").strip():
-                has_item_name_schema = True
+            if not (item.findtext("PRDUCT") or "").strip():
+                all_legacy_prduct_schema = False
             rec_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
             if rec_no:
                 seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip() or "1"
@@ -1549,7 +1611,7 @@ def _fetch_mfds_device_recalls(
             f"mfds_device_recall_api scanned {meta.rows_scanned}/{total_count} rows "
             f"across {meta.pages_fetched} pages"
         )
-    if missing_receipt_keys and (expected_pages > 1 or has_item_name_schema):
+    if missing_receipt_keys and (expected_pages > 1 or not all_legacy_prduct_schema):
         gaps.append(
             f"mfds_device_recall_api missing DEPT_RECEIPT_NO on {missing_receipt_keys}/{meta.rows_scanned} rows"
         )
@@ -2827,6 +2889,62 @@ def _fetch_nhis_copay(
     return out
 
 
+def _fetch_neca_nhta(
+    url: str, timeout: float, *, outcome: _SourceOutcome | None = None
+) -> list[dict[str, Any]]:
+    """Fetch NECA NHTA board links while failing closed on HTTP 200 WAF/block pages."""
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "page_links"
+    html = _http_get(url, timeout=timeout)
+    soup = BeautifulSoup(html, "html.parser")
+    rows = soup.select("table tbody tr")
+    anchors = soup.find_all("a", href=True)
+    text_low = soup.get_text(" ", strip=True).lower()
+    blocked_marker = any(
+        token in text_low
+        for token in ("access denied", "bad request", "request blocked", "서비스 이용이 제한", "비정상적인 접근")
+    )
+    if not rows and (not anchors or blocked_marker):
+        meta.coverage_complete = False
+        meta.coverage_gap = "neca_nhta returned blocked or unrecognized HTML (no board rows/links)"
+        return []
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    if rows:
+        meta.rows_scanned = len(rows)
+        for tr in rows:
+            tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
+            row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
+            _record_date_bounds(meta, row_date)
+    else:
+        meta.rows_scanned = len(anchors)
+    for a in anchors:
+        text = _clean_board_title(a.get_text(" ", strip=True))
+        if len(text) < 4:
+            continue
+        hits = _matches(text, OPHTHO_KO_KEYWORDS)
+        if not hits:
+            continue
+        href = urllib.parse.urljoin(url, str(a["href"]))
+        if href in seen:
+            continue
+        seen.add(href)
+        item: dict[str, Any] = {
+            "source_id": "neca_nhta",
+            "title": text[:200],
+            "url": href,
+            "matched_keywords": hits[:5],
+        }
+        tr = a.find_parent("tr")
+        if tr is not None:
+            tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
+            row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
+            if row_date:
+                item["published_at"] = row_date.isoformat()
+        out.append(item)
+    return out
+
+
 def _fetch_one_source(
     sid: str,
     spec: SourceSpec,
@@ -2936,6 +3054,8 @@ def _fetch_one_source(
             items = _fetch_moleg_prenotice(
                 spec.url, cutoff, timeout, max_pages=max_pages, outcome=meta
             )
+        elif sid == "neca_nhta":
+            items = _fetch_neca_nhta(spec.url, timeout, outcome=meta)
         else:
             items = _fetch_html_links(sid, spec.url, timeout, outcome=meta)
         for item in items:
@@ -2959,15 +3079,22 @@ _DEFAULT_FETCH_ONE_SOURCE = _fetch_one_source
 
 def _canonical_url_for_id(url: str) -> str:
     parsed = urllib.parse.urlsplit(url or "")
+    scheme = parsed.scheme.lower()
+    netloc = parsed.netloc.lower()
+    path = parsed.path
+    if netloc == "www.fda.gov":
+        if scheme == "http":
+            scheme = "https"
+        path = path.rstrip("/") or path
     if not parsed.query:
-        return url
+        return urllib.parse.urlunsplit((scheme, netloc, path, "", "")) if netloc == "www.fda.gov" else url
     filtered = [
         (k, v)
         for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
         if k not in {"pageIndex", "pageIndex2", "article.offset", "articleLimit"}
     ]
     return urllib.parse.urlunsplit(
-        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(filtered), "")
+        (scheme, netloc, path, urllib.parse.urlencode(filtered), "")
     )
 
 
@@ -3192,6 +3319,10 @@ def fetch_signals(
         meta = _SourceOutcome()
         prev_seen_map = cfg["prev"].get("seen") if isinstance(cfg["prev"], dict) else None
         prev_seen_ids = set(prev_seen_map.keys()) if isinstance(prev_seen_map, dict) else set()
+        if cfg["pending"] and isinstance(cfg["pending"].get("partial_by_partition"), dict):
+            for cached_rows in cfg["pending"]["partial_by_partition"].values():
+                for cached_row in cached_rows:
+                    prev_seen_ids.add(_candidate_identity(cached_row))
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
