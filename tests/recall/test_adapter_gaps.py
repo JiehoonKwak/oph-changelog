@@ -288,14 +288,14 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
                 "<item>"
                 "<title>Example Corp Recalls Sterile Procedure Kit</title>"
                 f"<link>{generic_http_url}</link>"
-                "<pubDate>Tue, 15 Dec 2026 00:00:00 EST</pubDate>"
+                "<pubDate>Mon, 14 Dec 2026 00:00:00 EST</pubDate>"
                 "<description>Contains contaminated sterile eye drops used during eye ointment prep.</description>"
                 "</item>"
                 "<item>"
-                "<title>Example Corp Recalls Sterile Procedure Kit (older generic entry)</title>"
+                "<title>Example Corp Recalls Sterile Procedure Kit (newer generic entry)</title>"
                 f"<link>{generic_http_url}</link>"
-                "<pubDate>Mon, 14 Dec 2026 00:00:00 EST</pubDate>"
-                "<description>General kit notice without ophthalmic terms.</description>"
+                "<pubDate>Tue, 15 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>General sterile kit notice for hospital inventory.</description>"
                 "</item>"
                 if rss_has_kit["flag"]
                 else "<item>"
@@ -355,7 +355,7 @@ def test_fda_medwatch_preserves_archive_gap_on_partial_retry_and_correlates_rss_
         monkeypatch.setattr(signals, "_http_get", flaky)
         p1 = signals.fetch_signals(
             only={"fda_medwatch"},
-            since=date(2026, 12, 1),
+            since=date(2026, 12, 15),
             state_path=retry_state,
             now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
         )

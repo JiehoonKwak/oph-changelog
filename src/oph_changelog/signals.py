@@ -1056,7 +1056,7 @@ def _fetch_fda_medwatch(
             already_tracked = cid in seen_ids
 
             canon = _canonical_url_for_id(str(raw_row.get("url") or ""))
-            extra_rss = rss_context_by_url.get(canon, "") if is_primary_table else ""
+            extra_rss = rss_context_by_url.get(canon, "")
             blob = " ".join(
                 str(raw_row.get(k) or "")
                 for k in ("title", "product_area", "_description")
@@ -1069,7 +1069,7 @@ def _fetch_fda_medwatch(
             if not hits and not already_tracked:
                 continue
             effective_dt = row_dt
-            if is_primary_table and canon in rss_date_by_url:
+            if canon in rss_date_by_url:
                 rss_dt = rss_date_by_url[canon]
                 effective_dt = max(row_dt, rss_dt) if row_dt is not None else rss_dt
             if effective_dt is not None and effective_dt < since and not already_tracked:
