@@ -916,10 +916,9 @@ def _fetch_fda_medwatch(
             continue
 
         meta.rows_scanned += len(parsed)
-        meta.succeeded_partitions.append(part_id)
         if not parsed:
             gaps.append(f"{part_id} parsed 0 rows (changed markup or blocked response)")
-            meta.partial_by_partition[part_id] = []
+            meta.failed_partitions.append(part_id)
             continue
 
         dated_rows = 0
@@ -949,9 +948,12 @@ def _fetch_fda_medwatch(
             emitted["matched_keywords"] = hits[:5]
             part_hits.append(emitted)
 
+        stream_schema_gap = False
         if dated_rows < len(parsed):
+            stream_schema_gap = True
             gaps.append(f"{part_id} unparseable dates ({dated_rows}/{len(parsed)} valid)")
         if missing_status_rows:
+            stream_schema_gap = True
             gaps.append(
                 f"{part_id} missing status column on {missing_status_rows}/{len(parsed)} rows"
             )
@@ -960,7 +962,11 @@ def _fetch_fda_medwatch(
                 f"{part_id} oldest active row {table_oldest.isoformat()} > cutoff {since.isoformat()}"
             )
 
-        meta.partial_by_partition[part_id] = part_hits
+        if stream_schema_gap:
+            meta.failed_partitions.append(part_id)
+        else:
+            meta.succeeded_partitions.append(part_id)
+            meta.partial_by_partition[part_id] = part_hits
         all_hits.extend(part_hits)
 
     meta.partitions_succeeded = len(meta.succeeded_partitions)
@@ -1413,6 +1419,11 @@ def _fetch_mfds_device_recalls(
             endpoint, key, timeout, {}, page=page_idx, rows=page_size
         )
         meta.pages_fetched += 1
+        if page_total <= 0:
+            gaps.append(
+                f"mfds_device_recall_api page {page_idx}/{expected_pages} returned totalCount={page_total}"
+            )
+            break
         if page_total > total_count:
             total_count = page_total
             expected_pages = math.ceil(total_count / page_size)

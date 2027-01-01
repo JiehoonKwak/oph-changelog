@@ -281,9 +281,45 @@ def test_fda_medwatch_fails_closed_on_changed_markup_empty_table_or_unparseable_
         src = report["receipt"]["sources"]["fda_medwatch"]
         assert src["status"] == "coverage_gap", f"{label} MUST fail closed as coverage_gap"
         assert src["enumeration"]["coverage_complete"] is False, label
+        assert src["enumeration"]["failed_partitions"], f"{label} MUST mark broken stream failed for retry"
         assert src["last_success_at"] == seed_ts, f"{label} MUST NOT advance watermark"
         assert report["receipt"]["is_clean_no_op"] is False, label
         assert report["receipt"]["required_complete"] is False, label
+
+    # Verify a schema-broken FDA stream on Run 1 is re-fetched (never cached as ok) on --retry-failed.
+    retry_state = tmp_path / "state_schema_retry.json"
+    broken_mode = {"flag": True}
+    fetched_urls: list[str] = []
+
+    def flapping_markup(url, *, timeout=20.0, encoding="utf-8"):
+        fetched_urls.append(url)
+        if url == signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL and broken_mode["flag"]:
+            return "<html><body>Access Denied</body></html>"
+        return _healthy_fda_pages()[url]
+
+    monkeypatch.setattr(signals, "_http_get", flapping_markup)
+    r1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 11, 1),
+        state_path=retry_state,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r1["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
+    assert r1["receipt"]["sources"]["fda_medwatch"]["enumeration"]["failed_partitions"] == [
+        "device_recalls_early_alerts"
+    ]
+
+    broken_mode["flag"] = False
+    fetched_urls.clear()
+    r2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=retry_state,
+        retry_failed=True,
+        now=datetime(2026, 12, 31, 0, 5, tzinfo=UTC),
+    )
+    assert fetched_urls == [signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL]
+    assert r2["receipt"]["sources"]["fda_medwatch"]["status"] == "ok"
+    assert r2["receipt"]["sources"]["fda_medwatch"]["enumeration"]["coverage_complete"] is True
 
 
 def test_fda_medwatch_partial_retry_preserves_lifecycle_status_and_deduplicates_rss(
@@ -612,6 +648,26 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
             ],
         ),
     )
+
+    # Case 5: page 2 returns totalCount=0 mid-scan (inconsistent pagination metadata)
+    def zero_total_page2(url, **kw):
+        page = dict(parse_qsl(urlsplit(url).query))["pageNo"]
+        if page == "1":
+            return _mfds_xml(
+                4,
+                [
+                    {"DEPT_RECEIPT_NO": "20260001", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반A", "REPORT_SUBMIT_DATE": "20261220000000"},
+                    {"DEPT_RECEIPT_NO": "20260002", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반B", "REPORT_SUBMIT_DATE": "20261220000000"},
+                ],
+            )
+        return _mfds_xml(
+            0,
+            [
+                {"DEPT_RECEIPT_NO": "20260003", "RECALL_ITEM_SEQ": "1", "ITEM_NAME": "일반C", "REPORT_SUBMIT_DATE": "20261220000000"},
+            ],
+        )
+
+    _run_case("zero_total_page2", zero_total_page2)
 
 
 def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path):
