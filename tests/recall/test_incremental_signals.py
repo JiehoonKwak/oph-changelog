@@ -712,32 +712,44 @@ def test_mfds_same_title_different_dates_keep_distinct_identities_and_reach_no_c
     monkeypatch, tmp_path
 ):
     monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
-    xml = (
+    device_xml = (
+        "<response><resultCode>00</resultCode><totalCount>2</totalCount><items>"
+        "<item><DEPT_RECEIPT_NO>202600200001</DEPT_RECEIPT_NO><RECALL_ITEM_SEQ>1</RECALL_ITEM_SEQ>"
+        "<ITEM_NAME>인공수정체A</ITEM_NAME><REPORT_SUBMIT_DATE>20261220000000</REPORT_SUBMIT_DATE></item>"
+        "<item><DEPT_RECEIPT_NO>202600200002</DEPT_RECEIPT_NO><RECALL_ITEM_SEQ>1</RECALL_ITEM_SEQ>"
+        "<ITEM_NAME>인공수정체A</ITEM_NAME><REPORT_SUBMIT_DATE>20261229000000</REPORT_SUBMIT_DATE></item>"
+        "</items></response>"
+    )
+    drug_xml = (
         "<response><resultCode>00</resultCode><totalCount>2</totalCount><items>"
         "<item><PRDUCT>인공수정체A</PRDUCT><RECALL_COMMAND_DATE>20261220</RECALL_COMMAND_DATE></item>"
         "<item><PRDUCT>인공수정체A</PRDUCT><RECALL_COMMAND_DATE>20261229</RECALL_COMMAND_DATE></item>"
         "</items></response>"
     )
-    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: xml)
-    state_file = tmp_path / "state.json"
+    for sid, xml in (
+        ("mfds_device_recall_api", device_xml),
+        ("mfds_drug_recall_api", drug_xml),
+    ):
+        monkeypatch.setattr(signals, "_http_get", lambda url, _xml=xml, **kw: _xml)
+        state_file = tmp_path / f"state_{sid}.json"
 
-    r1 = signals.fetch_signals(
-        only={"mfds_drug_recall_api"},
-        since=date(2026, 12, 1),
-        state_path=state_file,
-        now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
-    )
-    assert len(r1["signals"]) == 2
-    assert len({row["candidate_id"] for row in r1["signals"]}) == 2
-    assert r1["new_or_changed_count"] == 2
+        r1 = signals.fetch_signals(
+            only={sid},
+            since=date(2026, 12, 1),
+            state_path=state_file,
+            now=datetime(2026, 12, 30, 0, 0, tzinfo=UTC),
+        )
+        assert len(r1["signals"]) == 2
+        assert len({row["candidate_id"] for row in r1["signals"]}) == 2
+        assert r1["new_or_changed_count"] == 2
 
-    # Identical repeat run MUST classify as clean no-op rather than flapping 'changed'.
-    r2 = signals.fetch_signals(
-        only={"mfds_drug_recall_api"},
-        since=date(2026, 12, 1),
-        state_path=state_file,
-        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
-    )
-    assert r2["receipt"]["outcome"] == "no_change"
-    assert r2["receipt"]["is_clean_no_op"] is True
-    assert r2["new_or_changed_count"] == 0
+        # Identical repeat run MUST classify as clean no-op rather than flapping 'changed'.
+        r2 = signals.fetch_signals(
+            only={sid},
+            since=date(2026, 12, 1),
+            state_path=state_file,
+            now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+        )
+        assert r2["receipt"]["outcome"] == "no_change"
+        assert r2["receipt"]["is_clean_no_op"] is True
+        assert r2["new_or_changed_count"] == 0

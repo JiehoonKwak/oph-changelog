@@ -1115,8 +1115,15 @@ def test_neca_nhta_migrated_url_and_truthful_waf_block_gap(monkeypatch, tmp_path
             '<html><body><p>잠시 후 다시 이용해 주세요.</p><a href="/">홈으로 이동</a></body></html>',
         ),
         (
-            "error_incident_table_without_block_phrase",
-            "<html><body><table><tbody><tr><td>Reference</td><td>ERR-9981</td></tr></tbody></table></body></html>",
+            "error_incident_table_with_timestamp",
+            "<html><body><table><tbody><tr><td>2027-01-01</td><td>ERR-9981</td></tr></tbody></table></body></html>",
+        ),
+        (
+            "korean_404_retaining_official_nav_link",
+            (
+                '<html><body><nav><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpList.do">'
+                '신의료기술평가보고서</a></nav><p>요청하신 페이지를 찾을 수 없습니다.</p></body></html>'
+            ),
         ),
     ):
         monkeypatch.setattr(signals, "_http_get", lambda url, _h=html_200, **kw: _h)

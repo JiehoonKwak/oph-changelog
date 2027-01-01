@@ -2827,18 +2827,15 @@ def _fetch_nhis_copay(
     return out
 
 
-_NECA_BOARD_LINK_MARKERS = (
-    "/publicationservice/",
-    "/alarmservice/",
-    "/evlprstservice/",
-    "/nhta/",
-)
+_NECA_REPORT_ID_RE = re.compile(r"\bHTA-\d{4}-\d+\b", re.IGNORECASE)
+_NECA_DETAIL_PATH_PREFIXES = ("/publicationservice/", "/alarmservice/", "/evlprstservice/", "/nhta/")
+_NECA_LEGACY_ITEM_LINK_RE = re.compile(r"/nhta/\d+(?:\?|$)")
 
 
 def _fetch_neca_nhta(
     url: str, timeout: float, *, outcome: _SourceOutcome | None = None
 ) -> list[dict[str, Any]]:
-    """Fetch NECA NHTA board links while failing closed on HTTP 200 block/maintenance/unrelated HTML."""
+    """Fetch NECA NHTA board links while failing closed on HTTP 200 block/404/maintenance/unrelated HTML."""
     meta = outcome if outcome is not None else _SourceOutcome()
     meta.mode = "page_links"
     html = _http_get(url, timeout=timeout)
@@ -2852,6 +2849,11 @@ def _fetch_neca_nhta(
             "access denied",
             "bad request",
             "request blocked",
+            "page not found",
+            "not found",
+            "404",
+            "찾을 수 없",
+            "존재하지 않는 페이지",
             "서비스 이용이 제한",
             "비정상적인 접근",
             "시스템 점검",
@@ -2859,20 +2861,34 @@ def _fetch_neca_nhta(
             "오류가 발생",
         )
     )
-    dated_table_rows = 0
+    listing_norm = _canonical_url_for_id(url)
+    recognized_report_rows = 0
     for tr in rows:
         tds = [" ".join(td.get_text(" ", strip=True).split()) for td in tr.find_all("td")]
+        row_text = " ".join(tds)
         row_date = next((d for cell in reversed(tds) if (d := _extract_first_date(cell))), None)
         if row_date is not None:
-            dated_table_rows += 1
             _record_date_bounds(meta, row_date)
-    has_neca_board_links = any(
-        any(marker in str(a.get("href") or "").lower() for marker in _NECA_BOARD_LINK_MARKERS)
-        for a in anchors
+        row_links = [
+            _canonical_url_for_id(urllib.parse.urljoin(url, str(a["href"])))
+            for a in tr.find_all("a", href=True)
+            if str(a.get("href") or "").strip()
+            and not str(a.get("href") or "").strip().startswith("#")
+        ]
+        has_neca_detail_link = any(
+            link
+            and link != listing_norm
+            and any(p in urllib.parse.urlsplit(link).path.lower() for p in _NECA_DETAIL_PATH_PREFIXES)
+            for link in row_links
+        )
+        if row_date is not None and (_NECA_REPORT_ID_RE.search(row_text) or has_neca_detail_link):
+            recognized_report_rows += 1
+    has_legacy_item_links = any(
+        _NECA_LEGACY_ITEM_LINK_RE.search(str(a.get("href") or "")) for a in anchors
     )
-    if blocked_marker or (dated_table_rows == 0 and not has_neca_board_links):
+    if blocked_marker or (recognized_report_rows == 0 and not has_legacy_item_links):
         meta.coverage_complete = False
-        meta.coverage_gap = "neca_nhta returned blocked, maintenance, or unrecognized HTML (no HTA board evidence)"
+        meta.coverage_gap = "neca_nhta returned blocked, maintenance, or unrecognized HTML (no HTA report-list evidence)"
         return []
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
