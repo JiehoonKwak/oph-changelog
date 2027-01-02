@@ -222,6 +222,7 @@ def _add_workflow_fixtures(catalog):
                 applicable_tiers=["상급종합"],
                 applicable_settings=["inpatient"],
                 applies_to_ophthalmology=True,
+                penalty_kind="administrative_fine",
                 penalty_max_krw=10_000_000,
             ),
         ),
@@ -728,3 +729,21 @@ def test_as_of_delegates_workflow_and_excludes_workflows_from_generic_query(
             a["subject_entity_id"].startswith("workflow:")
             for a in generic["assertions"]
         )
+
+
+def test_penalty_max_krw_requires_explicit_penalty_kind():
+    with pytest.raises(ValidationError, match="penalty_kind"):
+        Facts(scope="workflow_rule", penalty_max_krw=5_000_000)
+
+
+def test_mohw_notice_id_canonical_check_covers_non_mohw_notice_types(clean_catalog):
+    """Non-financial MOHW notices (e.g. hira_fee_material) keep canonical ID checks."""
+    import copy
+
+    cat = copy.deepcopy(clean_catalog)
+    target = cat.events["mohw-notice-2026-38"]
+    cat.events["mohw-notice-2026-38"] = target.model_copy(
+        update={"notice_number": "2026-269"}
+    )
+    with pytest.raises(ValueError, match="duplicate or miskeyed notice"):
+        validate(cat)

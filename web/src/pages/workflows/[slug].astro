@@ -70,10 +70,14 @@ function extractRuleMeta(rule) {
     supports
       .map((e) => e.structured_payload?.deadline_days)
       .find((v) => v != null) ?? null;
-  const penaltyMaxKrw =
-    supports
-      .map((e) => e.structured_payload?.penalty_max_krw)
-      .find((v) => v != null) ?? null;
+  const penaltyEntry = supports
+    .map((e) => ({
+      kind: e.structured_payload?.penalty_kind ?? null,
+      maxKrw: e.structured_payload?.penalty_max_krw ?? null,
+    }))
+    .find((p) => p.maxKrw != null);
+  const penaltyKind = penaltyEntry?.kind ?? null;
+  const penaltyMaxKrw = penaltyEntry?.maxKrw ?? null;
   return {
     actors,
     authorityTypes,
@@ -82,6 +86,7 @@ function extractRuleMeta(rule) {
     appliesToOph,
     pilotUntil,
     deadlineDays,
+    penaltyKind,
     penaltyMaxKrw,
   };
 }
@@ -327,10 +332,10 @@ const body = marked.parse(
                     {meta.deadlineDays != null && (
                       <span class="sub">기한 {meta.deadlineDays}일</span>
                     )}
-                    {meta.penaltyMaxKrw != null && (
+                    {meta.penaltyMaxKrw != null && meta.penaltyKind && (
                       <span class="sub">
-                        과태료 최대{" "}
-                        {meta.penaltyMaxKrw.toLocaleString("ko-KR")}원
+                        {meta.penaltyKind === "criminal_fine" ? "벌금" : "과태료"}{" "}
+                        최대 {meta.penaltyMaxKrw.toLocaleString("ko-KR")}원
                       </span>
                     )}
                   </td>
@@ -461,9 +466,10 @@ const body = marked.parse(
 
         tr.hidden = Boolean(hiddenByDate || hiddenByActor || hiddenByTier);
 
+        const visibleTo = to && (!end || end <= cutoff) ? to : "";
         const badgeEl = tr.querySelector<HTMLElement>("[data-status-badge]");
         if (badgeEl && day) {
-          const next = computeBadge(from, precision, to, day, status);
+          const next = computeBadge(from, precision, visibleTo, day, status);
           badgeEl.className = next.cls;
           badgeEl.textContent = next.text;
         }

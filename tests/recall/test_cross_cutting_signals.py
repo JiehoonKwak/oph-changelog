@@ -336,7 +336,17 @@ def test_law_statute_api_drf_secret_free_urls_and_auth_free_fallback_coverage_ga
                 "<현행연혁코드>시행예정</현행연혁코드>"
                 "</law></LawSearch>"
             )
-        return "<LawSearch><totalCnt>0</totalCnt></LawSearch>"
+        return (
+            "<LawSearch><totalCnt>1</totalCnt><law>"
+            f"<법령일련번호>900{qs['LID']}</법령일련번호>"
+            f"<법령명한글>법령{qs['LID']}</법령명한글>"
+            "<소관부처명>보건복지부</소관부처명>"
+            "<공포일자>20200101</공포일자>"
+            "<공포번호>제10000호</공포번호>"
+            "<시행일자>20200101</시행일자>"
+            "<현행연혁코드>현행</현행연혁코드>"
+            "</law></LawSearch>"
+        )
 
     monkeypatch.setattr(signals, "_http_get", fake_drf)
     r_drf = signals.fetch_signals(only={"law_statute_api"}, since=date(2026, 12, 1))
@@ -626,7 +636,17 @@ def test_law_statute_api_truncated_pagination_reports_coverage_gap(monkeypatch, 
         qs = dict(parse_qsl(urlsplit(url).query))
         if qs["LID"] == "001788":
             return f"<LawSearch><totalCnt>150</totalCnt>{law_rows}</LawSearch>"
-        return "<LawSearch><totalCnt>0</totalCnt></LawSearch>"
+        return (
+            "<LawSearch><totalCnt>1</totalCnt><law>"
+            f"<법령일련번호>900{qs['LID']}</법령일련번호>"
+            f"<법령명한글>법령{qs['LID']}</법령명한글>"
+            "<소관부처명>보건복지부</소관부처명>"
+            "<공포일자>20200101</공포일자>"
+            "<공포번호>제10000호</공포번호>"
+            "<시행일자>20200101</시행일자>"
+            "<현행연혁코드>현행</현행연혁코드>"
+            "</law></LawSearch>"
+        )
 
     monkeypatch.setattr(signals, "_http_get", fake_drf)
     report = signals.fetch_signals(
@@ -797,3 +817,170 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     r_contradict = signals.fetch_signals(only={"law_statute_api"}, since=date(2026, 12, 1))
     assert "law_statute_api" in r_contradict["errors"]
     assert r_contradict["receipt"]["sources"]["law_statute_api"]["status"] == "failed"
+
+    # 5. law_statute_api returning 0 rows for core statutes marks coverage_gap (not ok)
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: "<LawSearch><totalCnt>0</totalCnt></LawSearch>",
+    )
+    r_zero_statutes = signals.fetch_signals(
+        only={"law_statute_api"}, since=date(2026, 12, 1)
+    )
+    src_zero = r_zero_statutes["receipt"]["sources"]["law_statute_api"]
+    assert src_zero["status"] == "coverage_gap"
+    assert src_zero["enumeration"]["coverage_complete"] is False
+    assert "empty statute responses" in src_zero["coverage_gap"]
+
+    # 6. law_admrul_api emits public unauthenticated admRulInfoR.do URLs (never DRF)
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: (
+            "<AdmRulSearch><totalCnt>1</totalCnt>"
+            "<admrul>"
+            "<행정규칙일련번호>2100000291556</행정규칙일련번호>"
+            "<행정규칙명>보험업감독규정</행정규칙명>"
+            "<소관부처명>금융위원회</소관부처명>"
+            "<발령일자>20261224</발령일자>"
+            "<발령번호>제2026-48호</발령번호>"
+            "<행정규칙상세링크>/DRF/lawService.do?OC=secret&amp;target=admrul&amp;ID=2100000291556&amp;type=HTML</행정규칙상세링크>"
+            "</admrul></AdmRulSearch>"
+        ),
+    )
+    r_admrul = signals.fetch_signals(only={"law_admrul_api"}, since=date(2026, 12, 1))
+    admrul_urls = [s["url"] for s in r_admrul["signals"]]
+    assert admrul_urls
+    assert all(
+        u == "https://www.law.go.kr/LSW/admRulInfoR.do?admRulSeq=2100000291556&chrClsCd=010201&urlMode=admRulR"
+        for u in admrul_urls
+    )
+
+    # 7. Malformed board rows missing link fail closed and preserve watermark
+    state_malformed = tmp_path / "state_malformed.json"
+    _seed_state(state_malformed)
+    malformed_html = (
+        '<html><body><table class="list-data"><tbody>'
+        '<tr><td>501</td><td>링크가 빠진 깨진 행</td><td>보험감독국</td><td>2026-12-30</td><td>1</td></tr>'
+        '<tr><td>500</td><td><a href="/fss/bbs/B0000188/view.do?nttId=20020&amp;menuNo=200218">일반 금융 안내</a></td>'
+        '<td>기획국</td><td>2026-12-20</td><td>1</td></tr>'
+        "</tbody></table></body></html>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: malformed_html)
+    r_malformed = signals.fetch_signals(
+        only={"fss_press"},
+        state_path=state_malformed,
+        overlap_days=2,
+        max_pages=2,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    src_malformed = r_malformed["receipt"]["sources"]["fss_press"]
+    assert src_malformed["status"] == "coverage_gap"
+    assert src_malformed["enumeration"]["coverage_complete"] is False
+    assert "malformed row(s)" in src_malformed["coverage_gap"]
+    assert src_malformed["last_success_at"] == seed_ts
+
+    # 8. Short undated board page with explicit next page does NOT stop cleanly
+    state_undated = tmp_path / "state_undated.json"
+    state_undated.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "hira_drug_committee": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": seed_ts,
+                        "last_status": "ok",
+                        "profile_registry_version": profiles.PROFILE_REGISTRY_VERSION,
+                        "cursor": {"max_article_id": 100},
+                        "seen": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    undated_p1 = (
+        '<html><body><table><tbody>'
+        '<tr><td>1</td><td class="col-tit">'
+        '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제12차 약제급여평가위원회 심의결과</a>'
+        "</td></tr></tbody></table>"
+        '<div class="pagination"><a href="?pageIndex=1">1</a><a href="?pageIndex=2" class="next">2</a></div>'
+        "</body></html>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: undated_p1)
+    r_undated = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        state_path=state_undated,
+        max_pages=1,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    src_undated = r_undated["receipt"]["sources"]["hira_drug_committee"]
+    assert src_undated["status"] == "coverage_gap"
+    assert src_undated["enumeration"]["coverage_complete"] is False
+    assert src_undated["last_success_at"] == seed_ts
+
+    # 9. retry_failed invalidates cached partitions when profile_registry_version changes
+    state_retry = tmp_path / "state_retry_profile.json"
+    state_retry.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "law_prec_api": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": seed_ts,
+                        "last_status": "partial",
+                        "last_window_since": "2026-12-20",
+                        "profile_registry_version": "old-profile-v0",
+                        "seen": {},
+                        "pending_retry": {
+                            "attempt_started_at": "2026-12-30T00:00:00Z",
+                            "run_date_kst": "2026-12-30",
+                            "window_since": "2026-12-20",
+                            "profile_registry_version": "old-profile-v0",
+                            "succeeded_partitions": ["p1", "p2"],
+                            "failed_partitions": ["p3"],
+                            "partial_by_partition": {"p1": [], "p2": []},
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured_only_parts: list[object] = []
+
+    def fake_fetch_one(
+        sid,
+        spec,
+        cutoff,
+        timeout,
+        *,
+        max_pages=10,
+        only_partitions=None,
+        prev_seen=None,
+        has_full_scan_baseline=False,
+        outcome=None,
+    ):
+        captured_only_parts.append(only_partitions)
+        if outcome is not None:
+            outcome.partitions_total = 3
+            outcome.partitions_succeeded = 3
+            outcome.succeeded_partitions = ["p1", "p2", "p3"]
+            outcome.failed_partitions = []
+            outcome.coverage_complete = True
+        return [], {}
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_fetch_one)
+    monkeypatch.setattr(signals, "_DEFAULT_FETCH_ONE_SOURCE", fake_fetch_one)
+    r_retry = signals.fetch_signals(
+        only={"law_prec_api"},
+        state_path=state_retry,
+        retry_failed=True,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert captured_only_parts == [None]
+    src_retry = r_retry["receipt"]["sources"]["law_prec_api"]
+    assert src_retry["reclassified_for_profile_update"] is True
+    assert src_retry["window"]["basis"] == "profile_update_reclassification"

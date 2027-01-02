@@ -392,7 +392,14 @@ class Facts(Record):
     applies_to_ophthalmology: bool | None = None
     pilot_until: date | None = None
     deadline_days: PositiveInt | None = None
+    penalty_kind: Literal["administrative_fine", "criminal_fine"] | None = None
     penalty_max_krw: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def penalty_pair(self) -> Self:
+        if self.penalty_max_krw is not None and self.penalty_kind is None:
+            raise ValueError("penalty_max_krw requires penalty_kind")
+        return self
 
 
 class EvidenceItem(Record):

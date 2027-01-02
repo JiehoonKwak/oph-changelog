@@ -462,11 +462,15 @@ async function listEvents(
   const events = await rows<{
     artifacts: string;
     subspecialties: string;
+    before_vs_after_ko: string | null;
     corrected_at: string | null;
     lifecycle_stage: string;
     effective_from: string;
     effective_to: string | null;
+    has_explicit_successor: number;
     superseded_known: number;
+    latest_end_observed: string | null;
+    has_future_artifacts: number;
   }>(
     db,
     `
@@ -475,12 +479,28 @@ async function listEvents(
         'attachment_version',a.attachment_version) ORDER BY a.published_at,a.artifact_id)
       FROM artifacts a WHERE a.event_id=p.event_id AND a.published_at<=?) AS artifacts,
       (SELECT EXISTS(SELECT 1 FROM events s
-        WHERE s.supersedes_event_id=p.event_id AND s.issued_at<=?)) AS superseded_known
+        WHERE s.supersedes_event_id=p.event_id)) AS has_explicit_successor,
+      (SELECT EXISTS(SELECT 1 FROM events s
+        WHERE s.supersedes_event_id=p.event_id AND s.issued_at<=?)) AS superseded_known,
+      (SELECT MAX(d) FROM (
+        SELECT a.end_observed_at AS d FROM assertions a
+          JOIN assertion_evidence ae USING(assertion_id)
+          JOIN evidence ev USING(evidence_id)
+          JOIN artifacts ar USING(artifact_id)
+          WHERE ar.event_id=p.event_id AND a.end_observed_at IS NOT NULL
+        UNION ALL
+        SELECT f.end_observed_at AS d FROM fees f
+          JOIN artifacts ar USING(artifact_id)
+          WHERE ar.event_id=p.event_id AND f.end_observed_at IS NOT NULL
+      )) AS latest_end_observed,
+      (SELECT EXISTS(SELECT 1 FROM artifacts a
+        WHERE a.event_id=p.event_id AND a.published_at>?)) AS has_future_artifacts
     FROM events p
     WHERE p.issued_at<=?
       AND (? IS NULL OR EXISTS (SELECT 1 FROM artifacts a WHERE a.event_id=p.event_id AND a.published_at<=?))
       AND (? IS NULL OR ? IN (SELECT value FROM json_each(p.subspecialties)))
     ORDER BY p.issued_at DESC,p.event_id LIMIT ?`,
+    known,
     known,
     known,
     known,
@@ -492,35 +512,79 @@ async function listEvents(
   );
   return results(
     "events",
-    events.map(({ superseded_known, ...row }) => {
-      let lifecycle_stage = row.lifecycle_stage;
-      let effective_to = row.effective_to;
-      if (known_at) {
-        if (lifecycle_stage === "superseded" && !superseded_known) {
-          lifecycle_stage =
-            row.effective_from <= known_at
-              ? "effective_current"
-              : "approved_pending_effective";
-          effective_to = null;
-        } else if (
-          lifecycle_stage === "effective_current" &&
-          row.effective_from > known_at
-        ) {
-          lifecycle_stage = "approved_pending_effective";
+    events.map(
+      ({
+        has_explicit_successor,
+        superseded_known,
+        latest_end_observed,
+        has_future_artifacts,
+        ...row
+      }) => {
+        let lifecycle_stage = row.lifecycle_stage;
+        let effective_to = row.effective_to;
+        let before_vs_after_ko = row.before_vs_after_ko;
+        const gap_flags: string[] = [];
+        if (known_at) {
+          let endNotYetKnown = false;
+          if (lifecycle_stage === "superseded") {
+            const endKnownBySuccessor = Boolean(superseded_known);
+            const endKnownByObservation =
+              latest_end_observed !== null && latest_end_observed <= known_at;
+            const endObservedLater =
+              latest_end_observed !== null && latest_end_observed > known_at;
+            if (endKnownBySuccessor || endKnownByObservation) {
+              // Keep superseded stage and effective_to as known by known_at.
+            } else if (endObservedLater || has_explicit_successor) {
+              endNotYetKnown = true;
+              lifecycle_stage =
+                row.effective_from <= known_at
+                  ? "effective_current"
+                  : "approved_pending_effective";
+              effective_to = null;
+            } else if (row.effective_to !== null) {
+              // Inherently bounded event (e.g., annual fee table) without a separate
+              // successor record: active through its scheduled effective_to, superseded after.
+              if (row.effective_to >= known_at) {
+                lifecycle_stage =
+                  row.effective_from <= known_at
+                    ? "effective_current"
+                    : "approved_pending_effective";
+              }
+            }
+          } else if (
+            lifecycle_stage === "effective_current" &&
+            row.effective_from > known_at
+          ) {
+            lifecycle_stage = "approved_pending_effective";
+          }
+          const hasFutureCorrection = Boolean(
+            row.corrected_at && row.corrected_at > known_at,
+          );
+          if (
+            hasFutureCorrection ||
+            Boolean(has_future_artifacts) ||
+            endNotYetKnown
+          ) {
+            before_vs_after_ko = null;
+            gap_flags.push("summary_redacted_for_known_at");
+          }
         }
-      }
-      return {
-        ...row,
-        lifecycle_stage,
-        effective_to,
-        corrected_at:
-          row.corrected_at && row.corrected_at > known ? null : row.corrected_at,
-        artifacts: JSON.parse(row.artifacts),
-        subspecialties: JSON.parse(row.subspecialties),
-        status: "published",
-        gap_flags: [],
-      };
-    }),
+        return {
+          ...row,
+          before_vs_after_ko,
+          lifecycle_stage,
+          effective_to,
+          corrected_at:
+            row.corrected_at && row.corrected_at > known
+              ? null
+              : row.corrected_at,
+          artifacts: JSON.parse(row.artifacts),
+          subspecialties: JSON.parse(row.subspecialties),
+          status: "published",
+          gap_flags,
+        };
+      },
+    ),
   );
 }
 

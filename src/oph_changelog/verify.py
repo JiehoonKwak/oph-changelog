@@ -200,7 +200,14 @@ def _provenance(c):
                 event.lifecycle_dates.effective_from <= snapshot_day,
                 f"not yet in force at snapshot: {event.event_id}",
             )
-        if event.event_type == "mohw_notice":
+        if (
+            event.event_type == "mohw_notice"
+            or (
+                event.notice_number
+                and event.event_type != "financial_regulatory_policy"
+            )
+            or event.event_id.startswith("mohw-notice-")
+        ):
             _require(
                 event.notice_number
                 and event.event_id == f"mohw-notice-{event.notice_number}",

@@ -660,4 +660,60 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
   assert.ok(kmaFeb18);
   assert.equal(kmaFeb18.lifecycle_stage, "effective_current");
   assert.equal(kmaFeb18.effective_to, null);
+  assert.equal(kmaFeb18.before_vs_after_ko, null);
+  assert.ok(kmaFeb18.gap_flags.includes("summary_redacted_for_known_at"));
+
+  // Superseded billing notice without explicit supersedes_event_id link must stay
+  // superseded after its end was observed (not resurrect as effective_current),
+  // while remaining effective_current before end_observed_at.
+  const apr27 = await call("list_policy_events", {
+    known_at: "2026-04-27",
+    subspecialty: "cataract_refractive",
+    limit: 30,
+  });
+  const notice151After = apr27.events.find(
+    (e) => e.event_id === "mohw-notice-2025-151",
+  );
+  assert.ok(notice151After);
+  assert.equal(notice151After.lifecycle_stage, "superseded");
+  assert.equal(notice151After.effective_to, "2026-04-26");
+
+  const apr20 = await call("list_policy_events", {
+    known_at: "2026-04-20",
+    subspecialty: "cataract_refractive",
+    limit: 30,
+  });
+  const notice151Before = apr20.events.find(
+    (e) => e.event_id === "mohw-notice-2025-151",
+  );
+  assert.ok(notice151Before);
+  assert.equal(notice151Before.lifecycle_stage, "effective_current");
+  assert.equal(notice151Before.effective_to, null);
+  assert.equal(notice151Before.before_vs_after_ko, null);
+  assert.ok(notice151Before.gap_flags.includes("summary_redacted_for_known_at"));
+
+  // Historical event summary must not leak future corrections published after known_at.
+  const feb21Glaucoma = await call("list_policy_events", {
+    known_at: "2022-02-21",
+    subspecialty: "glaucoma",
+    limit: 30,
+  });
+  const notice41Before = feb21Glaucoma.events.find(
+    (e) => e.event_id === "mohw-notice-2022-41",
+  );
+  assert.ok(notice41Before);
+  assert.equal(notice41Before.corrected_at, null);
+  assert.equal(notice41Before.before_vs_after_ko, null);
+  assert.ok(notice41Before.gap_flags.includes("summary_redacted_for_known_at"));
+
+  const feb23Glaucoma = await call("list_policy_events", {
+    known_at: "2022-02-23",
+    subspecialty: "glaucoma",
+    limit: 30,
+  });
+  const notice41After = feb23Glaucoma.events.find(
+    (e) => e.event_id === "mohw-notice-2022-41",
+  );
+  assert.ok(notice41After);
+  assert.equal(notice41After.corrected_at, "2022-02-23");
 });

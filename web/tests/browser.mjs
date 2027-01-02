@@ -664,12 +664,30 @@ try {
           await page.locator("tr:not([hidden]) .wf-badge-alert", { hasText: "안과 적용 제외" }).first().isVisible(),
           "KMA pilot must show unmistakable 안과 적용 제외 badge",
         );
+        // Bi-temporal known_at UI check: at 2026-02-18 with #known checked, future end 2026-12-31 must be redacted.
+        await page.fill("#as-of", "2026-02-18");
         await page.check("#known");
+        const kmaBadgeKnown = await page.locator("#wf-consult-kma-pilot-2026-02 [data-status-badge]").innerText();
+        assert.doesNotMatch(kmaBadgeKnown, /2026-12-31/, "known_at=2026-02-18 must redact future end date");
+        assert.match(kmaBadgeKnown, /현행 \(2026-02-04부터\)/);
         await page.uncheck("#known");
+        const kmaBadgeRetro = await page.locator("#wf-consult-kma-pilot-2026-02 [data-status-badge]").innerText();
+        assert.match(kmaBadgeRetro, /2026-02-04 ~ 2026-12-31/);
+        await page.fill("#as-of", "2027-01-01");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path === "/workflows/records-release/") {
+        const recText = await page.locator("body").innerText();
+        assert.match(recText, /벌금 최대 5,000,000원/, "Medical Service Act Art. 90 must display criminal 벌금");
+        assert.match(recText, /벌금 최대 30,000,000원/, "Medical Service Act Art. 88 must display criminal 벌금");
+        assert.doesNotMatch(recText, /과태료 최대 (5,000,000|30,000,000)원/, "Criminal fines must never display as 과태료");
         await page.locator("a.note:visible").first().click();
         assert(await visible("#references li:target"));
         await fit();
       } else if (path === "/workflows/noncovered-reporting/") {
+        const ncText = await page.locator("body").innerText();
+        assert.match(ncText, /과태료 최대 2,000,000원/, "Non-covered reporting fine must display administrative 과태료");
         assert(
           await page.locator("tr:not([hidden]) .wf-badge-alert", { hasText: "안과 적용 제외" }).first().isVisible(),
           "Managed benefit must show 안과 적용 제외 badge",

@@ -2523,12 +2523,15 @@ def _fetch_law_admrul(
                 continue
             raw_link = (item.findtext("행정규칙상세링크") or "").strip()
             seq = (item.findtext("행정규칙일련번호") or "").strip()
-            if raw_link:
+            if seq:
+                detail_url = (
+                    f"https://www.law.go.kr/LSW/admRulInfoR.do?"
+                    f"admRulSeq={seq}&chrClsCd=010201&urlMode=admRulR"
+                )
+            elif raw_link and "/drf/" not in raw_link.lower():
                 detail_url = _strip_secret_query_params(
                     urllib.parse.urljoin("https://www.law.go.kr", raw_link)
                 )
-            elif seq:
-                detail_url = f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={seq}"
             else:
                 detail_url = "https://www.law.go.kr/LSW/admRulInfoP.do"
             if detail_url in seen_urls:
@@ -2610,6 +2613,7 @@ def _fetch_law_statute(
     if oc:
         drf_rejected = False
         truncated_statutes: list[str] = []
+        empty_statutes: list[str] = []
         for idx, statute in enumerate(STATUTE_SPECS):
             url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
                 {
@@ -2633,6 +2637,8 @@ def _fetch_law_statute(
                 break
             meta.pages_fetched += 1
             meta.rows_scanned += len(items)
+            if not items:
+                empty_statutes.append(statute.name_ko)
             for el in items:
                 lsi_seq = (el.findtext("법령일련번호") or "").strip()
                 law_name = (el.findtext("법령명한글") or "").strip()
@@ -2697,12 +2703,21 @@ def _fetch_law_statute(
             )
             if truncated_statutes:
                 gap += f"; truncated statute pagination: {', '.join(truncated_statutes)}"
+            if empty_statutes:
+                gap += f"; empty statute responses: {', '.join(empty_statutes)}"
             meta.coverage_gap = gap
-        elif truncated_statutes:
+        elif truncated_statutes or empty_statutes:
             meta.coverage_complete = False
-            meta.coverage_gap = (
-                f"law_statute_api truncated statute pagination: {', '.join(truncated_statutes)}"
-            )
+            gap_parts: list[str] = []
+            if truncated_statutes:
+                gap_parts.append(
+                    f"truncated statute pagination: {', '.join(truncated_statutes)}"
+                )
+            if empty_statutes:
+                gap_parts.append(
+                    f"empty statute responses (0 rows): {', '.join(empty_statutes)}"
+                )
+            meta.coverage_gap = f"law_statute_api {'; '.join(gap_parts)}"
 
     if fallback_specs:
         meta.mode = "statute_page_fallback"
@@ -3861,6 +3876,49 @@ def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | No
     return None
 
 
+def _board_has_next_page(
+    soup: BeautifulSoup,
+    page_param: str,
+    page_idx: int,
+    known_total_pages: int | None,
+) -> bool:
+    """Return True if pagination controls indicate a page beyond `page_idx`."""
+    if known_total_pages is not None:
+        return page_idx < known_total_pages
+    param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
+    onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
+    for selector in _BOARD_PAGINATION_SELECTORS:
+        nav = soup.select_one(selector)
+        if nav is None:
+            continue
+        for el in nav.find_all(["a", "button"]):
+            text = " ".join(el.get_text(" ", strip=True).split())
+            cls_text = " ".join(el.get("class") or []).lower()
+            href = str(el.get("href") or "").strip()
+            onclick = str(el.get("onclick") or "").strip()
+            if "disabled" in cls_text or el.has_attr("disabled"):
+                continue
+            m_href = param_re.search(href)
+            if m_href and int(m_href.group(1)) > page_idx:
+                return True
+            m_on = onclick_re.search(onclick)
+            if m_on and int(m_on.group(1)) > page_idx:
+                return True
+            if text.isdigit() and int(text) > page_idx and (
+                (href and href not in {"#", "#none", "javascript:void(0)"}) or onclick
+            ):
+                return True
+            if (
+                (href and href not in {"#", "#none", "javascript:void(0)"})
+                or onclick
+            ) and any(
+                tok in cls_text or tok in text.lower()
+                for tok in ("next", "last", "end", "다음", "마지막", "끝")
+            ):
+                return True
+    return False
+
+
 def _canonicalize_board_url(url: str) -> str:
     parsed = urllib.parse.urlsplit(url or "")
     host = (parsed.hostname or "").lower()
@@ -3928,6 +3986,7 @@ def _fetch_board(
     id_re = re.compile(board_spec.id_regex)
     oldest_regular: date | None = None
     unparsed_regular_dates = 0
+    malformed_rows = 0
     max_article_id: int | None = None
     prev_page_ids: set[str] | None = None
     known_total_pages: int | None = None
@@ -4004,6 +4063,11 @@ def _fetch_board(
             if a is None:
                 if board_spec.empty_row_skip_without_link:
                     continue
+                row_lower = " ".join(row.get_text(" ", strip=True).split()).lower()
+                if row_lower and not any(
+                    marker in row_lower for marker in _BOARD_EMPTY_MARKERS
+                ):
+                    malformed_rows += 1
                 continue
             meta.rows_scanned += 1
             raw_href = str(a.get("href") or "").strip()
@@ -4154,12 +4218,28 @@ def _fetch_board(
             break
         if not board_spec.has_date:
             expected_page_size = int(board_spec.extra_params.get("pageUnit", "100"))
-            if len(page_article_ids) < expected_page_size:
+            has_next = _board_has_next_page(
+                soup, board_spec.page_param, page_idx, known_total_pages
+            )
+            if not has_next and (
+                (known_total_pages is not None and page_idx >= known_total_pages)
+                or len(page_article_ids) < expected_page_size
+            ):
                 stopped_cleanly = True
                 break
 
     if max_article_id is not None:
         meta.cursor_after = {"max_article_id": max_article_id}
+    if malformed_rows > 0:
+        meta.coverage_complete = False
+        malformed_msg = (
+            f"{spec.source_id} skipped {malformed_rows} malformed row(s) "
+            f"missing link ({board_spec.link_selector})"
+        )
+        if not meta.coverage_gap:
+            meta.coverage_gap = malformed_msg
+        else:
+            meta.coverage_gap = f"{malformed_msg} ({meta.coverage_gap})"
     if (
         board_spec.has_date
         and not board_spec.rollup_board
@@ -4516,6 +4596,20 @@ def fetch_signals(
         )
 
         pending = prev.get("pending_retry") if isinstance(prev.get("pending_retry"), dict) else None
+        pending_profile_stale = (
+            state_path is not None
+            and has_cc_profiles
+            and pending is not None
+            and (
+                prev_profile_version != current_profile_version
+                or pending.get("profile_registry_version") != current_profile_version
+            )
+        )
+        if profile_updated or pending_profile_stale:
+            # Invalidate cached partial partitions from a prior profile version so
+            # retry_failed re-evaluates every partition under the updated profiles.
+            pending = None
+            profile_updated = True
         prev_status = prev.get("last_status")
         if retry_failed and prev_status == "ok" and not pending and not profile_updated:
             plan[sid] = {
@@ -4566,7 +4660,12 @@ def fetch_signals(
                 reclassified = profile_updated
         else:
             source_cutoff = default_cutoff
-            window_basis = "default_lookback"
+            window_basis = (
+                "profile_update_reclassification"
+                if profile_updated
+                else "default_lookback"
+            )
+            reclassified = profile_updated
 
         plan[sid] = {
             "action": "fetch",
@@ -4820,6 +4919,7 @@ def fetch_signals(
                     "attempt_started_at": pending_started_at or run_iso,
                     "run_date_kst": run_date_kst.isoformat(),
                     "window_since": cfg["cutoff"].isoformat(),
+                    "profile_registry_version": current_profile_version,
                     "succeeded_partitions": sorted(meta.succeeded_partitions),
                     "failed_partitions": sorted(meta.failed_partitions),
                     "partial_by_partition": meta.partial_by_partition,
