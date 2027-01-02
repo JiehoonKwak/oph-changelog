@@ -33,6 +33,15 @@ Track = Literal[
     "clinical_evidence", "mfds_label", "hira_coverage", "real_world_practice"
 ]
 Tier = Literal["상급종합", "종합병원", "병원", "의원", "요양·정신병원"]
+Actor = Literal[
+    "insurer",
+    "provider",
+    "patient",
+    "relative",
+    "agent",
+    "intermediary",
+    "government",
+]
 Change = Literal[
     "new", "substantive_change", "carry_forward", "editorial_wording", "rescinded"
 ]
@@ -92,6 +101,7 @@ class Entity(Record):
         "trial",
         "guideline",
         "endpoint",
+        "workflow",
     ]
     subspecialties: list[Specialty] = Field(min_length=1)
     names: Names
@@ -116,11 +126,14 @@ class Lifecycle(Record):
     decided_at: date | None = None
     issued_at: date
     effective_from: date
+    effective_from_precision: Literal["day", "month"] = "day"
     effective_to: date | None = None
     corrected_at: date | None = None
 
     @model_validator(mode="after")
     def order(self) -> Self:
+        if self.effective_from_precision == "month" and self.effective_from.day != 1:
+            raise ValueError("month precision requires day 1")
         dates = [
             x
             for x in (
@@ -164,6 +177,7 @@ class PolicyEvent(Record):
         "guideline_update",
         "pivotal_trial",
         "observational_study",
+        "financial_regulatory_policy",
     ]
     notice_number: Annotated[str, Field(pattern=r"^\d{4}-\d+$")] | None = None
     proposal_notice_number: Text | None = None
@@ -196,6 +210,9 @@ class Artifact(Record):
         "guideline_summary",
         "paper_abstract",
         "trial_registry",
+        "press_release",
+        "statute_text",
+        "regulatory_guidance",
     ]
     source_url: Annotated[str, Field(pattern=r"^https?://[^\s/]+/\S+$")]
     filename_raw: Text
@@ -263,6 +280,7 @@ class Facts(Record):
         "indemnity_dispute",
         "medical_dispute",
         "guideline",
+        "workflow_rule",
     ]
     regulatory_finding: (
         Literal[
@@ -355,6 +373,33 @@ class Facts(Record):
     excludes_latent_tb_from_priority: bool | None = None
     standard_fee_max: PositiveInt | None = None
     repeat_copay_pct: Annotated[int, Field(ge=0, le=100)] | None = None
+    actor: Actor | None = None
+    authority_type: (
+        Literal[
+            "statute",
+            "enforcement_decree",
+            "enforcement_rule",
+            "administrative_rule",
+            "self_regulatory_standard",
+            "operational_guidance",
+            "court_ruling",
+            "dispute_precedent",
+        ]
+        | None
+    ) = None
+    applicable_tiers: list[Tier] | None = None
+    applicable_settings: list[Text] | None = None
+    applies_to_ophthalmology: bool | None = None
+    pilot_until: date | None = None
+    deadline_days: PositiveInt | None = None
+    penalty_kind: Literal["administrative_fine", "criminal_fine"] | None = None
+    penalty_max_krw: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def penalty_pair(self) -> Self:
+        if self.penalty_max_krw is not None and self.penalty_kind is None:
+            raise ValueError("penalty_max_krw requires penalty_kind")
+        return self
 
 
 class EvidenceItem(Record):
@@ -371,6 +416,7 @@ class EvidenceItem(Record):
         "legal",
         "indemnity_dispute",
         "medical_dispute",
+        "regulatory_policy",
     ]
     entity_ids: list[Text] = Field(min_length=1)
     clause_path: Text
@@ -401,10 +447,11 @@ class EvidenceItem(Record):
 class Assertion(Record):
     assertion_id: Text
     subject_entity_id: Text
-    indication_entity_id: Text
+    indication_entity_id: Text | None = None
     track: Track
     qualifiers: dict[Text, Text] = {}
     valid_from: date
+    valid_from_precision: Literal["day", "month"] = "day"
     valid_to: date | None = None
     observed_at: date
     end_observed_at: date | None = None
@@ -417,6 +464,13 @@ class Assertion(Record):
 
     @model_validator(mode="after")
     def support(self) -> Self:
+        if self.subject_entity_id.startswith("workflow:"):
+            if not self.qualifiers.get("rule_key"):
+                raise ValueError("workflow assertion requires qualifiers.rule_key")
+        elif self.indication_entity_id is None:
+            raise ValueError("non-workflow assertion requires indication_entity_id")
+        if self.valid_from_precision == "month" and self.valid_from.day != 1:
+            raise ValueError("month precision requires day 1")
         if self.valid_to and self.valid_to < self.valid_from:
             raise ValueError("inverted assertion dates")
         if self.end_observed_at and (

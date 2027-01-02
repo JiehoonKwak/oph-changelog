@@ -163,9 +163,10 @@ def test_publication_vs_registry(catalog, name, pmid, nct, treated, enrolled):
 def test_nine_specialty_publication(snapshot):
     data = json.loads((snapshot.parent / "web/reference.json").read_text())
     assert len(data["topics"]) == 9
-    assert {k for t in data["topics"] for k in t["assertion_ids"]} == data[
-        "assertions"
-    ].keys()
+    assert (
+        {k for t in data["topics"] for k in t["assertion_ids"]}
+        | {k for w in data.get("workflows", []) for k in w["assertion_ids"]}
+    ) == data["assertions"].keys()
     rules = data["assertions"]
     assert rules["strabismus-surgery-criteria"]["linked_precedent_ids"] == [
         "strabismus-head-tilt-denial"

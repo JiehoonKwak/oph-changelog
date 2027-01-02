@@ -8,6 +8,7 @@ from pathlib import Path
 from openpyxl.utils import get_column_letter
 
 from ..catalog import Catalog
+from ..profiles import classify_cross_cutting
 from . import services
 from .cache import source_for
 from .collect import GROUPS, coverage, selected_sources
@@ -123,6 +124,15 @@ def _aliases(rows, children):
     return alias
 
 
+_ARCHIVE_PROFILE_SOURCE_MAP = {
+    "law_history": "law_statute_api",
+    "mohw_notices": "law_admrul_api",
+    "hira_drg": "hira_notices",
+    "hira_criteria": "hira_notices",
+    "hira_guidelines": "hira_notices",
+}
+
+
 def _signals(item):
     info = json.loads(item["meta"])
     matched = set(terms(item["title"])) | set(json.loads(item["matches"] or "[]"))
@@ -131,6 +141,18 @@ def _signals(item):
     if not item["indexed"] or item["status"] in ("queued", "failed", "metadata_only"):
         matched.update(info.get("matches", []))
         matched.update(info.get("preview_matches", []))
+    profile_source = _ARCHIVE_PROFILE_SOURCE_MAP.get(item["source"], item["source"])
+    meta_context = " ".join(
+        str(info.get(k) or "")
+        for k in ("issuer", "stage", "issued_number", "number")
+        if info.get(k)
+    )
+    cc_workflows, _ = classify_cross_cutting(
+        profile_source,
+        item["title"],
+        context_text=meta_context,
+    )
+    matched.update(cc_workflows)
     numbers = set(info.get("references", [])) | set(notice_numbers(item["title"]))
     numbers.update(json.loads(item["numbers"] or "[]"))
     if item["source"] == "hira_drg" and "일자별" in item["title"]:

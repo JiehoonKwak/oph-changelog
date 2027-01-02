@@ -17,6 +17,8 @@ const names = {
   law_go_kr: "국가법령정보센터",
   kmedi_dispute: "한국의료분쟁조정중재원",
   fss_dispute: "금융감독원",
+  fss_press: "금융감독원 보도자료",
+  fsc_press: "금융위원회 보도자료",
   kca_dispute: "한국소비자원",
 };
 ---
@@ -44,13 +46,19 @@ const names = {
               const a = Object.values(artifacts).find(
                 (a) => a.source_id === s.source_id,
               );
+              const href = a ? humanUrl(a) : "#";
+              const label = names[s.source_id] ?? a?.attribution ?? s.source_id;
               return (
                 <tr>
                   <>
                     <th>
-                      <a href={humanUrl(a)} target="_blank" rel="noopener">
-                        {names[s.source_id] ?? a.attribution} ↗
-                      </a>
+                      {a ? (
+                        <a href={href} target="_blank" rel="noopener">
+                          {label} ↗
+                        </a>
+                      ) : (
+                        <span>{label}</span>
+                      )}
                     </th>
                     <td>
                       {time(s.last_success_at)}

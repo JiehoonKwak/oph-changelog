@@ -2,6 +2,8 @@
 import {
   grouped,
   related,
+  relatedWorkflows,
+  workflowLink,
   eventLabel,
   eventTypes,
   keyword,
@@ -33,6 +35,7 @@ function eventCategory(type) {
     "rare_disease_copay",
     "law_revision",
     "administrative_prenotice",
+    "financial_regulatory_policy",
   ].includes(type)) return "notice";
   return "evidence";
 }
@@ -60,8 +63,11 @@ function stageTag(e) {
 <ol class:list={["timeline", { compact }]} id={compact ? undefined : "changelog-list"}>
   {
     grouped.map((e) => {
-      const { issued_at, effective_from, effective_to } = e.lifecycle_dates;
+      const { issued_at, effective_from, effective_from_precision, effective_to } = e.lifecycle_dates;
+      const isMonth = effective_from_precision === "month";
+      const effectiveDisplay = isMonth ? effective_from.slice(0, 7) : effective_from;
       const links = topics.filter((t) => related(e, t));
+      const wfLinks = relatedWorkflows(e);
       const tag = stageTag(e);
       const srcUrl = e.primary ? humanUrl(e.primary) : null;
       return (
@@ -77,6 +83,8 @@ function stageTag(e) {
             (e.summary || "") +
             " " +
             keyword(e.ids) +
+            " " +
+            wfLinks.map((w) => w.workflow_id + " " + w.title_ko).join(" ") +
             " " +
             (e.notice_number || "") +
             " " +
@@ -105,6 +113,11 @@ function stageTag(e) {
                     </a>
                   )}
                   <a href={"/changelog/#" + e.event_id}>상세 →</a>
+                  {wfLinks[0] && (
+                    <a href={workflowLink(wfLinks[0])}>
+                      {wfLinks[0].title_ko} →
+                    </a>
+                  )}
                   {links[0] && (
                     <a href={"/topics/" + links[0].topic_id + "/"}>
                       {labels[links[0].subspecialty]} →
@@ -136,10 +149,20 @@ function stageTag(e) {
                 )}
               </h2>
               {effective_to ? (
-                <p class="meta">적용 {effective_from} ~ {effective_to}</p>
+                <p class="meta">
+                  적용 {effectiveDisplay}{isMonth ? " (월 단위)" : ""} ~ {effective_to}
+                </p>
+              ) : isMonth ? (
+                <p class="meta">
+                  {effectiveDisplay}{" "}
+                  {e.lifecycle_stage === "effective_current" ? "시행(월 단위)" : "시행 예정(월 단위)"}
+                </p>
               ) : issued_at !== effective_from && (
                 <p class="meta">
-                  {e.lifecycle_stage === "proposal_open" ? "시행 예정" : "시행"} {effective_from}
+                  {["proposal_open", "approved_pending_effective"].includes(e.lifecycle_stage)
+                    ? "시행 예정"
+                    : "시행"}{" "}
+                  {effective_from}
                 </p>
               )}
               {e.summary && <p>{e.summary}</p>}
@@ -165,6 +188,11 @@ function stageTag(e) {
                     원문 ↗
                   </a>
                 )}
+                {wfLinks.map((w) => (
+                  <a href={workflowLink(w)}>
+                    {w.title_ko} →
+                  </a>
+                ))}
                 {links.map((t) => (
                   <a href={"/topics/" + t.topic_id + "/"}>
                     {labels[t.subspecialty]} →
