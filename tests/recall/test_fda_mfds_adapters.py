@@ -1015,9 +1015,15 @@ def test_fda_fetch_bytes_uses_urllib_with_honest_collector_ua_and_rejects_http_d
     assert "mozilla" not in headers["user-agent"].lower()
     assert headers["accept"] == "*/*"
 
-    # Redirect downgrade from HTTPS -> HTTP MUST be rejected before following.
+    # Redirect downgrade from HTTPS -> HTTP MUST be rejected before following,
+    # and HTTPS -> HTTPS redirect MUST preserve HEAD across Python 3.12+ runtimes.
     handler = signals._HttpsOnlyRedirectHandler()
-    req = urllib.request.Request(signals.FDA_MEDWATCH_RSS_URL)
+    req = urllib.request.Request(signals.FDA_MEDWATCH_RSS_URL, method="HEAD")
+    redirected = handler.redirect_request(
+        req, None, 301, "Moved Permanently", {}, "https://www.fda.gov/redirected"
+    )
+    assert redirected is not None
+    assert redirected.get_method() == "HEAD"
     try:
         handler.redirect_request(req, None, 302, "Found", {}, "http://www.fda.gov/downgrade")
         raise AssertionError("expected HTTPS-to-HTTP redirect downgrade to raise _HttpFailure")
@@ -1377,4 +1383,253 @@ def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pag
             [{"RTRVL_RESN_CN": "알 수 없는 응답", "REPORT_SUBMIT_DATE": "20261220000000"}],
         ),
     )
+
+
+def test_fda_and_mfds_baseline_older_ophthalmic_records_on_first_run_and_surface_in_place_updates(
+    monkeypatch, tmp_path
+):
+    # 1. MFDS: first run on Jan 10 (default 14d lookback -> since Dec 27) sees HOYA 202600242485
+    # dated Dec 24 in unapproved closure state. It MUST NOT emit on Run 1, MUST persist its baseline
+    # fingerprint in state, and MUST surface as 'changed' on Jan 11 when approved without date change.
+    monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 5)
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 10)
+    hoya_code = {"value": "2", "name": "보고완료"}
+
+    def mfds_pages(url, *, timeout=20.0, encoding="utf-8"):
+        return _mfds_xml(
+            1,
+            [
+                {
+                    "DEPT_RECEIPT_NO": "202600242485",
+                    "RECALL_ITEM_SEQ": "1",
+                    "ITEM_NAME": "다초점인공수정체",
+                    "RECALL_REPORT_CODE": "20",
+                    "RECALL_REPORT_NAME": "종료보고",
+                    "REPORT_STATE_CODE": hoya_code["value"],
+                    "REPORT_STATE_NAME": hoya_code["name"],
+                    "REPORT_SUBMIT_DATE": "20261224121400",
+                }
+            ],
+        )
+
+    monkeypatch.setattr(signals, "_http_get", mfds_pages)
+    mfds_state = tmp_path / "mfds_baseline_state.json"
+
+    m1 = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        state_path=mfds_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 10, 0, 0, tzinfo=UTC),
+    )
+    assert m1["receipt"]["outcome"] == "no_change"
+    assert m1["new_or_changed_signals"] == []
+    saved_mfds = json.loads(mfds_state.read_text(encoding="utf-8"))
+    assert "mfds_device_recall_api:202600242485:1" in saved_mfds["sources"]["mfds_device_recall_api"]["seen"]
+
+    hoya_code["value"] = "3"
+    hoya_code["name"] = "승인"
+    m2 = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        state_path=mfds_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 11, 0, 0, tzinfo=UTC),
+    )
+    assert [row["dept_receipt_no"] for row in m2["new_or_changed_signals"]] == ["202600242485"]
+    assert m2["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert m2["new_or_changed_signals"][0]["api_closure_approved"] is True
+
+    m3 = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        state_path=mfds_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 12, 0, 0, tzinfo=UTC),
+    )
+    assert m3["receipt"]["outcome"] == "no_change"
+    assert m3["new_or_changed_signals"] == []
+
+    # 2. FDA: first run on Jan 10 (since Dec 27) baselines Dec 24 UUID-backed Early Alert without
+    # emitting it, then Jan 11 Recall Confirmed upgrade (same Dec 24 date, renamed slug) MUST surface.
+    fda_state = tmp_path / "fda_baseline_state.json"
+    iol_state = {
+        "status": "Early Alert - FDA Collecting Information",
+        "href": "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector",
+    }
+
+    def fda_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages(iol_state["status"], iol_href=iol_state["href"])
+        pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = pages[
+            signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL
+        ].replace("12/28/2026", "12/24/2026")
+        pages[signals.FDA_MEDWATCH_RSS_URL] = (
+            "<rss><channel>"
+            "<item>"
+            "<title>Early Alert: Boston Scientific Removes WATCHMAN FLX Left Atrial Appendage Closure Device with Delivery System</title>"
+            "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-boston-scientific-removes-watchman-flx-left-atrial-appendage-closure-device-delivery</link>"
+            "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Cardiology device early alert.</description>"
+            "</item>"
+            "</channel></rss>"
+        )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", fda_pages)
+    _install_fda_opener(monkeypatch)
+
+    f1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=fda_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 10, 0, 0, tzinfo=UTC),
+    )
+    assert f1["receipt"]["outcome"] == "no_change"
+    assert f1["new_or_changed_signals"] == []
+    saved_fda = json.loads(fda_state.read_text(encoding="utf-8"))
+    assert (
+        "fda_medwatch:uuid:11111111-2222-3333-4444-555555555555"
+        in saved_fda["sources"]["fda_medwatch"]["seen"]
+    )
+
+    iol_state["status"] = "Recall Confirmed"
+    iol_state["href"] = (
+        "/medical-devices/medical-device-recalls-and-early-alerts/confirmed-iol-injector"
+    )
+    f2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=fda_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 11, 0, 0, tzinfo=UTC),
+    )
+    confirmed_url = f"https://www.fda.gov{iol_state['href']}"
+    assert [row["url"] for row in f2["new_or_changed_signals"]] == [confirmed_url]
+    assert f2["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert f2["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
+
+    f3 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=fda_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 12, 0, 0, tzinfo=UTC),
+    )
+    assert f3["receipt"]["outcome"] == "no_change"
+    assert f3["new_or_changed_signals"] == []
+
+
+def test_fda_medwatch_reconciles_generic_rss_redirect_and_url_only_table_slug_rename(
+    monkeypatch, tmp_path
+):
+    # 1. Generic RSS entry at an old redirected URL supplying the ONLY in-window date (>= Dec 30)
+    # for a Dec 28 UUID-backed ophthalmic table row MUST be reconciled before keyword filtering.
+    old_rss_url = (
+        "https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/"
+        "early-alert-old-slug"
+    )
+    new_table_href = (
+        "/medical-devices/medical-device-recalls-and-early-alerts/confirmed-iol-new-slug"
+    )
+    new_table_url = f"https://www.fda.gov{new_table_href}"
+
+    def generic_rss_redirect_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages("Recall Confirmed", iol_href=new_table_href)
+        pages[signals.FDA_MEDWATCH_RSS_URL] = (
+            "<rss><channel>"
+            "<item>"
+            "<title>Updated Recall Notice for Hospital Inventory</title>"
+            f"<link>{old_rss_url}</link>"
+            "<pubDate>Thu, 31 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Generic inventory update without specialty keywords.</description>"
+            "</item>"
+            "</channel></rss>"
+        )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", generic_rss_redirect_pages)
+    calls = _install_fda_opener(monkeypatch, redirects={old_rss_url: new_table_url})
+    r_rss = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 12, 30),
+        now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
+    )
+    assert ("HEAD", old_rss_url) in calls
+    assert ("HEAD", new_table_url) in calls
+    matched = [row for row in r_rss["signals"] if row["url"] == new_table_url]
+    assert len(matched) == 1
+    assert matched[0]["alert_kind"] == "device_recall_or_early_alert"
+    assert matched[0]["status"] == "Recall Confirmed"
+
+    # 2. Tracked URL-only table row (NO data-entity-uuid) whose slug AND title change outside
+    # overlap_days MUST preserve its resolved URL association across runs without stale RSS leaks.
+    url_only_state = tmp_path / "url_only_rename_state.json"
+    old_kit_href = "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-url-only-kit"
+    new_kit_href = "/medical-devices/medical-device-recalls-and-early-alerts/confirmed-url-only-kit"
+    old_kit_url = f"https://www.fda.gov{old_kit_href}"
+    new_kit_url = f"https://www.fda.gov{new_kit_href}"
+    kit_phase = {"renamed": False}
+
+    def url_only_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages()
+        href = new_kit_href if kit_phase["renamed"] else old_kit_href
+        title = (
+            "Ophthalmic Sterile Kit Recall: Example Corp Removes Affected Lots"
+            if kit_phase["renamed"]
+            else "Early Alert: Example Corp Ophthalmic Sterile Kit"
+        )
+        status = "Recall Confirmed" if kit_phase["renamed"] else "Early Alert - FDA Collecting Information"
+        pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = (
+            "<table><tbody>"
+            f"{CAPTURED_FDA_WATCHMAN_ROW}"
+            '<tr><td>12/28/2026</td>'
+            f'<td><a href="{href}">{title}</a></td>'
+            '<td>Ophthalmic Devices</td>'
+            f'<td>{status}</td></tr>'
+            '<tr><td>01/31/2025</td>'
+            '<td><a href="/medical-devices/medical-device-recalls-and-early-alerts/old-item">Old Item</a></td>'
+            '<td>General Hospital</td><td>Recall Confirmed</td></tr>'
+            "</tbody></table>"
+        )
+        pages[signals.FDA_MEDWATCH_RSS_URL] = (
+            "<rss><channel>"
+            "<item>"
+            "<title>Early Alert: Example Corp Ophthalmic Sterile Kit</title>"
+            f"<link>{old_kit_url}</link>"
+            "<pubDate>Mon, 28 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Ophthalmic kit notice.</description>"
+            "</item>"
+            "</channel></rss>"
+        )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", url_only_pages)
+    _install_fda_opener(monkeypatch)
+    u1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        since=date(2026, 12, 25),
+        state_path=url_only_state,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert any(row["url"] == old_kit_url for row in u1["new_or_changed_signals"])
+
+    kit_phase["renamed"] = True
+    u2_calls = _install_fda_opener(monkeypatch, redirects={old_kit_url: new_kit_url})
+    u2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=url_only_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert ("HEAD", old_kit_url) in u2_calls
+    assert [row["url"] for row in u2["new_or_changed_signals"]] == [new_kit_url]
+    assert u2["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert u2["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
+
+    # Repeat run with stale RSS link still pointing to old_kit_url MUST return clean no_change.
+    u3 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=url_only_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 3, 0, 0, tzinfo=UTC),
+    )
+    assert u3["receipt"]["outcome"] == "no_change"
+    assert u3["new_or_changed_signals"] == []
+    assert all(row["url"] != old_kit_url for row in u3["signals"])
 
