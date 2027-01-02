@@ -851,6 +851,15 @@ test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter,
     as_of: "2027-01-01",
   });
   assert.equal(legal.assertions.length, 5);
+  const legalRest = await http(
+    "/api/as-of?" +
+      new URLSearchParams({
+        workflow_id: "workflow:legal_duties_consent",
+        as_of: "2027-01-01",
+      }),
+  );
+  assert.equal(legalRest.status, 200);
+  assert.deepEqual(await legalRest.json(), legal);
 
   const disability = await call("get_workflow_as_of", {
     workflow_id: "workflow:visual_disability",

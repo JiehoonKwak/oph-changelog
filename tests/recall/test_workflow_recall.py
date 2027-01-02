@@ -269,10 +269,15 @@ def test_claims_mechanics_deadlines_specific_entries_and_30d_trap(snapshot):
         drg = by_id["wf-claims-drg-vs-ffs-boundary"]
         assert "MT030" in drg["summary_ko"]
         assert "최초입원개시일" in drg["summary_ko"]
-        # Appeals guidance preserves Art. 87(3) justified-delay exception and separate litigation deadlines.
+        # Appeals guidance preserves Art. 87(3) justified-delay exception and Art. 20 peremptory 90d vs 1y outer limit.
         appeals = by_id["wf-claims-rereview-vs-appeal"]
         assert "정당한 사유" in appeals["summary_ko"]
         assert "행정소송법 제20조" in appeals["summary_ko"]
+        assert "불변기간" in appeals["summary_ko"]
+        assert any(
+            e["evidence_id"] == "ev-claims-admin-litigation-art20"
+            for e in appeals["evidence"]
+        )
 
         # Setting filter isolates the 30-day patient verification appeal trap cleanly.
         verify_only = workflow_as_of(
