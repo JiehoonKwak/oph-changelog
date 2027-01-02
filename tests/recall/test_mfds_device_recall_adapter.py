@@ -319,6 +319,42 @@ def test_mfds_baselines_older_ophthalmic_receipts_on_first_run_and_surfaces_in_p
     assert m3["receipt"]["outcome"] == "no_change"
     assert m3["new_or_changed_signals"] == []
 
+    # Upgrading from a legacy RSS/company-name checkpoint (last_success_at set, cursor=None,
+    # legacy seen keys) MUST perform initial full-scan enrollment silently without flooding
+    # historical 2015 fundus-camera receipts as 'new', then persist full_scan_enrolled=True.
+    legacy_state = tmp_path / "mfds_legacy_upgrade_state.json"
+    legacy_state.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "mfds_device_recall_api": {
+                        "last_success_at": "2027-01-01T00:00:00Z",
+                        "last_attempt_at": "2027-01-01T00:00:00Z",
+                        "last_status": "ok",
+                        "cursor": None,
+                        "seen": {
+                            "mfds_device_recall_api:https://www.mfds.go.kr/legacy:2026-12-20:인공수정체": "legacyfp00000000"
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    m_upg = signals.fetch_signals(
+        only={"mfds_device_recall_api"},
+        state_path=legacy_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 10, 0, 0, tzinfo=UTC),
+    )
+    assert m_upg["receipt"]["outcome"] == "no_change"
+    assert m_upg["new_or_changed_signals"] == []
+    saved_upg = json.loads(legacy_state.read_text(encoding="utf-8"))
+    upg_entry = saved_upg["sources"]["mfds_device_recall_api"]
+    assert upg_entry["cursor"] == {"full_scan_enrolled": True}
+    assert "mfds_device_recall_api:202200178943:1" in upg_entry["seen"]
+
 
 def test_mfds_full_scan_fails_closed_on_empty_total_page_cap_or_inconsistent_pagination(
     monkeypatch, tmp_path

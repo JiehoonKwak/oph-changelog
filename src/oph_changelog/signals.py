@@ -1296,7 +1296,7 @@ def _fetch_mfds_device_recalls(
     *,
     since: date,
     prev_seen: dict[str, str] | None = None,
-    has_prior_success: bool = False,
+    has_full_scan_baseline: bool = False,
     outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
     """Full single-path scan of MFDS device recall API 15056785 (getItemNameList04) at numOfRows=500.
@@ -1378,9 +1378,10 @@ def _fetch_mfds_device_recalls(
                 elif cid in seen_map:
                     if seen_map[cid] != fp:
                         rows.append(row)
-                elif has_prior_success:
-                    # After initial enrollment, any newly unseen ophthalmic identity (e.g. an extra
-                    # item added to an older receipt or a corrected description) MUST surface as 'new'.
+                elif has_full_scan_baseline:
+                    # After initial full-scan enrollment, any newly unseen ophthalmic identity
+                    # (e.g. an extra item added to an older receipt or a corrected description)
+                    # MUST surface as 'new'.
                     rows.append(row)
                 else:
                     meta.baseline_seen[cid] = fp
@@ -1424,6 +1425,8 @@ def _fetch_mfds_device_recalls(
     if gaps:
         meta.coverage_complete = False
         meta.coverage_gap = "; ".join(gaps[:3])
+    else:
+        meta.cursor_after = {"full_scan_enrolled": True}
     return _deduplicate_partition_rows(rows)
 
 
@@ -3155,7 +3158,7 @@ def _fetch_one_source(
     max_pages: int = DEFAULT_MAX_PAGES,
     only_partitions: set[str] | None = None,
     prev_seen: dict[str, str] | None = None,
-    has_prior_success: bool = False,
+    has_full_scan_baseline: bool = False,
     outcome: _SourceOutcome | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Fetch a single source independently so callers can parallelize safely."""
@@ -3199,7 +3202,7 @@ def _fetch_one_source(
                 timeout,
                 since=cutoff,
                 prev_seen=prev_seen,
-                has_prior_success=has_prior_success,
+                has_full_scan_baseline=has_full_scan_baseline,
                 outcome=meta,
             )
         elif sid == "hira_case_reviews":
@@ -3504,6 +3507,10 @@ def fetch_signals(
             if isinstance(raw_prev_seen, dict)
             else {}
         )
+        prev_cursor = cfg["prev"].get("cursor") if isinstance(cfg["prev"], dict) else None
+        has_full_scan_baseline = isinstance(prev_cursor, dict) and bool(
+            prev_cursor.get("full_scan_enrolled")
+        )
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
@@ -3513,7 +3520,7 @@ def fetch_signals(
                 max_pages=max_pages,
                 only_partitions=cfg["only_partitions"],
                 prev_seen=prev_seen_map,
-                has_prior_success=bool(cfg["prev_success"]),
+                has_full_scan_baseline=has_full_scan_baseline,
                 outcome=meta,
             )
         else:
