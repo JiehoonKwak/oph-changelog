@@ -3826,6 +3826,84 @@ _BOARD_PAGINATION_SELECTORS: tuple[str, ...] = (
 )
 
 
+_NEXT_PAGE_TOKENS: tuple[str, ...] = (
+    "next",
+    "last",
+    "end",
+    "다음",
+    "마지막",
+    "끝",
+    "›",
+    "»",
+    ">",
+)
+
+
+def _inspect_board_pagination(
+    soup: BeautifulSoup, page_param: str
+) -> tuple[list[int], list[int], bool]:
+    """Single source of truth for board pagination controls.
+
+    Returns (all_visible_page_nums, actionable_target_nums, has_actionable_next_token).
+    """
+    param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
+    onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
+    for selector in _BOARD_PAGINATION_SELECTORS:
+        nav = soup.select_one(selector)
+        if nav is None:
+            continue
+        visible_nums: list[int] = []
+        actionable_nums: list[int] = []
+        has_next_token = False
+        for el in nav.find_all(["a", "strong", "em", "span", "button"]):
+            text = " ".join(el.get_text(" ", strip=True).split())
+            cls_text = " ".join(el.get("class") or []).lower()
+            aria_label = str(el.get("aria-label") or "").strip().lower()
+            title_attr = str(el.get("title") or "").strip().lower()
+            href = str(el.get("href") or "").strip()
+            onclick = str(el.get("onclick") or "").strip()
+            is_disabled = (
+                "disabled" in cls_text
+                or el.has_attr("disabled")
+                or str(el.get("aria-disabled") or "").lower() == "true"
+            )
+            is_actionable = (
+                el.name in {"a", "button"}
+                and not is_disabled
+                and (
+                    el.name == "button"
+                    or bool(onclick)
+                    or (href and href not in {"#", "#none", "javascript:void(0)"})
+                )
+            )
+            extracted: int | None = None
+            m_href = param_re.search(href)
+            if m_href:
+                extracted = int(m_href.group(1))
+            elif onclick:
+                m_on = onclick_re.search(onclick)
+                if m_on:
+                    extracted = int(m_on.group(1))
+            if extracted is None and not is_disabled:
+                for attr_name in ("data-page", "value"):
+                    attr_val = str(el.get(attr_name) or "").strip()
+                    if attr_val.isdigit() and int(attr_val) >= 1:
+                        extracted = int(attr_val)
+                        break
+            if extracted is None and text.isdigit() and int(text) >= 1:
+                extracted = int(text)
+            if extracted is not None and extracted >= 1:
+                visible_nums.append(extracted)
+                if is_actionable:
+                    actionable_nums.append(extracted)
+            if is_actionable:
+                label_blob = f"{cls_text} {text.lower()} {aria_label} {title_attr}"
+                if any(tok in label_blob for tok in _NEXT_PAGE_TOKENS):
+                    has_next_token = True
+        return visible_nums, actionable_nums, has_next_token
+    return [], [], False
+
+
 def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | None:
     """Return explicit total page count from board pagination text or controls when determinable."""
     doc_text = _visible_text_lower(soup)
@@ -3836,49 +3914,9 @@ def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | No
             if raw.isdigit() and int(raw) >= 1:
                 return int(raw)
 
-    param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
-    onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
-    for selector in _BOARD_PAGINATION_SELECTORS:
-        nav = soup.select_one(selector)
-        if nav is None:
-            continue
-        page_nums: list[int] = []
-        has_unparsed_next = False
-        for el in nav.find_all(["a", "strong", "em", "span", "button"]):
-            text = " ".join(el.get_text(" ", strip=True).split())
-            cls_text = " ".join(el.get("class") or []).lower()
-            href = str(el.get("href") or "")
-            onclick = str(el.get("onclick") or "")
-            extracted: int | None = None
-            m_href = param_re.search(href)
-            if m_href:
-                extracted = int(m_href.group(1))
-            elif onclick:
-                m_on = onclick_re.search(onclick)
-                if m_on:
-                    extracted = int(m_on.group(1))
-            if extracted is not None and extracted >= 1:
-                page_nums.append(extracted)
-            elif text.isdigit() and int(text) >= 1:
-                page_nums.append(int(text))
-            if (
-                el.name in {"a", "button"}
-                and "disabled" not in cls_text
-                and not el.has_attr("disabled")
-                and str(el.get("aria-disabled") or "").lower() != "true"
-            ):
-                is_actionable = (
-                    el.name == "button"
-                    or bool(onclick)
-                    or (href and href not in {"#", "#none", "javascript:void(0)"})
-                )
-                if is_actionable and any(
-                    tok in cls_text or tok in text.lower()
-                    for tok in ("next", "last", "end", "다음", "마지막", "끝")
-                ):
-                    has_unparsed_next = True
-        if page_nums and not has_unparsed_next:
-            return max(page_nums)
+    visible_nums, _, has_next_token = _inspect_board_pagination(soup, page_param)
+    if visible_nums and not has_next_token:
+        return max(visible_nums)
     return None
 
 
@@ -3891,48 +3929,10 @@ def _board_has_next_page(
     """Return True if pagination controls indicate a page beyond `page_idx`."""
     if known_total_pages is not None and page_idx < known_total_pages:
         return True
-    param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
-    onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
-    for selector in _BOARD_PAGINATION_SELECTORS:
-        nav = soup.select_one(selector)
-        if nav is None:
-            continue
-        for el in nav.find_all(["a", "button"]):
-            text = " ".join(el.get_text(" ", strip=True).split())
-            cls_text = " ".join(el.get("class") or []).lower()
-            href = str(el.get("href") or "").strip()
-            onclick = str(el.get("onclick") or "").strip()
-            if (
-                "disabled" in cls_text
-                or el.has_attr("disabled")
-                or str(el.get("aria-disabled") or "").lower() == "true"
-            ):
-                continue
-            is_actionable = (
-                el.name == "button"
-                or bool(onclick)
-                or (href and href not in {"#", "#none", "javascript:void(0)"})
-            )
-            if not is_actionable:
-                continue
-            m_href = param_re.search(href)
-            if m_href and int(m_href.group(1)) > page_idx:
-                return True
-            m_on = onclick_re.search(onclick)
-            if m_on and int(m_on.group(1)) > page_idx:
-                return True
-            for attr_name in ("data-page", "value"):
-                attr_val = str(el.get(attr_name) or "").strip()
-                if attr_val.isdigit() and int(attr_val) > page_idx:
-                    return True
-            if text.isdigit() and int(text) > page_idx:
-                return True
-            if any(
-                tok in cls_text or tok in text.lower()
-                for tok in ("next", "last", "end", "다음", "마지막", "끝")
-            ):
-                return True
-    return False
+    _, actionable_nums, has_next_token = _inspect_board_pagination(soup, page_param)
+    if any(n > page_idx for n in actionable_nums):
+        return True
+    return has_next_token
 
 
 def _canonicalize_board_url(url: str) -> str:

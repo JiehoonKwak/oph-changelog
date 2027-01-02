@@ -1018,6 +1018,74 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
         assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["status"] == "coverage_gap"
         assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["last_success_at"] == seed_ts
 
+    # 11b. Two-page icon-only button pagination where page 2 is unexpectedly empty must fail closed
+    for btn_markup in (
+        '<button data-page="2" aria-label="다음">›</button>',
+        '<button type="submit" name="pageIndex" value="2">›</button>',
+    ):
+        hira_2p = {
+            1: (
+                '<html><body><table><tbody>'
+                '<tr><td>1</td><td class="col-tit">'
+                '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제12차 약제급여평가위원회 심의결과</a>'
+                "</td></tr></tbody></table>"
+                f'<div class="pagination"><strong>1</strong>{btn_markup}</div>'
+                "</body></html>"
+            ),
+            2: '<html><body><table><tbody></tbody></table></body></html>',
+        }
+        monkeypatch.setattr(
+            signals,
+            "_http_get",
+            lambda url, _pages=hira_2p, **kw: _pages[
+                int(dict(parse_qsl(urlsplit(url).query)).get("pageIndex", "1"))
+            ],
+        )
+        r_hira_2p = signals.fetch_signals(
+            only={"hira_drug_committee"},
+            state_path=state_undated,
+            max_pages=3,
+            now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+        )
+        src_2p = r_hira_2p["receipt"]["sources"]["hira_drug_committee"]
+        assert src_2p["status"] == "coverage_gap"
+        assert src_2p["enumeration"]["coverage_complete"] is False
+        assert src_2p["last_success_at"] == seed_ts
+        assert src_2p["enumeration"]["cursor_after"] == {"max_article_id": 100}
+
+        state_fss_2p = tmp_path / f"state_fss_2p_{abs(hash(btn_markup))}.json"
+        _seed_state(state_fss_2p)
+        fss_2p = {
+            1: (
+                '<html><body><table class="list-data"><tbody>'
+                '<tr><td>500</td><td><a href="/fss/bbs/B0000188/view.do?nttId=20020&amp;menuNo=200218">의료자문 안내</a></td>'
+                '<td>보험감독국</td><td>2026-12-30</td><td>1</td></tr>'
+                "</tbody></table>"
+                f'<div class="pagination"><strong>1</strong>{btn_markup}</div>'
+                "</body></html>"
+            ),
+            2: '<html><body><table class="list-data"><tbody></tbody></table></body></html>',
+        }
+        monkeypatch.setattr(
+            signals,
+            "_http_get",
+            lambda url, _pages=fss_2p, **kw: _pages[
+                int(dict(parse_qsl(urlsplit(url).query)).get("pageIndex", "1"))
+            ],
+        )
+        r_fss_2p = signals.fetch_signals(
+            only={"fss_press"},
+            state_path=state_fss_2p,
+            overlap_days=2,
+            max_pages=3,
+            now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+        )
+        src_fss_2p = r_fss_2p["receipt"]["sources"]["fss_press"]
+        assert src_fss_2p["status"] == "coverage_gap"
+        assert src_fss_2p["enumeration"]["coverage_complete"] is False
+        assert src_fss_2p["last_success_at"] == seed_ts
+        assert src_fss_2p["enumeration"]["cursor_after"] == {"max_article_id": 19999}
+
 
 def test_retry_failed_profile_invalidation_and_window_preservation(
     monkeypatch, tmp_path: Path
