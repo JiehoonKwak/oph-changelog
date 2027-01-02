@@ -292,12 +292,23 @@ def test_neca_nhta_rejects_http_200_block_maintenance_error_and_unrelated_boards
             ),
             "block, error, or maintenance",
         ),
-        # Root homepage link wrapping maintenance text inside a table MUST still fail closed.
+        # Root homepage link AND actual portal homepage (/portalservice/dashboard/mainPage.do)
+        # wrapping maintenance text inside a table MUST still fail closed.
         (
             "table_root_link_maintenance_with_valid_neighbor",
             (
                 "<table><tbody>"
                 '<tr><td colspan="3"><a href="/">서비스 점검 중입니다</a></td></tr>'
+                f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
+            ),
+            "block, error, or maintenance",
+        ),
+        (
+            "table_portal_homepage_link_maintenance_with_valid_neighbor",
+            (
+                "<table><tbody>"
+                '<tr><td colspan="3"><a href="/portalservice/dashboard/mainPage.do">'
+                "시스템 점검 중입니다</a></td></tr>"
                 f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
             ),
             "block, error, or maintenance",
@@ -379,17 +390,21 @@ def test_neca_nhta_rejects_http_200_block_maintenance_error_and_unrelated_boards
 
 
 def test_neca_nhta_parses_live_gotodetail_markup_and_paginates_cleanly(monkeypatch, tmp_path):
+    # Live NECA interleaves HTA, RR, and PV report series by (report_year DESC, seq DESC), NOT by
+    # publication date: page 2 can have a June 5 row while page 3 has a July 7 ophthalmic PV report.
+    # Commented-out maintenance banners MUST be ignored as non-visible HTML comments.
     page1_html = (
+        "<!-- 시스템 점검 중입니다 -->"
         "<table><tbody>"
         "<tr>"
-        '<td><span class="hiddenTitle">보고서번호</span>HTA-2026-27</td>'
+        '<td><span class="hiddenTitle">보고서번호</span>HTA-2026-19</td>'
         '<td class="tal al_l -td-title"><span class="hiddenTitle">보고서명</span>'
-        '<a href="#" onclick="goToDetail(\'1189\')" class="view_pub_info" id="1189">'
-        "인공지능 기반 망막 영상 보조진단</a></td>"
-        '<td><span class="hiddenTitle">작성일</span>2026.12.28</td>'
-        '<td><span class="hiddenTitle">조회수</span>336</td>'
+        '<a href="#" onclick="goToDetail(\'1179\')" class="view_pub_info" id="1179">'
+        "미세카테터를 이용한 내측 접근식 슈렘관 성형술</a></td>"
+        '<td><span class="hiddenTitle">작성일</span>2026.10.07</td>'
+        '<td><span class="hiddenTitle">조회수</span>318</td>'
         '<td><span class="hiddenTitle">첨부파일</span>'
-        '<a href="javascript:void(0);" onclick="downloadFile(\'1189\', \'F\')">전문</a></td>'
+        '<a href="javascript:void(0);" onclick="downloadFile(\'1179\', \'F\')">전문</a></td>'
         "</tr>"
         "</tbody></table>"
         '<nav class="paginationWrap"><ul>'
@@ -400,16 +415,51 @@ def test_neca_nhta_parses_live_gotodetail_markup_and_paginates_cleanly(monkeypat
     page2_html = (
         "<table><tbody>"
         "<tr>"
-        '<td><span class="hiddenTitle">보고서번호</span>HTA-2026-20</td>'
+        '<td><span class="hiddenTitle">보고서번호</span>HTA-2026-8</td>'
         '<td class="tal al_l -td-title"><span class="hiddenTitle">보고서명</span>'
-        '<a href="#" onclick="goToDetail(\'1180\')" class="view_pub_info" id="1180">'
-        "백내장 다초점 인공수정체 평가 보고서</a></td>"
-        '<td><span class="hiddenTitle">작성일</span>2026.12.10</td>'
+        '<a href="#" onclick="goToDetail(\'1163\')" class="view_pub_info" id="1163">'
+        "극초단파 자궁근종용해술</a></td>"
+        '<td><span class="hiddenTitle">작성일</span>2026.06.05</td>'
         '<td><span class="hiddenTitle">조회수</span>210</td>'
         '<td><span class="hiddenTitle">첨부파일</span>'
-        '<a href="javascript:void(0);" onclick="downloadFile(\'1180\', \'F\')">전문</a></td>'
+        '<a href="javascript:void(0);" onclick="downloadFile(\'1163\', \'F\')">전문</a></td>'
         "</tr>"
         "</tbody></table>"
+        '<nav class="paginationWrap"><ul>'
+        '<li><button type="button" onclick="fnLinkPage(3)">3</button></li>'
+        "</ul></nav>"
+    )
+    page3_html = (
+        "<table><tbody>"
+        "<tr>"
+        '<td><span class="hiddenTitle">보고서번호</span>PV-2026-3</td>'
+        '<td class="tal al_l -td-title"><span class="hiddenTitle">보고서명</span>'
+        '<a href="#" onclick="goToDetail(\'1168\')" class="view_pub_info" id="1168">'
+        "안저영상을 활용한 인공지능기반 안질환 선별</a></td>"
+        '<td><span class="hiddenTitle">작성일</span>2026.07.07</td>'
+        '<td><span class="hiddenTitle">조회수</span>412</td>'
+        '<td><span class="hiddenTitle">첨부파일</span>'
+        '<a href="javascript:void(0);" onclick="downloadFile(\'1168\', \'F\')">전문</a></td>'
+        "</tr>"
+        "</tbody></table>"
+        '<nav class="paginationWrap"><ul>'
+        '<li><button type="button" onclick="fnLinkPage(4)">4</button></li>'
+        "</ul></nav>"
+    )
+    page4_html = (
+        "<table><tbody>"
+        "<tr>"
+        '<td><span class="hiddenTitle">보고서번호</span>HTA-2024-47</td>'
+        '<td class="tal al_l -td-title"><span class="hiddenTitle">보고서명</span>'
+        '<a href="#" onclick="goToDetail(\'1040\')" class="view_pub_info" id="1040">'
+        "이전 연도 심장 초음파 보고서</a></td>"
+        '<td><span class="hiddenTitle">작성일</span>2024.11.29</td>'
+        '<td><span class="hiddenTitle">조회수</span>150</td>'
+        "</tr>"
+        "</tbody></table>"
+        '<nav class="paginationWrap"><ul>'
+        '<li><button type="button" onclick="fnLinkPage(5)">5</button></li>'
+        "</ul></nav>"
     )
     seen_urls: list[str] = []
 
@@ -417,49 +467,61 @@ def test_neca_nhta_parses_live_gotodetail_markup_and_paginates_cleanly(monkeypat
         seen_urls.append(url)
         if "pageIndex=2" in url:
             return page2_html
+        if "pageIndex=3" in url:
+            return page3_html
+        if "pageIndex=4" in url:
+            return page4_html
         return page1_html
 
     monkeypatch.setattr(signals, "_http_get", paged_get)
     res = signals.fetch_signals(
         only={"neca_nhta"},
-        since=date(2026, 12, 15),
+        since=date(2026, 7, 1),
         max_pages=5,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
+    # MUST NOT stop on page 2 (2026-06-05 < 2026-07-01); MUST continue past 2026/2025 to page 4 (2024)
+    # and stop cleanly before page 5.
     assert seen_urls == [
         signals.NECA_NHTA_REPORTS_URL,
         f"{signals.NECA_NHTA_REPORTS_URL}?pageIndex=2",
+        f"{signals.NECA_NHTA_REPORTS_URL}?pageIndex=3",
+        f"{signals.NECA_NHTA_REPORTS_URL}?pageIndex=4",
     ]
     src = res["receipt"]["sources"]["neca_nhta"]
     assert src["status"] == "ok"
     assert src["enumeration"]["coverage_complete"] is True
-    assert src["enumeration"]["pages_fetched"] == 2
-    assert src["enumeration"]["rows_scanned"] == 2
-    assert len(res["signals"]) == 1
-    sig = res["signals"][0]
-    assert sig["report_no"] == "HTA-2026-27"
-    assert sig["published_at"] == "2026-12-28"
-    assert sig["url"] == (
+    assert src["enumeration"]["pages_fetched"] == 4
+    assert src["enumeration"]["rows_scanned"] == 4
+    by_no = {sig["report_no"]: sig for sig in res["signals"]}
+    assert set(by_no.keys()) == {"HTA-2026-19", "PV-2026-3"}
+    assert by_no["HTA-2026-19"]["published_at"] == "2026-10-07"
+    assert by_no["HTA-2026-19"]["url"] == (
         "https://hta.neca.re.kr/publicationservice/pblcnmdltchevl/"
-        "pblcNmdltchEvlRptpDetail.do?pblctnSeq=1189"
+        "pblcNmdltchEvlRptpDetail.do?pblctnSeq=1179"
+    )
+    assert by_no["PV-2026-3"]["published_at"] == "2026-07-07"
+    assert by_no["PV-2026-3"]["url"] == (
+        "https://hta.neca.re.kr/publicationservice/pblcnmdltchevl/"
+        "pblcNmdltchEvlRptpDetail.do?pblctnSeq=1168"
     )
 
-    # Hitting max_pages=1 while page 1 oldest >= since and fnLinkPage(2) exists MUST fail closed.
+    # Hitting max_pages=2 while still in report year 2026 MUST fail closed without advancing watermark.
     res_cap = signals.fetch_signals(
         only={"neca_nhta"},
-        since=date(2026, 12, 15),
-        max_pages=1,
+        since=date(2026, 7, 1),
+        max_pages=2,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
     cap_src = res_cap["receipt"]["sources"]["neca_nhta"]
     assert cap_src["status"] == "coverage_gap"
-    assert "max_pages=1" in (cap_src["coverage_gap"] or "")
+    assert "max_pages=2" in (cap_src["coverage_gap"] or "")
 
-    # Broken pagination repeating page 1 rows on page 2 while oldest >= since MUST fail closed.
+    # Broken pagination repeating page 1 rows on page 2 before crossing report-year boundary MUST fail closed.
     monkeypatch.setattr(signals, "_http_get", lambda url, *, timeout=20.0, encoding="utf-8": page1_html)
     res_stall = signals.fetch_signals(
         only={"neca_nhta"},
-        since=date(2026, 12, 15),
+        since=date(2026, 7, 1),
         max_pages=5,
         now=datetime(2027, 1, 1, 0, 0, tzinfo=UTC),
     )
@@ -467,11 +529,22 @@ def test_neca_nhta_parses_live_gotodetail_markup_and_paginates_cleanly(monkeypat
     assert stall_src["status"] == "coverage_gap"
     assert "stalled" in (stall_src["coverage_gap"] or "")
 
-    # Malformed goToDetail('') or downloadFile-only row without detail link MUST fail closed.
+    # Malformed goToDetail(''), empty/missing direct detail identifiers, or downloadFile-only row
+    # MUST fail closed even alongside a valid neighbor.
     for bad_row in (
         (
             '<tr><td>HTA-2026-28</td><td><a href="#" onclick="goToDetail(\'\')">망막 검사</a></td>'
             "<td>2026.12.28</td></tr>"
+        ),
+        (
+            "<tr><td>HTA-2026-29</td>"
+            '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do?pblctnSeq=">'
+            "망막 인공지능 보조진단</a></td><td>2026.12.28</td></tr>"
+        ),
+        (
+            "<tr><td>HTA-2026-30</td>"
+            '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do">'
+            "망막 인공지능 보조진단</a></td><td>2026.12.28</td></tr>"
         ),
         (
             "<tr><td>128</td>"
@@ -517,7 +590,11 @@ def test_neca_fetch_bytes_uses_agent_browser_on_waf_400_and_closes_session(monke
         raise AssertionError(f"unexpected command: {cmd}")
 
     monkeypatch.setattr(signals.subprocess, "run", fake_run)
-    monkeypatch.setattr(signals.shutil, "which", lambda name: "/usr/bin/agent-browser" if name == "agent-browser" else None)
+    monkeypatch.setattr(
+        signals.shutil,
+        "which",
+        lambda name: "/usr/bin/agent-browser" if name == "agent-browser" else None,
+    )
 
     raw = signals.fetch_bytes(signals.NECA_NHTA_REPORTS_URL, timeout=15.0)
     assert b"<table><tbody></tbody></table>" in raw
@@ -538,11 +615,32 @@ def test_neca_fetch_bytes_uses_agent_browser_on_waf_400_and_closes_session(monke
         signals.fetch_bytes(signals.NECA_NHTA_REPORTS_URL, timeout=15.0)
     assert exc_info.value.status == 400
 
-    # 3. Off-host redirect / HTTP downgrade / 403 status inside agent-browser -> fails closed AND closes session.
+    # 3. Any browser fallback failure (open failure, missing/null/0/403 status, HTTP downgrade,
+    # off-host redirect) MUST close the session AND preserve the original curl HTTP 400 diagnostic.
     monkeypatch.setattr(signals.shutil, "which", lambda name: "/usr/bin/agent-browser")
+    open_closed = {"flag": False}
+
+    def open_fail_run(cmd, **kwargs):
+        if cmd[0] == "curl":
+            return subprocess.CompletedProcess(cmd, 22, stdout=b"400\n400", stderr=b"")
+        if "open" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="launch failed")
+        if "close" in cmd:
+            open_closed["flag"] = True
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(signals.subprocess, "run", open_fail_run)
+    with pytest.raises(signals._HttpFailure) as open_exc:
+        signals.fetch_bytes(signals.NECA_NHTA_REPORTS_URL, timeout=15.0)
+    assert open_exc.value.status == 400
+    assert open_closed["flag"] is True
+
     for bad_payload in (
         {"url": "http://hta.neca.re.kr/downgrade", "status": 200, "html": "<html></html>"},
         {"url": "https://evil.example/phish", "status": 200, "html": "<html></html>"},
+        {"url": signals.NECA_NHTA_REPORTS_URL, "status": None, "html": "<html><table></table></html>"},
+        {"url": signals.NECA_NHTA_REPORTS_URL, "status": 0, "html": "<html><table></table></html>"},
         {"url": signals.NECA_NHTA_REPORTS_URL, "status": 403, "html": "<html>Forbidden</html>"},
     ):
         closed = {"flag": False}
@@ -565,8 +663,9 @@ def test_neca_fetch_bytes_uses_agent_browser_on_waf_400_and_closes_session(monke
             raise AssertionError(cmd)
 
         monkeypatch.setattr(signals.subprocess, "run", bad_browser_run)
-        with pytest.raises(signals._HttpFailure):
+        with pytest.raises(signals._HttpFailure) as bad_exc:
             signals.fetch_bytes(signals.NECA_NHTA_REPORTS_URL, timeout=15.0)
+        assert bad_exc.value.status == 400
         assert closed["flag"] is True
 
     # 4. Direct curl HTTP 200 MUST NOT invoke agent-browser.
