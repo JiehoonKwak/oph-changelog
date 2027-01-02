@@ -528,12 +528,12 @@ async function listEvents(
         const gap_flags: string[] = [];
         if (known_at) {
           let endNotYetKnown = false;
+          const endKnownBySuccessor = Boolean(superseded_known);
+          const endKnownByObservation =
+            latest_end_observed !== null && latest_end_observed <= known_at;
+          const endObservedLater =
+            latest_end_observed !== null && latest_end_observed > known_at;
           if (lifecycle_stage === "superseded") {
-            const endKnownBySuccessor = Boolean(superseded_known);
-            const endKnownByObservation =
-              latest_end_observed !== null && latest_end_observed <= known_at;
-            const endObservedLater =
-              latest_end_observed !== null && latest_end_observed > known_at;
             if (endKnownBySuccessor || endKnownByObservation) {
               // Keep superseded stage and effective_to as known by known_at.
             } else if (endObservedLater || has_explicit_successor) {
@@ -556,11 +556,17 @@ async function listEvents(
                 effective_to = null;
               }
             }
-          } else if (
-            lifecycle_stage === "effective_current" &&
-            row.effective_from > known_at
-          ) {
-            lifecycle_stage = "approved_pending_effective";
+          } else {
+            if (
+              lifecycle_stage === "effective_current" &&
+              row.effective_from > known_at
+            ) {
+              lifecycle_stage = "approved_pending_effective";
+            }
+            if (endObservedLater && !endKnownBySuccessor) {
+              endNotYetKnown = true;
+              effective_to = null;
+            }
           }
           const hasFutureCorrection = Boolean(
             row.corrected_at && row.corrected_at > known_at,

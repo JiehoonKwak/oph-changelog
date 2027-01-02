@@ -731,4 +731,29 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
   assert.equal(notice2012_20.effective_to, null);
   assert.equal(notice2012_20.before_vs_after_ko, null);
   assert.ok(notice2012_20.gap_flags.includes("summary_redacted_for_known_at"));
+
+  // effective_current event with a later-announced effective_to (mohw-notice-2026-239,
+  // end_observed_at=2026-12-28) must redact effective_to before 2026-12-28 and show it on 2026-12-28.
+  const dec27 = await call("list_policy_events", {
+    known_at: "2026-12-27",
+    subspecialty: "glaucoma",
+    limit: 30,
+  });
+  const notice239Before = dec27.events.find(
+    (e) => e.event_id === "mohw-notice-2026-239",
+  );
+  assert.ok(notice239Before);
+  assert.equal(notice239Before.effective_to, null);
+  assert.ok(notice239Before.gap_flags.includes("summary_redacted_for_known_at"));
+
+  const dec28 = await call("list_policy_events", {
+    known_at: "2026-12-28",
+    subspecialty: "glaucoma",
+    limit: 30,
+  });
+  const notice239After = dec28.events.find(
+    (e) => e.event_id === "mohw-notice-2026-239",
+  );
+  assert.ok(notice239After);
+  assert.equal(notice239After.effective_to, "2026-12-31");
 });

@@ -3861,20 +3861,22 @@ def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | No
                 page_nums.append(extracted)
             elif text.isdigit() and int(text) >= 1:
                 page_nums.append(int(text))
-            elif (
+            if (
                 el.name in {"a", "button"}
                 and "disabled" not in cls_text
                 and not el.has_attr("disabled")
-                and (
-                    (href and href not in {"#", "#none", "javascript:void(0)"})
+                and str(el.get("aria-disabled") or "").lower() != "true"
+            ):
+                is_actionable = (
+                    el.name == "button"
                     or bool(onclick)
+                    or (href and href not in {"#", "#none", "javascript:void(0)"})
                 )
-                and any(
+                if is_actionable and any(
                     tok in cls_text or tok in text.lower()
                     for tok in ("next", "last", "end", "다음", "마지막", "끝")
-                )
-            ):
-                has_unparsed_next = True
+                ):
+                    has_unparsed_next = True
         if page_nums and not has_unparsed_next:
             return max(page_nums)
     return None
@@ -3900,7 +3902,18 @@ def _board_has_next_page(
             cls_text = " ".join(el.get("class") or []).lower()
             href = str(el.get("href") or "").strip()
             onclick = str(el.get("onclick") or "").strip()
-            if "disabled" in cls_text or el.has_attr("disabled"):
+            if (
+                "disabled" in cls_text
+                or el.has_attr("disabled")
+                or str(el.get("aria-disabled") or "").lower() == "true"
+            ):
+                continue
+            is_actionable = (
+                el.name == "button"
+                or bool(onclick)
+                or (href and href not in {"#", "#none", "javascript:void(0)"})
+            )
+            if not is_actionable:
                 continue
             m_href = param_re.search(href)
             if m_href and int(m_href.group(1)) > page_idx:
@@ -3908,14 +3921,13 @@ def _board_has_next_page(
             m_on = onclick_re.search(onclick)
             if m_on and int(m_on.group(1)) > page_idx:
                 return True
-            if text.isdigit() and int(text) > page_idx and (
-                (href and href not in {"#", "#none", "javascript:void(0)"}) or onclick
-            ):
+            for attr_name in ("data-page", "value"):
+                attr_val = str(el.get(attr_name) or "").strip()
+                if attr_val.isdigit() and int(attr_val) > page_idx:
+                    return True
+            if text.isdigit() and int(text) > page_idx:
                 return True
-            if (
-                (href and href not in {"#", "#none", "javascript:void(0)"})
-                or onclick
-            ) and any(
+            if any(
                 tok in cls_text or tok in text.lower()
                 for tok in ("next", "last", "end", "다음", "마지막", "끝")
             ):
@@ -4087,11 +4099,19 @@ def _fetch_board(
                         continue
                 malformed_rows += 1
                 continue
-            meta.rows_scanned += 1
             raw_href = str(a.get("href") or "").strip()
             canonical_url = _canonicalize_board_url(
                 urllib.parse.urljoin(page_url, raw_href)
             )
+            if (
+                not raw_href
+                or raw_href.startswith("#")
+                or raw_href.lower().startswith("javascript:")
+                or canonical_url == _canonicalize_board_url(page_url)
+            ):
+                malformed_rows += 1
+                continue
+            meta.rows_scanned += 1
             id_match = id_re.search(canonical_url) or id_re.search(raw_href)
             article_id = id_match.group(1) if id_match else None
             if article_id and article_id.isdigit():
@@ -4632,7 +4652,7 @@ def fetch_signals(
             and pending is not None
             and pending_version != current_profile_version
         )
-        if profile_updated or pending_profile_stale:
+        if pending_profile_stale:
             # Invalidate cached partial partitions from a prior profile version so
             # retry_failed re-evaluates every partition under the updated profiles,
             # while preserving the earlier retry window below.
@@ -4664,6 +4684,7 @@ def fetch_signals(
                 else default_cutoff
             )
             window_basis = "retry_failed_partitions"
+            reclassified = profile_updated
         elif retry_failed and since is None and prev.get("last_window_since") and not profile_updated:
             source_cutoff = date.fromisoformat(prev["last_window_since"])
             window_basis = "retry_failed_window"

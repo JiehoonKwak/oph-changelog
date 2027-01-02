@@ -975,24 +975,48 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     assert r_empty_title["receipt"]["sources"]["fss_press"]["status"] == "coverage_gap"
     assert r_empty_title["receipt"]["sources"]["fss_press"]["last_success_at"] == seed_ts
 
-    # 11. Short undated HIRA page with <button class="next" onclick="goNext()"> fails closed
-    hira_btn_html = (
-        '<html><body><table><tbody>'
-        '<tr><td>1</td><td class="col-tit">'
-        '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제12차 약제급여평가위원회 심의결과</a>'
-        "</td></tr></tbody></table>"
-        '<div class="pagination"><strong>1</strong><button class="next" onclick="goNext()">다음</button></div>'
-        "</body></html>"
+    # 10b. Empty/fragment href on FSC article rows must fail closed rather than collapsing on board URL
+    fsc_empty_href_html = (
+        '<html><body><div class="board-list-wrap"><ul>'
+        '<li><div class="cont"><div class="subject"><a href="">일반 금융 안내</a></div><div class="day">2026-12-30</div></div></li>'
+        '<li><div class="cont"><div class="subject"><a href="#">실손보험 의료자문 지급 심사</a></div><div class="day">2026-12-29</div></div></li>'
+        '<li><div class="cont"><div class="subject"><a href="/no010101/85500">예전 안내</a></div><div class="day">2026-12-20</div></div></li>'
+        "</ul></div></body></html>"
     )
-    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: hira_btn_html)
-    r_hira_btn = signals.fetch_signals(
-        only={"hira_drug_committee"},
-        state_path=state_undated,
-        max_pages=1,
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: fsc_empty_href_html)
+    r_fsc_href = signals.fetch_signals(
+        only={"fsc_press"},
+        state_path=state_fsc_bad,
+        overlap_days=2,
+        max_pages=2,
         now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
     )
-    assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["status"] == "coverage_gap"
-    assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["last_success_at"] == seed_ts
+    assert r_fsc_href["receipt"]["sources"]["fsc_press"]["status"] == "coverage_gap"
+    assert r_fsc_href["receipt"]["sources"]["fsc_press"]["last_success_at"] == seed_ts
+
+    # 11. Short undated HIRA page with enabled native/data-page next <button> fails closed
+    for btn_markup in (
+        '<button class="next" onclick="goNext()">다음</button>',
+        '<button class="next" data-page="2">다음</button>',
+        '<button type="submit" name="pageIndex" value="2">다음</button>',
+    ):
+        hira_btn_html = (
+            '<html><body><table><tbody>'
+            '<tr><td>1</td><td class="col-tit">'
+            '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제12차 약제급여평가위원회 심의결과</a>'
+            "</td></tr></tbody></table>"
+            f'<div class="pagination"><strong>1</strong>{btn_markup}</div>'
+            "</body></html>"
+        )
+        monkeypatch.setattr(signals, "_http_get", lambda url, _h=hira_btn_html, **kw: _h)
+        r_hira_btn = signals.fetch_signals(
+            only={"hira_drug_committee"},
+            state_path=state_undated,
+            max_pages=1,
+            now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+        )
+        assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["status"] == "coverage_gap"
+        assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["last_success_at"] == seed_ts
 
 
 def test_retry_failed_profile_invalidation_and_window_preservation(
@@ -1205,3 +1229,69 @@ def test_retry_failed_profile_invalidation_and_window_preservation(
     assert captured_stale == [(date(2026, 10, 1), None)]
     assert r_stale["receipt"]["sources"]["law_prec_api"]["reclassified_for_profile_update"] is True
     assert r_stale["receipt"]["sources"]["law_prec_api"]["window"]["since"] == "2026-10-01"
+
+    # 3. Post-upgrade partial failure (prev_success on old profile, pending_retry already on current profile)
+    #    must retain fresh current-profile cached partitions instead of restarting all partitions.
+    state_post_upgrade = tmp_path / "state_post_upgrade.json"
+    state_post_upgrade.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "law_prec_api": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": "2026-12-30T00:00:00Z",
+                        "last_status": "partial",
+                        "last_window_since": "2026-12-16",
+                        "profile_registry_version": "old-v0",
+                        "seen": {},
+                        "pending_retry": {
+                            "attempt_started_at": "2026-12-30T00:00:00Z",
+                            "run_date_kst": "2026-12-30",
+                            "window_since": "2026-12-16",
+                            "profile_registry_version": profiles.PROFILE_REGISTRY_VERSION,
+                            "succeeded_partitions": ["p1"],
+                            "failed_partitions": ["p2"],
+                            "partial_by_partition": {"p1": []},
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured_post: list[tuple[date, object]] = []
+
+    def fake_fetch_post(
+        sid,
+        spec,
+        cutoff,
+        timeout,
+        *,
+        max_pages=10,
+        only_partitions=None,
+        prev_seen=None,
+        has_full_scan_baseline=False,
+        outcome=None,
+    ):
+        captured_post.append((cutoff, only_partitions))
+        if outcome is not None:
+            outcome.partitions_total = 2
+            outcome.partitions_succeeded = 1
+            outcome.succeeded_partitions = ["p2"]
+            outcome.failed_partitions = []
+            outcome.partial_by_partition = {"p2": []}
+            outcome.coverage_complete = True
+        return [], {}
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_fetch_post)
+    monkeypatch.setattr(signals, "_DEFAULT_FETCH_ONE_SOURCE", fake_fetch_post)
+    r_post = signals.fetch_signals(
+        only={"law_prec_api"},
+        state_path=state_post_upgrade,
+        retry_failed=True,
+        now=datetime(2026, 12, 30, 1, 0, tzinfo=UTC),
+    )
+    assert captured_post == [(date(2026, 12, 16), {"p2"})]
+    assert r_post["receipt"]["sources"]["law_prec_api"]["status"] == "ok"
+    assert r_post["receipt"]["sources"]["law_prec_api"]["reclassified_for_profile_update"] is True
