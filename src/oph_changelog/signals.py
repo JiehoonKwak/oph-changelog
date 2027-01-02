@@ -263,10 +263,22 @@ FDA_DEVICE_SAFETY_COMMUNICATIONS_URL = (
 FDA_DRUG_SAFETY_COMMUNICATIONS_URL = (
     "https://www.fda.gov/drugs/drug-safety-and-availability/drug-safety-communications"
 )
-_FDA_SAFETY_TABLES: tuple[tuple[str, str, int], ...] = (
-    ("device_recalls_early_alerts", FDA_DEVICE_RECALLS_EARLY_ALERTS_URL, 4),
-    ("device_safety_communications", FDA_DEVICE_SAFETY_COMMUNICATIONS_URL, 3),
-    ("drug_safety_communications", FDA_DRUG_SAFETY_COMMUNICATIONS_URL, 2),
+_FDA_SAFETY_TABLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "device_recalls_early_alerts",
+        FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
+        ("date", "issue", "product area", "status"),
+    ),
+    (
+        "device_safety_communications",
+        FDA_DEVICE_SAFETY_COMMUNICATIONS_URL,
+        ("date", "issue", "product area"),
+    ),
+    (
+        "drug_safety_communications",
+        FDA_DRUG_SAFETY_COMMUNICATIONS_URL,
+        ("date", "title"),
+    ),
 )
 
 
@@ -776,9 +788,6 @@ _FDA_HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
 
 def _fetch_bytes_urllib(url: str, *, timeout: float = 20.0) -> bytes:
     """Fetch a public HTTPS resource on www.fda.gov via stdlib urllib with strict HTTPS redirects."""
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme.lower() != "https" or not parsed.hostname:
-        raise _HttpFailure(1, 0, "")
     req = urllib.request.Request(
         url,
         headers={
@@ -789,21 +798,7 @@ def _fetch_bytes_urllib(url: str, *, timeout: float = 20.0) -> bytes:
     )
     try:
         with _FDA_HTTPS_OPENER.open(req, timeout=timeout) as resp:
-            status_code = int(getattr(resp, "status", None) or resp.getcode() or 0)
-            final_parsed = urllib.parse.urlsplit(str(resp.geturl() or ""))
-            final_host = (final_parsed.hostname or "").lower()
-            if final_parsed.scheme.lower() != "https" or (
-                final_host != "fda.gov" and not final_host.endswith(".fda.gov")
-            ):
-                raise _HttpFailure(1, status_code, "")
-            body = resp.read()
-            if not (200 <= status_code < 300):
-                raise _HttpFailure(
-                    22 if status_code >= 400 else 56,
-                    status_code,
-                    body.decode("utf-8", errors="replace"),
-                )
-            return body
+            return resp.read()
     except urllib.error.HTTPError as exc:
         try:
             err_body = exc.read().decode("utf-8", errors="replace")
@@ -998,7 +993,7 @@ def _normalize_fda_url(href: str) -> str | None:
     path = parsed.path.rstrip("/")
     if not path:
         return None
-    return urllib.parse.urlunsplit(("https", "www.fda.gov", path, parsed.query, ""))
+    return urllib.parse.urlunsplit(("https", "www.fda.gov", path, "", ""))
 
 
 def _fda_status_rank(status: str) -> int:
@@ -1012,20 +1007,35 @@ def _fda_status_rank(status: str) -> int:
     return 0
 
 
+def _fda_table_headers(table: Any) -> tuple[str, ...]:
+    thead = table.find("thead")
+    header_row = thead.find("tr") if thead is not None else table.find("tr")
+    if header_row is None:
+        return ()
+    return tuple(
+        " ".join(th.get_text(" ", strip=True).split()).lower()
+        for th in header_row.find_all("th")
+    )
+
+
 def _parse_fda_safety_table(
     html_text: str,
     *,
     table_name: str,
-    min_cols: int,
-) -> tuple[list[tuple[date, dict[str, Any]]], date | None, int]:
-    """Parse one official FDA static HTML safety table.
+    expected_headers: tuple[str, ...],
+) -> tuple[list[tuple[date, dict[str, Any]]], date | None, int, bool]:
+    """Parse one official FDA static HTML safety table matching expected headers.
 
-    Returns (valid_rows, oldest_date, malformed_row_count).
+    Returns (valid_rows, oldest_date, malformed_row_count, matched_schema).
     """
     soup = BeautifulSoup(html_text, "html.parser")
-    table = soup.find("table")
+    table = next(
+        (tbl for tbl in soup.find_all("table") if _fda_table_headers(tbl) == expected_headers),
+        None,
+    )
     if table is None:
-        return [], None, 0
+        return [], None, 0, False
+    min_cols = len(expected_headers)
     tbody = table.find("tbody")
     raw_rows = tbody.find_all("tr") if tbody is not None else table.find_all("tr")
 
@@ -1104,7 +1114,7 @@ def _parse_fda_safety_table(
             row["status"] = status
         parsed_rows.append((pub_date, row))
 
-    return parsed_rows, oldest_date, malformed
+    return parsed_rows, oldest_date, malformed, True
 
 
 def _fetch_fda_medwatch(
@@ -1126,13 +1136,19 @@ def _fetch_fda_medwatch(
     gaps: list[str] = []
     deduped_by_cid: dict[str, tuple[date, dict[str, Any]]] = {}
 
-    for table_name, table_url, min_cols in _FDA_SAFETY_TABLES:
+    for table_name, table_url, expected_headers in _FDA_SAFETY_TABLES:
         html_text = _http_get(table_url, timeout=timeout)
         meta.pages_fetched += 1
-        table_rows, table_oldest, malformed = _parse_fda_safety_table(
-            html_text, table_name=table_name, min_cols=min_cols
+        table_rows, table_oldest, malformed, matched_schema = _parse_fda_safety_table(
+            html_text, table_name=table_name, expected_headers=expected_headers
         )
         meta.rows_scanned += len(table_rows)
+        if not matched_schema:
+            gaps.append(
+                f"fda_medwatch {table_name} missing expected table headers "
+                f"{list(expected_headers)}"
+            )
+            continue
         if not table_rows:
             gaps.append(f"fda_medwatch {table_name} returned 0 valid rows")
             continue
@@ -3639,6 +3655,8 @@ def _candidate_fingerprint(item: dict[str, Any]) -> str:
         "prec_seq": item.get("prec_seq", ""),
         "attachments": item.get("attachments", ""),
     }
+    if item.get("source_id") == "fda_medwatch":
+        payload["url"] = item.get("url", "")
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 

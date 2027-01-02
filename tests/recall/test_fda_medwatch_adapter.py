@@ -273,23 +273,23 @@ def test_fda_medwatch_enrollment_legacy_upgrade_lifecycle_transition_and_duplica
     assert saved["sources"]["fda_medwatch"]["cursor"] == {"full_scan_enrolled": True}
     assert f"fda_medwatch:uuid:{iol_uuid}" in saved["sources"]["fda_medwatch"]["seen"]
 
-    # Run 2: FDA adds a Recall Confirmed row with the SAME UUID and renamed slug while
-    # retaining the older Early Alert row (both outside the overlap window), AND adds a
-    # backdated ophthalmic alert. Both MUST surface without silent suppression.
+    # Run 2: FDA keeps the older Early Alert row FIRST and the newer Recall Confirmed
+    # row SECOND with the SAME UUID and renamed slug (both outside the overlap window),
+    # AND adds a backdated ophthalmic alert. Both MUST surface without silent suppression.
     pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = _device_recalls_html(
         [
-            (
-                "12/05/2026",
-                "/medical-devices/medical-device-recalls-and-early-alerts/recall-confirmed-toric-iol",
-                "Intraocular Lens Recall: Toric Injector Confirmed",
-                "Ophthalmic Devices||Recall Confirmed",
-                iol_uuid,
-            ),
             (
                 "11/20/2026",
                 "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-toric-iol",
                 "Early Alert: Toric Intraocular Lens Injector Issue",
                 "Ophthalmic Devices||Early Alert - FDA Collecting Information",
+                iol_uuid,
+            ),
+            (
+                "12/05/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/recall-confirmed-toric-iol",
+                "Intraocular Lens Recall: Toric Injector Confirmed",
+                "Ophthalmic Devices||Recall Confirmed",
                 iol_uuid,
             ),
             (
@@ -322,6 +322,130 @@ def test_fda_medwatch_enrollment_legacy_upgrade_lifecycle_transition_and_duplica
     assert by_uuid[iol_uuid]["published_at"] == "2026-12-05"
     assert by_uuid["88888888-8888-8888-8888-888888888888"]["change_status"] == "new"
 
+    # Run 3: Reverse duplicate order (winning Recall Confirmed FIRST, older Early Alert SECOND)
+    # stays clean no_change, proving neither first-wins nor last-wins is assumed.
+    pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = _device_recalls_html(
+        [
+            (
+                "12/05/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/recall-confirmed-toric-iol",
+                "Intraocular Lens Recall: Toric Injector Confirmed",
+                "Ophthalmic Devices||Recall Confirmed",
+                iol_uuid,
+            ),
+            (
+                "11/20/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-toric-iol",
+                "Early Alert: Toric Intraocular Lens Injector Issue",
+                "Ophthalmic Devices||Early Alert - FDA Collecting Information",
+                iol_uuid,
+            ),
+            (
+                "10/10/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/late-backdated-eye-drops-kit",
+                "Recall: Sterile Eye Drops Administration Kit",
+                "Ophthalmic Devices||Recall Confirmed",
+                "88888888-8888-8888-8888-888888888888",
+            ),
+            (
+                "12/18/2024",
+                "/medical-devices/medical-device-recalls-and-early-alerts/older-pump",
+                "Generic Pump",
+                "Infusion Pumps||Recall Confirmed",
+                "22222222-2222-2222-2222-222222222222",
+            ),
+        ]
+    )
+    run3 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=state_path,
+        overlap_days=2,
+        now=datetime(2027, 1, 4, 1, 0, tzinfo=UTC),
+    )
+    assert run3["receipt"]["outcome"] == "no_change"
+    assert run3["new_or_changed_count"] == 0
+
+    # Run 4: URL-only slug rename on an enrolled UUID-backed alert (same date, title, status)
+    # MUST surface as 'changed' with the same UUID-backed candidate_id.
+    pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = _device_recalls_html(
+        [
+            (
+                "12/05/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/toric-iol-final-slug",
+                "Intraocular Lens Recall: Toric Injector Confirmed",
+                "Ophthalmic Devices||Recall Confirmed",
+                iol_uuid,
+            ),
+            (
+                "10/10/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/late-backdated-eye-drops-kit",
+                "Recall: Sterile Eye Drops Administration Kit",
+                "Ophthalmic Devices||Recall Confirmed",
+                "88888888-8888-8888-8888-888888888888",
+            ),
+            (
+                "12/18/2024",
+                "/medical-devices/medical-device-recalls-and-early-alerts/older-pump",
+                "Generic Pump",
+                "Infusion Pumps||Recall Confirmed",
+                "22222222-2222-2222-2222-222222222222",
+            ),
+        ]
+    )
+    run4 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=state_path,
+        overlap_days=2,
+        now=datetime(2027, 1, 5, 1, 0, tzinfo=UTC),
+    )
+    assert run4["receipt"]["outcome"] == "candidates_found"
+    assert len(run4["signals"]) == 1
+    assert run4["signals"][0]["candidate_id"] == f"fda_medwatch:uuid:{iol_uuid}"
+    assert run4["signals"][0]["change_status"] == "changed"
+    assert run4["signals"][0]["url"].endswith("/toric-iol-final-slug")
+
+
+def test_fda_medwatch_same_date_duplicate_uuid_prefers_recall_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dup_uuid = "bbbb2222-2222-2222-2222-222222222222"
+    pages = _default_pages()
+    pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = _device_recalls_html(
+        [
+            (
+                "12/20/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/same-day-iol",
+                "Early Alert: Toric Intraocular Lens Injector",
+                "Ophthalmic Devices||Early Alert - FDA Collecting Information",
+                dup_uuid,
+            ),
+            (
+                "12/20/2026",
+                "/medical-devices/medical-device-recalls-and-early-alerts/same-day-iol",
+                "Intraocular Lens Recall: Toric Injector",
+                "Ophthalmic Devices||Recall Confirmed",
+                dup_uuid,
+            ),
+            (
+                "12/18/2024",
+                "/medical-devices/medical-device-recalls-and-early-alerts/older-pump",
+                "Generic Pump",
+                "Infusion Pumps||Recall Confirmed",
+                "22222222-2222-2222-2222-222222222222",
+            ),
+        ]
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, timeout=20.0: pages[url])
+
+    res = signals.fetch_signals(
+        since=date(2026, 12, 1),
+        only={"fda_medwatch"},
+        now=datetime(2027, 1, 2, 1, 0, tzinfo=UTC),
+    )
+    assert len(res["signals"]) == 1
+    assert res["signals"][0]["status"] == "Recall Confirmed"
+    assert res["signals"][0]["title"] == "Intraocular Lens Recall: Toric Injector"
+
 
 def test_fda_medwatch_fail_closed_on_malformed_empty_archive_gap_and_transport_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -348,9 +472,12 @@ def test_fda_medwatch_fail_closed_on_malformed_empty_archive_gap_and_transport_e
         encoding="utf-8",
     )
 
-    # 1. Empty table -> coverage_gap, preserves last_success_at.
+    # 1. Empty table (with valid headers) -> coverage_gap, preserves last_success_at.
     pages = _default_pages()
-    pages[signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL] = "<table><tbody></tbody></table>"
+    pages[signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL] = (
+        "<table><thead><tr><th>Date</th><th>Issue</th><th>Product Area</th></tr></thead>"
+        "<tbody></tbody></table>"
+    )
     monkeypatch.setattr(signals, "_http_get", lambda url, timeout=20.0: pages[url])
     r_empty = signals.fetch_signals(
         since=date(2026, 12, 1),
@@ -361,7 +488,25 @@ def test_fda_medwatch_fail_closed_on_malformed_empty_archive_gap_and_transport_e
     assert r_empty["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
     assert r_empty["receipt"]["sources"]["fda_medwatch"]["last_success_at"] == prior_ts
 
-    # 2. Malformed row (bad date / off-domain link) -> coverage_gap, preserves last_success_at.
+    # 2. Wrong FDA table schema (e.g. device safety table substituted for drug safety page)
+    # -> coverage_gap, preserves last_success_at.
+    pages = _default_pages()
+    pages[signals.FDA_DRUG_SAFETY_COMMUNICATIONS_URL] = pages[
+        signals.FDA_DEVICE_SAFETY_COMMUNICATIONS_URL
+    ]
+    r_schema = signals.fetch_signals(
+        since=date(2026, 12, 1),
+        only={"fda_medwatch"},
+        state_path=state_path,
+        now=datetime(2027, 1, 2, 1, 30, tzinfo=UTC),
+    )
+    assert r_schema["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
+    assert "expected table headers" in (
+        r_schema["receipt"]["sources"]["fda_medwatch"]["coverage_gap"] or ""
+    )
+    assert r_schema["receipt"]["sources"]["fda_medwatch"]["last_success_at"] == prior_ts
+
+    # 3a. Malformed row: invalid date ONLY -> coverage_gap, preserves last_success_at.
     pages = _default_pages()
     pages[signals.FDA_DRUG_SAFETY_COMMUNICATIONS_URL] = _drug_safety_html(
         [
@@ -371,6 +516,30 @@ def test_fda_medwatch_fail_closed_on_malformed_empty_archive_gap_and_transport_e
                 "Eye Condition Alert",
                 "66666666-6666-6666-6666-666666666666",
             ),
+            (
+                "9-1-21",
+                "/drugs/drug-safety-communications/jak-inhibitors",
+                "Valid Row",
+                "55555555-5555-5555-5555-555555555555",
+            ),
+        ]
+    )
+    r_bad_date = signals.fetch_signals(
+        since=date(2026, 12, 1),
+        only={"fda_medwatch"},
+        state_path=state_path,
+        now=datetime(2027, 1, 2, 2, 0, tzinfo=UTC),
+    )
+    assert r_bad_date["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
+    assert "malformed" in (
+        r_bad_date["receipt"]["sources"]["fda_medwatch"]["coverage_gap"] or ""
+    )
+    assert r_bad_date["receipt"]["sources"]["fda_medwatch"]["last_success_at"] == prior_ts
+
+    # 3b. Malformed row: off-domain link ONLY -> coverage_gap, preserves last_success_at.
+    pages = _default_pages()
+    pages[signals.FDA_DRUG_SAFETY_COMMUNICATIONS_URL] = _drug_safety_html(
+        [
             (
                 "11-9-2026",
                 "https://evil.example/phish",
@@ -385,17 +554,19 @@ def test_fda_medwatch_fail_closed_on_malformed_empty_archive_gap_and_transport_e
             ),
         ]
     )
-    r_bad = signals.fetch_signals(
+    r_bad_link = signals.fetch_signals(
         since=date(2026, 12, 1),
         only={"fda_medwatch"},
         state_path=state_path,
-        now=datetime(2027, 1, 2, 2, 0, tzinfo=UTC),
+        now=datetime(2027, 1, 2, 2, 30, tzinfo=UTC),
     )
-    assert r_bad["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
-    assert "malformed" in (r_bad["receipt"]["sources"]["fda_medwatch"]["coverage_gap"] or "")
-    assert r_bad["receipt"]["sources"]["fda_medwatch"]["last_success_at"] == prior_ts
+    assert r_bad_link["receipt"]["sources"]["fda_medwatch"]["status"] == "coverage_gap"
+    assert "malformed" in (
+        r_bad_link["receipt"]["sources"]["fda_medwatch"]["coverage_gap"] or ""
+    )
+    assert r_bad_link["receipt"]["sources"]["fda_medwatch"]["last_success_at"] == prior_ts
 
-    # 3. Requested since earlier than table archive start -> coverage_gap.
+    # 4. Requested since earlier than table archive start -> coverage_gap.
     pages = _default_pages()
     r_gap = signals.fetch_signals(
         since=date(2024, 1, 1),
