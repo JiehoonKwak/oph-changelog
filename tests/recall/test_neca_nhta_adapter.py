@@ -313,6 +313,38 @@ def test_neca_nhta_rejects_http_200_block_maintenance_error_and_unrelated_boards
             ),
             "block, error, or maintenance",
         ),
+        # Non-detail /alarmservice/ listing routes (e.g. bbsList.do, relSttList.do) and empty-seq
+        # notice links MUST NOT be exempted from inline table maintenance detection.
+        (
+            "table_alarmservice_bbslist_maintenance_with_valid_neighbor",
+            (
+                "<table><tbody>"
+                '<tr><td colspan="3"><a href="/alarmservice/all/bbsList.do">'
+                "시스템 점검 중입니다</a></td></tr>"
+                f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
+            ),
+            "block, error, or maintenance",
+        ),
+        (
+            "table_alarmservice_relsttlist_maintenance_with_valid_neighbor",
+            (
+                "<table><tbody>"
+                '<tr><td colspan="3"><a href="/alarmservice/common/relSttList.do">'
+                "서비스 점검 중입니다</a></td></tr>"
+                f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
+            ),
+            "block, error, or maintenance",
+        ),
+        (
+            "table_alarmservice_empty_seq_maintenance_with_valid_neighbor",
+            (
+                "<table><tbody>"
+                '<tr><td colspan="3"><a href="/alarmservice/noticeView.do?seq=">'
+                "시스템 점검 중입니다</a></td></tr>"
+                f"{_VALID_NEIGHBOR_ROW}</tbody></table>"
+            ),
+            "block, error, or maintenance",
+        ),
         # Access Denied page WITH a diagnostic table
         (
             "access_denied_with_table",
@@ -545,6 +577,16 @@ def test_neca_nhta_parses_live_gotodetail_markup_and_paginates_cleanly(monkeypat
             "<tr><td>HTA-2026-30</td>"
             '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do">'
             "망막 인공지능 보조진단</a></td><td>2026.12.28</td></tr>"
+        ),
+        (
+            "<tr><td>HTA-2026-31</td>"
+            '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do?id=1179">'
+            "미세카테터를 이용한 내측 접근식 슈렘관 성형술</a></td><td>2026.10.07</td></tr>"
+        ),
+        (
+            "<tr><td>HTA-2026-32</td>"
+            '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do?seq=1179">'
+            "미세카테터를 이용한 내측 접근식 슈렘관 성형술</a></td><td>2026.10.07</td></tr>"
         ),
         (
             "<tr><td>128</td>"

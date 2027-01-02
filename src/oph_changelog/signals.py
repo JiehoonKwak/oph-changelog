@@ -2335,7 +2335,11 @@ _NECA_GOTO_DETAIL_RE = re.compile(
 )
 _NECA_DOWNLOAD_FN_RE = re.compile(r"\bdownloadFile\s*\(")
 _NECA_DETAIL_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-_NECA_DETAIL_ID_KEYS = frozenset({"pblctnseq", "seq", "id", "nttid", "boardseq", "reportseq"})
+_NECA_DETAIL_ENDPOINT_PARAMS: dict[str, str] = {
+    "/publicationservice/pblcnmdltchevl/pblcnmdltchevlrptpdetail.do": "pblctnSeq",
+    "/publicationservice/pblcnmdltchevl/pblcnmdltchevlrptpview.do": "seq",
+}
+_NECA_ANNOUNCEMENT_ID_KEYS = frozenset({"seq", "nttid", "bbsseq", "noticeseq", "boardseq"})
 _NECA_OPHTHO_KEYWORDS = OPHTHO_KO_KEYWORDS + (
     "슈렘관",
     "안저",
@@ -2388,21 +2392,28 @@ def _is_neca_download_link(anchor: Any, path_low: str) -> bool:
 
 
 def _has_neca_detail_identity(parsed: urllib.parse.SplitResult) -> bool:
-    """Require a non-empty valid report identifier on NECA detail endpoints."""
+    """Validate that a NECA report detail link carries the exact non-empty ID required by its endpoint."""
+    path_low = parsed.path.rstrip("/").lower()
+    expected_param = _NECA_DETAIL_ENDPOINT_PARAMS.get(path_low)
+    if expected_param is None:
+        return False
     qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
-    matched_id_param = False
-    for k, vals in qs.items():
-        if k.lower() in _NECA_DETAIL_ID_KEYS:
-            matched_id_param = True
-            if any(_NECA_DETAIL_ID_RE.match(v.strip()) for v in vals):
-                return True
-    if matched_id_param:
+    return any(_NECA_DETAIL_ID_RE.match(v.strip()) for v in qs.get(expected_param, ()))
+
+
+def _is_neca_announcement_detail(parsed: urllib.parse.SplitResult) -> bool:
+    """Match only identifiable announcement detail links under /alarmservice/, never board listings."""
+    path_low = parsed.path.rstrip("/").lower()
+    if not path_low.startswith(_NECA_ANNOUNCEMENT_PATH_PREFIXES):
         return False
-    path_low = parsed.path.lower()
-    if path_low.endswith((".do", ".jsp", ".ecg")):
+    if not path_low.endswith(("view.do", "detail.do")):
         return False
-    tail = parsed.path[len(_NECA_REPORT_PATH_PREFIX) :].strip("/")
-    return bool(tail)
+    qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    return any(
+        k.lower() in _NECA_ANNOUNCEMENT_ID_KEYS
+        and any(_NECA_DETAIL_ID_RE.match(v.strip()) for v in vals)
+        for k, vals in qs.items()
+    )
 
 
 def _classify_neca_anchor(
@@ -2449,7 +2460,7 @@ def _classify_neca_anchor(
             return "broken", None, True
         norm_url = urllib.parse.urlunsplit(("https", host, parsed.path, parsed.query, ""))
         return "report_detail", norm_url, True
-    if host == listing_host and path_low.startswith(_NECA_ANNOUNCEMENT_PATH_PREFIXES):
+    if host == listing_host and _is_neca_announcement_detail(parsed):
         return "unrelated_announcement", None, False
     return "other", None, False
 
