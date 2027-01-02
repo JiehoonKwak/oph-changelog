@@ -859,6 +859,26 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
         for u in admrul_urls
     )
 
+    # 6b. law_admrul_api with totalCnt > len(items) reports coverage_gap even if page-1 발령일자 < since
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: (
+            "<AdmRulSearch><totalCnt>51</totalCnt>"
+            "<admrul>"
+            "<행정규칙일련번호>2100000291556</행정규칙일련번호>"
+            "<행정규칙명>보험업감독규정</행정규칙명>"
+            "<소관부처명>금융위원회</소관부처명>"
+            "<발령일자>20261219</발령일자>"
+            "<발령번호>제2026-57호</발령번호>"
+            "</admrul></AdmRulSearch>"
+        ),
+    )
+    r_admrul_trunc = signals.fetch_signals(only={"law_admrul_api"}, since=date(2026, 12, 30))
+    src_admrul_trunc = r_admrul_trunc["receipt"]["sources"]["law_admrul_api"]
+    assert src_admrul_trunc["status"] == "coverage_gap"
+    assert src_admrul_trunc["enumeration"]["coverage_complete"] is False
+
     # 7. Malformed board rows missing link fail closed and preserve watermark
     state_malformed = tmp_path / "state_malformed.json"
     _seed_state(state_malformed)
@@ -1206,6 +1226,34 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     assert src_mid["status"] == "coverage_gap"
     assert src_mid["enumeration"]["coverage_complete"] is False
     assert src_mid["last_success_at"] == seed_ts
+
+    # 11e2. Empty-list marker on intermediate page 2 when page 1 advertised textual "페이지 1 / 3" must fail closed
+    hira_text_total_empty_p2 = {
+        1: (
+            '<html><body><p>페이지 1 / 3</p><table><tbody>'
+            '<tr><td>1</td><td class="col-tit">'
+            '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=103">2026년 제12차 약제급여평가위원회</a>'
+            "</td></tr></tbody></table></body></html>"
+        ),
+        2: '<html><body><table><tbody><tr><td colspan="2">조회 결과가 없습니다.</td></tr></tbody></table></body></html>',
+    }
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: hira_text_total_empty_p2[
+            int(dict(parse_qsl(urlsplit(url).query)).get("pageIndex", "1"))
+        ],
+    )
+    r_text_mid_empty = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        state_path=state_undated,
+        max_pages=3,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    src_text_mid = r_text_mid_empty["receipt"]["sources"]["hira_drug_committee"]
+    assert src_text_mid["status"] == "coverage_gap"
+    assert src_text_mid["enumeration"]["coverage_complete"] is False
+    assert src_text_mid["last_success_at"] == seed_ts
 
     # 11f. Final page with explicit backward/current-page next/last links stops cleanly without extra request
     hira_final_p9 = (

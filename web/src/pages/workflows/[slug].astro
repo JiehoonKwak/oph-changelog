@@ -275,7 +275,16 @@ const body = marked.parse(
                 <tr
                   id={a.assertion_id}
                   data-wf-rule
-                  data-rule-key={a.qualifiers?.rule_key ?? ""}
+                  data-partition-key={JSON.stringify([
+                    a.subject_entity_id,
+                    a.indication_entity_id ?? null,
+                    a.track,
+                    Object.fromEntries(
+                      Object.entries(a.qualifiers ?? {}).sort(([x], [y]) =>
+                        x.localeCompare(y),
+                      ),
+                    ),
+                  ])}
                   data-from={a.valid_from}
                   data-precision={a.valid_from_precision ?? "day"}
                   data-to={a.valid_to ?? ""}
@@ -462,18 +471,18 @@ const body = marked.parse(
         el.hidden = el.dataset.published! > cutoff;
       }
 
-      // Compute knowledge-filtered successor boundaries per rule_key partition
-      // matching SQLite/Worker lead(valid_from) timeline semantics.
+      // Compute knowledge-filtered successor boundaries using the exact SQLite/Worker
+      // timeline partition (subject, indication, track, full canonical qualifiers).
       const scheduledToByRow = new Map<HTMLTableRowElement, string>();
-      const byRuleKey = new Map<string, HTMLTableRowElement[]>();
+      const byPartition = new Map<string, HTMLTableRowElement[]>();
       for (const tr of rows) {
-        const { ruleKey = "", observed = "", from = "" } = tr.dataset;
-        if (!ruleKey || !from || (observed && observed > cutoff)) continue;
-        const list = byRuleKey.get(ruleKey) ?? [];
+        const { partitionKey = "", observed = "", from = "" } = tr.dataset;
+        if (!partitionKey || !from || (observed && observed > cutoff)) continue;
+        const list = byPartition.get(partitionKey) ?? [];
         list.push(tr);
-        byRuleKey.set(ruleKey, list);
+        byPartition.set(partitionKey, list);
       }
-      for (const group of byRuleKey.values()) {
+      for (const group of byPartition.values()) {
         group.sort((a, b) => (a.dataset.from ?? "").localeCompare(b.dataset.from ?? ""));
         for (let i = 0; i + 1 < group.length; i++) {
           const next = group[i + 1];

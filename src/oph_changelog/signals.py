@@ -2507,7 +2507,6 @@ def _fetch_law_admrul(
         )
         meta.pages_fetched += 1
         meta.rows_scanned += len(items)
-        oldest_q: date | None = None
         for item in items:
             issued_raw = (item.findtext("발령일자") or "").strip()
             created_raw = (item.findtext("생성일자") or "").strip()
@@ -2515,8 +2514,6 @@ def _fetch_law_admrul(
             issued = _parse_kr_date(issued_raw)
             created = _parse_kr_date(created_raw)
             effective = _parse_kr_date(effective_raw)
-            if issued and (oldest_q is None or issued < oldest_q):
-                oldest_q = issued
             relevant_dates = [d for d in (issued, created, effective) if d is not None]
             for d in relevant_dates:
                 _record_date_bounds(meta, d)
@@ -2571,15 +2568,11 @@ def _fetch_law_admrul(
                     "matched_workflows": merged_workflows,
                 }
             )
-        if (
-            total_cnt > len(items)
-            and since is not None
-            and (oldest_q is None or oldest_q >= since)
-        ):
+        if total_cnt > len(items):
             truncated_queries.append(f"{query}({len(items)}/{total_cnt})")
     if truncated_queries:
         meta.coverage_complete = False
-        meta.coverage_gap = f"law_admrul_api truncated before cutoff: {', '.join(truncated_queries)}"
+        meta.coverage_gap = f"law_admrul_api truncated pagination: {', '.join(truncated_queries)}"
     return out
 
 
@@ -4253,6 +4246,7 @@ def _fetch_board(
                 if known_total_pages is None
                 else max(known_total_pages, page_total)
             )
+            max_advertised_page = max(max_advertised_page, page_total)
         vis_nums, act_nums, has_next_tok = _inspect_board_pagination(
             soup, board_spec.page_param
         )
@@ -4747,12 +4741,8 @@ def fetch_signals(
             and prev_status != "ok"
             and prev.get("last_window_since")
         ):
-            try:
-                failed_window_since = date.fromisoformat(str(prev["last_window_since"]))
-            except ValueError:
-                failed_window_since = None
-            if failed_window_since is not None and source_cutoff > failed_window_since:
-                source_cutoff = failed_window_since
+            failed_window_since = date.fromisoformat(str(prev["last_window_since"]))
+            source_cutoff = min(source_cutoff, failed_window_since)
 
         plan[sid] = {
             "action": "fetch",
