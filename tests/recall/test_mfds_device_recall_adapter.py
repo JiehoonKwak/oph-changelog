@@ -21,7 +21,15 @@ def test_keyword_matching_preserves_optic_nerve_and_strabismus_while_blocking_re
     assert "시신경" in signals._matches("안저 검사 시신경 병변 평가", signals.OPHTHO_KO_KEYWORDS)
     assert "시력교정" in signals._matches("수술 전 검사 시력교정 안내", signals.OPHTHO_KO_KEYWORDS)
     assert "사시" in signals._matches("소아 사시수술 분쟁", signals.OPHTHO_KO_KEYWORDS)
-    assert not signals._matches("일반면역검사시약 혈청 검사시 정성 분석", signals.OPHTHO_KO_KEYWORDS)
+    assert "콘택트렌즈" in signals._matches("매일착용소프트콘택트렌즈", signals.OPHTHO_KO_KEYWORDS)
+    assert "수정체" in signals._matches("다초점 인공 수정체", signals.OPHTHO_KO_KEYWORDS)
+    assert not signals._matches(
+        "일반면역검사시약 혈청 검사시 정성 분석", signals.OPHTHO_KO_KEYWORDS
+    )
+    assert not signals._matches(
+        "내시경 검사시에 조직 채취용 일회용 생검 기구", signals.OPHTHO_KO_KEYWORDS
+    )
+    assert not signals._matches("자동 혈액 검사시스템", signals.OPHTHO_KO_KEYWORDS)
 
 
 def test_mfds_full_scan_catches_older_receipt_update_and_preserves_non_terminated_hoya_status(
@@ -179,26 +187,82 @@ def test_mfds_baselines_older_ophthalmic_receipts_on_first_run_and_surfaces_in_p
     monkeypatch, tmp_path
 ):
     monkeypatch.setattr(signals, "_env", lambda name: "dummy-key")
-    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 5)
+    monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_PAGE_SIZE", 10)
     monkeypatch.setattr(signals, "MFDS_DEVICE_RECALL_MAX_PAGES", 10)
     hoya_code = {"value": "2", "name": "보고완료"}
+    include_late_item = {"flag": False}
+    corrected_fundus = {"flag": False}
 
     def mfds_pages(url, *, timeout=20.0, encoding="utf-8"):
-        return _mfds_xml(
-            1,
-            [
+        items = [
+            {
+                "DEPT_RECEIPT_NO": "202600242485",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "다초점인공수정체",
+                "RECALL_REPORT_CODE": "20",
+                "RECALL_REPORT_NAME": "종료보고",
+                "REPORT_STATE_CODE": hoya_code["value"],
+                "REPORT_STATE_NAME": hoya_code["name"],
+                "REPORT_SUBMIT_DATE": "20261224121400",
+            },
+            # Live ophthalmic device classes (fundus camera, lacrimal tube, punctal plug, contact lens,
+            # space-separated 인공 수정체) MUST be enrolled, while endoscopic '검사시에' MUST be excluded.
+            {
+                "DEPT_RECEIPT_NO": "202000069150",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "누액·누도 실리콘 튜브",
+                "MEA_CLASS_NAME": "누액·누도 실리콘 튜브",
+                "REPORT_SUBMIT_DATE": "20261217100000",
+            },
+            {
+                "DEPT_RECEIPT_NO": "202000069150",
+                "RECALL_ITEM_SEQ": "2",
+                "ITEM_NAME": "누점 플러그",
+                "MEA_CLASS_NAME": "누점 플러그",
+                "REPORT_SUBMIT_DATE": "20261217100000",
+            },
+            {
+                "DEPT_RECEIPT_NO": "202200178943",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "안저 카메라" if corrected_fundus["flag"] else "의료용 영상장치",
+                "MEA_CLASS_NAME": "안저 카메라" if corrected_fundus["flag"] else "의료용 영상장치",
+                "REPORT_SUBMIT_DATE": "20220901100000",
+            },
+            {
+                "DEPT_RECEIPT_NO": "202500099001",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "매일착용소프트콘택트렌즈",
+                "MEA_CLASS_NAME": "매일착용소프트콘택트렌즈",
+                "REPORT_SUBMIT_DATE": "20251201100000",
+            },
+            {
+                "DEPT_RECEIPT_NO": "202500099002",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "인공 수정체",
+                "MEA_CLASS_NAME": "단초점 인공 수정체",
+                "REPORT_SUBMIT_DATE": "20251202100000",
+            },
+            {
+                "DEPT_RECEIPT_NO": "202500010537",
+                "RECALL_ITEM_SEQ": "1",
+                "ITEM_NAME": "일회용내시경생검용기구",
+                "MEA_CLASS_NAME": "일회용 내시경 생검용 기구",
+                "EE_CONT": "내시경 검사시에 조직 채취를 위해 사용하는 기구",
+                "REPORT_SUBMIT_DATE": "20261224100000",
+            },
+        ]
+        if include_late_item["flag"]:
+            # Additional ophthalmic item appended to an existing receipt retaining an older submission date.
+            items.append(
                 {
                     "DEPT_RECEIPT_NO": "202600242485",
-                    "RECALL_ITEM_SEQ": "1",
-                    "ITEM_NAME": "다초점인공수정체",
-                    "RECALL_REPORT_CODE": "20",
-                    "RECALL_REPORT_NAME": "종료보고",
-                    "REPORT_STATE_CODE": hoya_code["value"],
-                    "REPORT_STATE_NAME": hoya_code["name"],
+                    "RECALL_ITEM_SEQ": "2",
+                    "ITEM_NAME": "단초점 인공 수정체",
+                    "MEA_CLASS_NAME": "인공 수정체",
                     "REPORT_SUBMIT_DATE": "20261224121400",
                 }
-            ],
-        )
+            )
+        return _mfds_xml(len(items), items)
 
     monkeypatch.setattr(signals, "_http_get", mfds_pages)
     mfds_state = tmp_path / "mfds_baseline_state.json"
@@ -212,19 +276,39 @@ def test_mfds_baselines_older_ophthalmic_receipts_on_first_run_and_surfaces_in_p
     assert m1["receipt"]["outcome"] == "no_change"
     assert m1["new_or_changed_signals"] == []
     saved = json.loads(mfds_state.read_text(encoding="utf-8"))
-    assert "mfds_device_recall_api:202600242485:1" in saved["sources"]["mfds_device_recall_api"]["seen"]
+    seen_keys = set(saved["sources"]["mfds_device_recall_api"]["seen"].keys())
+    assert {
+        "mfds_device_recall_api:202600242485:1",
+        "mfds_device_recall_api:202000069150:1",
+        "mfds_device_recall_api:202000069150:2",
+        "mfds_device_recall_api:202500099001:1",
+        "mfds_device_recall_api:202500099002:1",
+    }.issubset(seen_keys)
+    # Endoscopic '내시경 검사시에' device MUST NOT be enrolled.
+    assert "mfds_device_recall_api:202500010537:1" not in seen_keys
 
+    # Subsequent scan: (1) in-place approval on baselined HOYA, (2) late-added item under existing
+    # receipt with old date, (3) corrected older receipt newly matching '안저 카메라' MUST all surface!
     hoya_code["value"] = "3"
     hoya_code["name"] = "승인"
+    include_late_item["flag"] = True
+    corrected_fundus["flag"] = True
     m2 = signals.fetch_signals(
         only={"mfds_device_recall_api"},
         state_path=mfds_state,
         overlap_days=2,
         now=datetime(2027, 1, 11, 0, 0, tzinfo=UTC),
     )
-    assert [row["dept_receipt_no"] for row in m2["new_or_changed_signals"]] == ["202600242485"]
-    assert m2["new_or_changed_signals"][0]["change_status"] == "changed"
-    assert m2["new_or_changed_signals"][0]["api_closure_approved"] is True
+    by_cid = {row["candidate_id"]: row for row in m2["new_or_changed_signals"]}
+    assert set(by_cid.keys()) == {
+        "mfds_device_recall_api:202600242485:1",
+        "mfds_device_recall_api:202600242485:2",
+        "mfds_device_recall_api:202200178943:1",
+    }
+    assert by_cid["mfds_device_recall_api:202600242485:1"]["change_status"] == "changed"
+    assert by_cid["mfds_device_recall_api:202600242485:1"]["api_closure_approved"] is True
+    assert by_cid["mfds_device_recall_api:202600242485:2"]["change_status"] == "new"
+    assert by_cid["mfds_device_recall_api:202200178943:1"]["change_status"] == "new"
 
     m3 = signals.fetch_signals(
         only={"mfds_device_recall_api"},

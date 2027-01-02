@@ -5,8 +5,9 @@ import re
 from collections import defaultdict
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
+from ..signals import MFDS_OPHTHO_DEVICE_CLASSES as DEVICE_CLASSES
 from .boards import Feed, at, day, total
-from .extract import DEVICE_TERMS, clean, html
+from .extract import clean, html
 from .store import Entry, canonical
 
 DRUG = "https://nedrug.mfds.go.kr"
@@ -42,50 +43,6 @@ INDICATIONS = (
     "눈꺼풀",
     "안질환",
 )
-# Device classes are distinct from indications. For strabismus use
-# 의료용입체경 (A28050.01). A class search for 사시 matches 검사시약 and 검사시스템.
-DEVICE_CLASSES = (
-    "인공수정체",
-    "녹내장",
-    "안과",
-    "망막",
-    "유리체",
-    "각막",
-    "안구",
-    "안내렌즈",
-    "콘택트렌즈",
-    "누관",
-    "누점",
-    "누도",
-    "눈물",
-    "황반",
-    "굴절",
-    "검안",
-    "시력",
-    "시야",
-    "안압",
-    "안저",
-    "안검",
-    "안와",
-    "홍채",
-    "동공",
-    "결막",
-    "공막",
-    "약시",
-    "시신경",
-    "수정체",
-    "시각장애",
-    "세극등",
-    "안광학",
-    "안경렌즈",
-    "광간섭",
-    "안축장",
-    "색각",
-    "의안",
-    *(name for name in DEVICE_TERMS if name != "시야계"),  # covered by 시야
-)
-
-
 def device_fields():
     # The public form requires the empty fields as well. Omitting them gives
     # an HTTP 500 even with a valid class and a nonempty result set.
