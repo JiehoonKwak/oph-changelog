@@ -4271,8 +4271,11 @@ def _fetch_board(
             break
         if not board_spec.has_date:
             expected_page_size = int(board_spec.extra_params.get("pageUnit", "100"))
-            has_next = _board_has_next_page(
-                soup, board_spec.page_param, page_idx, known_total_pages
+            has_next = (
+                page_idx < max_advertised_page
+                or _board_has_next_page(
+                    soup, board_spec.page_param, page_idx, known_total_pages
+                )
             )
             if not has_next and (
                 (known_total_pages is not None and page_idx >= known_total_pages)

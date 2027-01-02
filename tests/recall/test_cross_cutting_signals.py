@@ -1125,6 +1125,61 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
         assert src_ok["enumeration"]["pages_fetched"] == 2
         assert src_ok["enumeration"]["rows_scanned"] == 2
 
+    # 11d. Undated board honors previously advertised page 3 even if page 2 omits page-3 link
+    hira_3p = {
+        1: (
+            '<html><body><table><tbody>'
+            '<tr><td>1</td><td class="col-tit">'
+            '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=103">2026년 제12차 약제급여평가위원회</a>'
+            "</td></tr></tbody></table>"
+            '<div class="pagination"><strong>1</strong><a href="?pageIndex=2">2</a><a href="?pageIndex=3">3</a></div>'
+            '<div class="paging"><a href="?pageIndex=2" class="next">다음</a></div>'
+            "</body></html>"
+        ),
+        2: (
+            '<html><body><table><tbody>'
+            '<tr><td>2</td><td class="col-tit">'
+            '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=102">2026년 제11차 약제급여평가위원회</a>'
+            "</td></tr></tbody></table>"
+            '<div class="pagination"><a href="?pageIndex=1">1</a><strong>2</strong></div>'
+            "</body></html>"
+        ),
+        3: (
+            '<html><body><table><tbody>'
+            '<tr><td>3</td><td class="col-tit">'
+            '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제10차 약제급여평가위원회 아일리아 황반변성 심의결과</a>'
+            "</td></tr></tbody></table>"
+            '<div class="pagination"><a href="?pageIndex=1">1</a><a href="?pageIndex=2">2</a><strong>3</strong></div>'
+            "</body></html>"
+        ),
+    }
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: hira_3p[
+            int(dict(parse_qsl(urlsplit(url).query)).get("pageIndex", "1"))
+        ],
+    )
+    r_hira_3p_ok = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        max_pages=3,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r_hira_3p_ok["receipt"]["sources"]["hira_drug_committee"]["status"] == "ok"
+    assert r_hira_3p_ok["receipt"]["sources"]["hira_drug_committee"]["enumeration"]["pages_fetched"] == 3
+    assert any("아일리아" in s["title"] for s in r_hira_3p_ok["signals"])
+
+    r_hira_3p_cap = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        state_path=state_undated,
+        max_pages=2,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    src_cap = r_hira_3p_cap["receipt"]["sources"]["hira_drug_committee"]
+    assert src_cap["status"] == "coverage_gap"
+    assert src_cap["enumeration"]["coverage_complete"] is False
+    assert src_cap["last_success_at"] == seed_ts
+
 
 def test_retry_failed_profile_invalidation_and_window_preservation(
     monkeypatch, tmp_path: Path
