@@ -15,7 +15,9 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
@@ -158,7 +160,9 @@ MFDS_OPHTHO_DEVICE_CLASSES = (
 
 OPHTHO_EN_KEYWORDS = (
     "ophthalm",
+    "ocular",
     "intravitreal",
+    "vitreous",
     "retina",
     "macula",
     "choroid",
@@ -171,6 +175,17 @@ OPHTHO_EN_KEYWORDS = (
     "cornea",
     "uveitis",
     "optic neuritis",
+    "optic neuropath",
+    "naion",
+    "eye condition",
+    "eye drops",
+    "eye ointment",
+    "eye injection",
+    "eye infection",
+    "eyewash",
+    "dry eye",
+    "vision loss",
+    "contact lens",
     "tafluprost",
     "omidenepag",
     "netarsudil",
@@ -236,6 +251,23 @@ NECA_NHTA_REPORTS_URL = (
 MFDS_DEVICE_RECALL_VIEW_URL = "https://emedi.mfds.go.kr/recall/view/MNU20278"
 MFDS_DEVICE_RECALL_PAGE_SIZE = 500
 MFDS_DEVICE_RECALL_MAX_PAGES = 40
+
+
+FDA_DEVICE_RECALLS_EARLY_ALERTS_URL = (
+    "https://www.fda.gov/medical-devices/medical-device-safety/"
+    "medical-device-recalls-and-early-alerts"
+)
+FDA_DEVICE_SAFETY_COMMUNICATIONS_URL = (
+    "https://www.fda.gov/medical-devices/medical-device-safety/safety-communications"
+)
+FDA_DRUG_SAFETY_COMMUNICATIONS_URL = (
+    "https://www.fda.gov/drugs/drug-safety-and-availability/drug-safety-communications"
+)
+_FDA_SAFETY_TABLES: tuple[tuple[str, str, int], ...] = (
+    ("device_recalls_early_alerts", FDA_DEVICE_RECALLS_EARLY_ALERTS_URL, 4),
+    ("device_safety_communications", FDA_DEVICE_SAFETY_COMMUNICATIONS_URL, 3),
+    ("drug_safety_communications", FDA_DRUG_SAFETY_COMMUNICATIONS_URL, 2),
+)
 
 
 SOURCE_REGISTRY: dict[str, SourceSpec] = {
@@ -500,13 +532,13 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
     ),
     "fda_medwatch": SourceSpec(
         "fda_medwatch",
-        "FDA MedWatch Safety Alerts RSS",
+        "FDA Safety Alerts & Recalls (Device Recalls/Early Alerts, Device & Drug Safety Communications)",
         "intl_safety",
-        "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml",
+        FDA_DEVICE_RECALLS_EARLY_ALERTS_URL,
         "cc0",
         False,
         None,
-        "안과 안전성 경고·리콜 실시간 RSS",
+        "미국 FDA 공식 안전성 경고 HTML 아카이브 테이블 3종(의료기기 리콜·조기경보, 의료기기 안전성 서한, 의약품 안전성 서한) 직접 수집; 기본 curl에서 HTTP 404를 반환하는 MedWatch RSS 대신 stdlib HTTPS urllib으로 정적 테이블 수집",
         required=True,
     ),
     "ema_medicines": SourceSpec(
@@ -723,6 +755,71 @@ def _fetch_bytes_agent_browser(
     return html.encode("utf-8")
 
 
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject HTTPS-to-HTTP downgrades and off-domain redirects for www.fda.gov."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        parsed = urllib.parse.urlsplit(resolved)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme.lower() != "https" or (
+            host != "fda.gov" and not host.endswith(".fda.gov")
+        ):
+            raise urllib.error.URLError(
+                "HTTPS-only FDA redirect policy rejected redirect target"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+_FDA_HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
+
+
+def _fetch_bytes_urllib(url: str, *, timeout: float = 20.0) -> bytes:
+    """Fetch a public HTTPS resource on www.fda.gov via stdlib urllib with strict HTTPS redirects."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise _HttpFailure(1, 0, "")
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": COLLECTOR_AGENT,
+            "Accept": "application/json,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+    try:
+        with _FDA_HTTPS_OPENER.open(req, timeout=timeout) as resp:
+            status_code = int(getattr(resp, "status", None) or resp.getcode() or 0)
+            final_parsed = urllib.parse.urlsplit(str(resp.geturl() or ""))
+            final_host = (final_parsed.hostname or "").lower()
+            if final_parsed.scheme.lower() != "https" or (
+                final_host != "fda.gov" and not final_host.endswith(".fda.gov")
+            ):
+                raise _HttpFailure(1, status_code, "")
+            body = resp.read()
+            if not (200 <= status_code < 300):
+                raise _HttpFailure(
+                    22 if status_code >= 400 else 56,
+                    status_code,
+                    body.decode("utf-8", errors="replace"),
+                )
+            return body
+    except urllib.error.HTTPError as exc:
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")
+        except OSError:
+            err_body = ""
+        raise _HttpFailure(22, int(exc.code or 0), err_body) from None
+    except TimeoutError:
+        raise _HttpFailure(28, 0, "") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise _HttpFailure(28, 0, "") from None
+        raise _HttpFailure(56, 0, "") from None
+    except OSError:
+        raise _HttpFailure(56, 0, "") from None
+
+
 def fetch_bytes(
     url: str,
     *,
@@ -731,6 +828,14 @@ def fetch_bytes(
     referer: str | None = None,
 ) -> bytes:
     """Use system TLS trust and preserve the original bytes for attachment digests."""
+    parsed_req = urllib.parse.urlsplit(url)
+    if (
+        post_json is None
+        and referer is None
+        and parsed_req.scheme.lower() == "https"
+        and (parsed_req.hostname or "").lower() == "www.fda.gov"
+    ):
+        return _fetch_bytes_urllib(url, timeout=timeout)
     config = f"url = {json.dumps(url, ensure_ascii=False)}\n"
     if post_json is not None:
         config += f"json = {json.dumps(json.dumps(post_json))}\n"
@@ -869,30 +974,216 @@ def _fetch_pubmed_tier1(
     return out
 
 
+def _parse_fda_table_date(raw: str) -> date | None:
+    text = (raw or "").strip()
+    for fmt in ("%m/%d/%Y", "%m-%d-%Y", "%m/%d/%y", "%m-%d-%y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _normalize_fda_url(href: str) -> str | None:
+    raw = (href or "").strip()
+    if not raw:
+        return None
+    joined = urllib.parse.urljoin("https://www.fda.gov/", raw)
+    parsed = urllib.parse.urlsplit(joined)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return None
+    if host not in {"www.fda.gov", "fda.gov"}:
+        return None
+    path = parsed.path.rstrip("/")
+    if not path:
+        return None
+    return urllib.parse.urlunsplit(("https", "www.fda.gov", path, parsed.query, ""))
+
+
+def _fda_status_rank(status: str) -> int:
+    low = (status or "").lower()
+    if "recall confirmed" in low:
+        return 3
+    if "update" in low or "expansion" in low:
+        return 2
+    if "early alert" in low:
+        return 1
+    return 0
+
+
+def _parse_fda_safety_table(
+    html_text: str,
+    *,
+    table_name: str,
+    min_cols: int,
+) -> tuple[list[tuple[date, dict[str, Any]]], date | None, int]:
+    """Parse one official FDA static HTML safety table.
+
+    Returns (valid_rows, oldest_date, malformed_row_count).
+    """
+    soup = BeautifulSoup(html_text, "html.parser")
+    table = soup.find("table")
+    if table is None:
+        return [], None, 0
+    tbody = table.find("tbody")
+    raw_rows = tbody.find_all("tr") if tbody is not None else table.find_all("tr")
+
+    parsed_rows: list[tuple[date, dict[str, Any]]] = []
+    oldest_date: date | None = None
+    malformed = 0
+
+    for tr in raw_rows:
+        tds = tr.find_all("td")
+        if not tds:
+            if tbody is None and tr.find("th") is not None:
+                continue
+            malformed += 1
+            continue
+        if len(tds) < min_cols:
+            malformed += 1
+            continue
+
+        pub_date = _parse_fda_table_date(" ".join(tds[0].get_text(" ", strip=True).split()))
+        anchors = tds[1].find_all("a", href=True)
+        anchor = anchors[0] if anchors else None
+        canonical_url = (
+            _normalize_fda_url(str(anchor.get("href") or ""))
+            if anchor is not None
+            else None
+        )
+        title = (
+            " ".join(
+                part
+                for link in anchors
+                if _normalize_fda_url(str(link.get("href") or "")) == canonical_url
+                and (part := " ".join(link.get_text(" ", strip=True).split()))
+            )
+            if canonical_url is not None
+            else ""
+        )
+        entity_uuid = (
+            str(anchor.get("data-entity-uuid") or "").strip().lower()
+            if anchor is not None
+            else ""
+        )
+        product_area = (
+            " ".join(tds[2].get_text(" ", strip=True).split()) if min_cols >= 3 else ""
+        )
+        status = (
+            " ".join(tds[3].get_text(" ", strip=True).split()) if min_cols >= 4 else ""
+        )
+
+        if (
+            pub_date is None
+            or canonical_url is None
+            or not title
+            or (min_cols >= 3 and not product_area)
+            or (min_cols >= 4 and not status)
+        ):
+            malformed += 1
+            continue
+
+        if oldest_date is None or pub_date < oldest_date:
+            oldest_date = pub_date
+
+        hits = _matches(f"{title} {product_area}", OPHTHO_EN_KEYWORDS)
+        row: dict[str, Any] = {
+            "source_id": "fda_medwatch",
+            "title": title,
+            "published_at": pub_date.isoformat(),
+            "url": canonical_url,
+            "fda_table": table_name,
+            "matched_keywords": hits[:5],
+        }
+        if entity_uuid:
+            row["fda_entity_uuid"] = entity_uuid
+        if product_area:
+            row["product_area"] = product_area
+        if status:
+            row["status"] = status
+        parsed_rows.append((pub_date, row))
+
+    return parsed_rows, oldest_date, malformed
+
+
 def _fetch_fda_medwatch(
-    timeout: float, *, outcome: _SourceOutcome | None = None
+    timeout: float,
+    *,
+    since: date,
+    prev_seen: dict[str, str] | None = None,
+    has_full_scan_baseline: bool = False,
+    outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
     meta = outcome if outcome is not None else _SourceOutcome()
-    meta.mode = "rss"
-    xml_text = _http_get(SOURCE_REGISTRY["fda_medwatch"].url, timeout=timeout)
-    root = ET.fromstring(xml_text)
-    items = root.findall(".//item")
-    meta.rows_scanned = len(items)
-    out = []
-    for item in items:
-        title = (item.findtext("title") or "").strip()
-        desc = (item.findtext("description") or "").strip()
-        hits = _matches(f"{title} {desc}", OPHTHO_EN_KEYWORDS)
-        if hits:
-            out.append(
-                {
-                    "source_id": "fda_medwatch",
-                    "title": title,
-                    "published_at": (item.findtext("pubDate") or "").strip(),
-                    "url": (item.findtext("link") or "").strip(),
-                    "matched_keywords": hits[:5],
-                }
+    meta.mode = "full_scan"
+    meta.pages_fetched = 0
+    meta.partitions_total = 1
+    meta.partitions_succeeded = 1
+    meta.rows_scanned = 0
+
+    seen_map = prev_seen or {}
+    gaps: list[str] = []
+    deduped_by_cid: dict[str, tuple[date, dict[str, Any]]] = {}
+
+    for table_name, table_url, min_cols in _FDA_SAFETY_TABLES:
+        html_text = _http_get(table_url, timeout=timeout)
+        meta.pages_fetched += 1
+        table_rows, table_oldest, malformed = _parse_fda_safety_table(
+            html_text, table_name=table_name, min_cols=min_cols
+        )
+        meta.rows_scanned += len(table_rows)
+        if not table_rows:
+            gaps.append(f"fda_medwatch {table_name} returned 0 valid rows")
+            continue
+        if malformed:
+            gaps.append(
+                f"fda_medwatch {table_name} encountered {malformed} malformed row(s)"
             )
+        if table_oldest is not None and since < table_oldest:
+            gaps.append(
+                f"fda_medwatch {table_name} archive starts at {table_oldest.isoformat()}, "
+                f"after requested since={since.isoformat()}"
+            )
+        for pub_date, row in table_rows:
+            _record_date_bounds(meta, pub_date)
+            cid = _candidate_identity(row)
+            existing = deduped_by_cid.get(cid)
+            rank_key = (
+                pub_date.isoformat(),
+                _fda_status_rank(str(row.get("status") or "")),
+                str(row.get("title") or ""),
+            )
+            if existing is None or rank_key > (
+                existing[0].isoformat(),
+                _fda_status_rank(str(existing[1].get("status") or "")),
+                str(existing[1].get("title") or ""),
+            ):
+                deduped_by_cid[cid] = (pub_date, row)
+
+    out: list[dict[str, Any]] = []
+    for cid, (pub_date, row) in deduped_by_cid.items():
+        if not row.get("matched_keywords") and cid not in seen_map:
+            continue
+        fp = _candidate_fingerprint(row)
+        if pub_date >= since:
+            out.append(row)
+        elif cid in seen_map:
+            if seen_map[cid] != fp:
+                out.append(row)
+        elif has_full_scan_baseline:
+            # After initial full-scan enrollment, any newly unseen ophthalmic identity
+            # (backdated addition, renamed URL-only alert, or title newly naming an
+            # ophthalmic product/condition) MUST surface as 'new'.
+            out.append(row)
+        else:
+            meta.baseline_seen[cid] = fp
+
+    if gaps:
+        meta.coverage_complete = False
+        meta.coverage_gap = "; ".join(gaps[:3])
+    else:
+        meta.cursor_after = {"full_scan_enrolled": True}
     return out
 
 
@@ -3168,7 +3459,13 @@ def _fetch_one_source(
         if sid == "pubmed_tier1":
             items = _fetch_pubmed_tier1(cutoff, timeout, outcome=meta)
         elif sid == "fda_medwatch":
-            items = _fetch_fda_medwatch(timeout, outcome=meta)
+            items = _fetch_fda_medwatch(
+                timeout,
+                since=cutoff,
+                prev_seen=prev_seen,
+                has_full_scan_baseline=has_full_scan_baseline,
+                outcome=meta,
+            )
         elif sid == "openfda_drugs":
             items = _fetch_openfda_drugs(cutoff, timeout, outcome=meta)
         elif sid == "ema_medicines":
@@ -3316,6 +3613,11 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
+    if sid == "fda_medwatch":
+        if item.get("fda_entity_uuid"):
+            return f"fda_medwatch:uuid:{item['fda_entity_uuid']}"
+        if item.get("url"):
+            return f"fda_medwatch:{_canonical_url_for_id(str(item['url']))}"
     if sid == "mfds_device_recall_api" and item.get("dept_receipt_no") and item.get("recall_item_seq"):
         return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item['recall_item_seq']}"
     if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
