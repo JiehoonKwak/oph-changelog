@@ -784,6 +784,16 @@ test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter,
     claims.assertions.map((a) => a.assertion_id),
     ["wf-claims-patient-verify-30d-trap"],
   );
+  const claimsRest = await http(
+    "/api/as-of?" +
+      new URLSearchParams({
+        workflow_id: "workflow:claims_mechanics",
+        as_of: "2027-01-01",
+        setting: "patient_fee_verification_appeal",
+      }),
+  );
+  assert.equal(claimsRest.status, 200);
+  assert.deepEqual(await claimsRest.json(), claims);
 
   const clinicSafety = await call("get_workflow_as_of", {
     workflow_id: "workflow:patient_safety_kops",
@@ -792,7 +802,11 @@ test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter,
   });
   assert.deepEqual(
     clinicSafety.assertions.map((a) => a.assertion_id).sort(),
-    ["wf-safety-clinic-autonomous-only", "wf-safety-kops-ophtho-alerts"],
+    [
+      "wf-safety-autonomous-reporting-protections",
+      "wf-safety-kops-ophtho-alerts",
+      "wf-safety-small-facility-exemption",
+    ],
   );
 
   const tertiarySafety = await call("get_workflow_as_of", {
@@ -803,11 +817,34 @@ test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter,
   assert.deepEqual(
     tertiarySafety.assertions.map((a) => a.assertion_id).sort(),
     [
+      "wf-safety-autonomous-reporting-protections",
       "wf-safety-committee-personnel-hospital",
       "wf-safety-kops-ophtho-alerts",
       "wf-safety-mandatory-reporting-hospital",
     ],
   );
+
+  const generalAuto = await call("get_workflow_as_of", {
+    workflow_id: "workflow:patient_safety_kops",
+    as_of: "2027-01-01",
+    facility_tier: "종합병원",
+    setting: "autonomous_safety_reporting",
+  });
+  assert.deepEqual(
+    generalAuto.assertions.map((a) => a.assertion_id),
+    ["wf-safety-autonomous-reporting-protections"],
+  );
+  const generalAutoRest = await http(
+    "/api/as-of?" +
+      new URLSearchParams({
+        workflow_id: "workflow:patient_safety_kops",
+        as_of: "2027-01-01",
+        facility_tier: "종합병원",
+        setting: "autonomous_safety_reporting",
+      }),
+  );
+  assert.equal(generalAutoRest.status, 200);
+  assert.deepEqual(await generalAutoRest.json(), generalAuto);
 
   const legal = await call("get_workflow_as_of", {
     workflow_id: "workflow:legal_duties_consent",
@@ -820,4 +857,56 @@ test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter,
     as_of: "2027-01-01",
   });
   assert.equal(disability.assertions.length, 5);
+
+  // Assistive devices rule must be active throughout 2026 after 2026-03-25 on both MCP and REST.
+  const nov2026 = await call("get_workflow_as_of", {
+    workflow_id: "workflow:visual_disability",
+    as_of: "2026-11-01",
+    setting: "assistive_devices",
+  });
+  assert.deepEqual(
+    nov2026.assertions.map((a) => a.assertion_id),
+    ["wf-disability-assistive-devices"],
+  );
+  const nov2026Rest = await http(
+    "/api/as-of?" +
+      new URLSearchParams({
+        workflow_id: "workflow:visual_disability",
+        as_of: "2026-11-01",
+        setting: "assistive_devices",
+      }),
+  );
+  assert.equal(nov2026Rest.status, 200);
+  assert.deepEqual(await nov2026Rest.json(), nov2026);
+
+  // KOPS alert #27 must redact Jan 28, 2021 joint-release summary on known_at=2020-12-12
+  // and reveal both attachments + summary on known_at=2021-01-28.
+  const dec12 = await call("list_policy_events", {
+    known_at: "2020-12-12",
+    limit: 30,
+  });
+  const kopsBefore = dec12.events.find(
+    (e) => e.event_id === "kops-alert-2020-endophthalmitis",
+  );
+  assert.ok(kopsBefore);
+  assert.equal(kopsBefore.before_vs_after_ko, null);
+  assert.ok(kopsBefore.gap_flags.includes("summary_redacted_for_known_at"));
+  assert.deepEqual(
+    kopsBefore.artifacts.map((a) => a.artifact_id),
+    ["kops-alert-480-pdf"],
+  );
+
+  const jan28 = await call("list_policy_events", {
+    known_at: "2021-01-28",
+    limit: 30,
+  });
+  const kopsAfter = jan28.events.find(
+    (e) => e.event_id === "kops-alert-2020-endophthalmitis",
+  );
+  assert.ok(kopsAfter);
+  assert.match(kopsAfter.before_vs_after_ko ?? "", /136건/);
+  assert.deepEqual(
+    kopsAfter.artifacts.map((a) => a.artifact_id).sort(),
+    ["kops-alert-480-joint-2021-pdf", "kops-alert-480-pdf"],
+  );
 });

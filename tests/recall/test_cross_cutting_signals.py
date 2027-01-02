@@ -1741,3 +1741,26 @@ def test_kops_safety_alerts_data_attr_pagination_and_malformed_fail_closed(
     assert r_bad["receipt"]["sources"]["kops_safety_alerts"]["status"] == "coverage_gap"
     saved = json.loads(state_file.read_text(encoding="utf-8"))
     assert saved["sources"]["kops_safety_alerts"]["last_success_at"] == seed_ts
+
+    # Script-advertised totalPage=3 must reject an empty intermediate page 2
+    # even when page 2 carries the KOPS empty-list placeholder and no visible nav controls exist.
+    page1_three = page1.replace("Number('2')", "Number('3')")
+    empty_mid = (
+        '<html><body><div class="tbl_list"><table><tbody>'
+        '<tr><td colspan="4">등록된 데이터가 존재하지 않습니다.</td></tr>'
+        '</tbody></table></div><script>var totalPage = Number(\'3\');</script></body></html>'
+    )
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: page1_three if dict(parse_qsl(urlsplit(url).query)).get("page", "1") == "1" else empty_mid,
+    )
+    r_conflict = signals.fetch_signals(
+        only={"kops_safety_alerts"},
+        since=date(2015, 1, 1),
+        state_path=state_file,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert r_conflict["receipt"]["sources"]["kops_safety_alerts"]["status"] == "coverage_gap"
+    saved_after = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved_after["sources"]["kops_safety_alerts"]["last_success_at"] == seed_ts

@@ -719,11 +719,13 @@ try {
         assert.match(txt, /과태료 최대 3,000,000원/, "Mandatory safety reporting fine must render as 과태료");
         assert.match(txt, /과태료 최대 1,000,000원/, "Committee/staffing fine must render as 과태료");
         await page.selectOption("#tier-filter", "의원");
-        assert(await visible("#wf-safety-clinic-autonomous-only"));
+        assert(await visible("#wf-safety-small-facility-exemption"));
+        assert(await visible("#wf-safety-autonomous-reporting-protections"));
         assert(!(await visible("#wf-safety-mandatory-reporting-hospital")));
         await page.selectOption("#tier-filter", "상급종합");
         assert(await visible("#wf-safety-mandatory-reporting-hospital"));
-        assert(!(await visible("#wf-safety-clinic-autonomous-only")));
+        assert(await visible("#wf-safety-autonomous-reporting-protections"));
+        assert(!(await visible("#wf-safety-small-facility-exemption")));
         await page.selectOption("#tier-filter", "");
         await page.locator("a.note:visible").first().click();
         assert(await visible("#references li:target"));
