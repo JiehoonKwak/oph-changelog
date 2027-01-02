@@ -178,6 +178,7 @@ class PolicyEvent(Record):
         "pivotal_trial",
         "observational_study",
         "financial_regulatory_policy",
+        "patient_safety_alert",
     ]
     notice_number: Annotated[str, Field(pattern=r"^\d{4}-\d+$")] | None = None
     proposal_notice_number: Text | None = None

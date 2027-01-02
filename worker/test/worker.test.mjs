@@ -772,3 +772,52 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
   assert.ok(notice239After);
   assert.equal(notice239After.effective_to, "2026-12-31");
 });
+
+test("Cross-cutting workflows serve claims 30d trap, patient safety tier filter, legal duties, and visual disability", async () => {
+  const claims = await call("get_workflow_as_of", {
+    workflow_id: "workflow:claims_mechanics",
+    as_of: "2027-01-01",
+    setting: "patient_fee_verification_appeal",
+  });
+  assert.equal(claims.status, "ok");
+  assert.deepEqual(
+    claims.assertions.map((a) => a.assertion_id),
+    ["wf-claims-patient-verify-30d-trap"],
+  );
+
+  const clinicSafety = await call("get_workflow_as_of", {
+    workflow_id: "workflow:patient_safety_kops",
+    as_of: "2027-01-01",
+    facility_tier: "의원",
+  });
+  assert.deepEqual(
+    clinicSafety.assertions.map((a) => a.assertion_id).sort(),
+    ["wf-safety-clinic-autonomous-only", "wf-safety-kops-ophtho-alerts"],
+  );
+
+  const tertiarySafety = await call("get_workflow_as_of", {
+    workflow_id: "workflow:patient_safety_kops",
+    as_of: "2027-01-01",
+    facility_tier: "상급종합",
+  });
+  assert.deepEqual(
+    tertiarySafety.assertions.map((a) => a.assertion_id).sort(),
+    [
+      "wf-safety-committee-personnel-hospital",
+      "wf-safety-kops-ophtho-alerts",
+      "wf-safety-mandatory-reporting-hospital",
+    ],
+  );
+
+  const legal = await call("get_workflow_as_of", {
+    workflow_id: "workflow:legal_duties_consent",
+    as_of: "2027-01-01",
+  });
+  assert.equal(legal.assertions.length, 5);
+
+  const disability = await call("get_workflow_as_of", {
+    workflow_id: "workflow:visual_disability",
+    as_of: "2027-01-01",
+  });
+  assert.equal(disability.assertions.length, 5);
+});

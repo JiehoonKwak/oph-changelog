@@ -699,6 +699,42 @@ try {
         await page.locator("a.note:visible").first().click();
         assert(await visible("#references li:target"));
         await fit();
+      } else if (path === "/workflows/claims-mechanics/") {
+        const txt = await page.locator("body").innerText();
+        assert.match(txt, /30일/, "Claims workflow must display 30-day patient verification appeal deadline");
+        assert.match(txt, /MT031.*MT060|MT060/, "Claims workflow must display cataract DRG specific-entry codes");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path === "/workflows/legal-duties-consent/") {
+        const txt = await page.locator("body").innerText();
+        assert.match(txt, /과태료 최대 3,000,000원/, "Art. 24-2 consent fine must render as administrative 과태료");
+        assert.match(txt, /2010두27639/, "Legal workflow must include arbitrary non-covered en banc ruling");
+        assert.match(txt, /0\.06 이하/, "Legal workflow must include ophthalmology auto-open threshold");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path === "/workflows/patient-safety-kops/") {
+        const txt = await page.locator("body").innerText();
+        assert.match(txt, /과태료 최대 3,000,000원/, "Mandatory safety reporting fine must render as 과태료");
+        assert.match(txt, /과태료 최대 1,000,000원/, "Committee/staffing fine must render as 과태료");
+        await page.selectOption("#tier-filter", "의원");
+        assert(await visible("#wf-safety-clinic-autonomous-only"));
+        assert(!(await visible("#wf-safety-mandatory-reporting-hospital")));
+        await page.selectOption("#tier-filter", "상급종합");
+        assert(await visible("#wf-safety-mandatory-reporting-hospital"));
+        assert(!(await visible("#wf-safety-clinic-autonomous-only")));
+        await page.selectOption("#tier-filter", "");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path === "/workflows/visual-disability/") {
+        const txt = await page.locator("body").innerText();
+        assert.match(txt, /0\.04 이하/, "Visual disability workflow must render pension threshold 0.04");
+        assert.match(txt, /730,000원|73만원/, "Visual disability workflow must render 2026 ocular prosthesis cap");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
       } else if (path.startsWith("/workflows/")) {
         const note = page.locator("a.note:visible").first();
         if (await note.count()) {

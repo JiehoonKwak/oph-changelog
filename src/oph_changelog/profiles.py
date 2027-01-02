@@ -166,6 +166,8 @@ class BoardAdapterSpec:
     empty_row_skip_without_link: bool = False
     has_date: bool = True
     rollup_board: bool = False
+    id_attr: str | None = None
+    detail_url_template: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.extra_params, MappingProxyType):
@@ -188,7 +190,7 @@ STATUTE_SPECS: tuple[StatuteSpec, ...] = (
         (
             "workflow:records_release",
             "workflow:noncovered_reporting",
-            "workflow:patient_safety_consent",
+            "workflow:legal_duties_consent",
         ),
     ),
     StatuteSpec(
@@ -201,7 +203,11 @@ STATUTE_SPECS: tuple[StatuteSpec, ...] = (
         "의료법 시행령",
         "004482",
         ("보건복지부",),
-        ("workflow:records_release", "workflow:noncovered_reporting"),
+        (
+            "workflow:records_release",
+            "workflow:noncovered_reporting",
+            "workflow:legal_duties_consent",
+        ),
     ),
     StatuteSpec(
         "보험업법",
@@ -228,16 +234,34 @@ STATUTE_SPECS: tuple[StatuteSpec, ...] = (
         ("workflow:claims_mechanics", "workflow:noncovered_reporting"),
     ),
     StatuteSpec(
+        "국민건강보험법 시행규칙",
+        "006696",
+        ("보건복지부",),
+        ("workflow:claims_mechanics", "workflow:visual_disability"),
+    ),
+    StatuteSpec(
         "환자안전법",
         "012242",
         ("보건복지부",),
-        ("workflow:patient_safety_consent",),
+        ("workflow:patient_safety_kops",),
+    ),
+    StatuteSpec(
+        "환자안전법 시행령",
+        "012578",
+        ("보건복지부",),
+        ("workflow:patient_safety_kops",),
+    ),
+    StatuteSpec(
+        "환자안전법 시행규칙",
+        "012635",
+        ("보건복지부",),
+        ("workflow:patient_safety_kops",),
     ),
     StatuteSpec(
         "의료기기법",
         "009514",
         ("식품의약품안전처",),
-        ("workflow:patient_safety_consent",),
+        ("workflow:patient_safety_kops",),
     ),
     StatuteSpec(
         "약사법",
@@ -258,15 +282,30 @@ STATUTE_SPECS: tuple[StatuteSpec, ...] = (
         ("workflow:visual_disability",),
     ),
     StatuteSpec(
+        "장애인복지법 시행규칙",
+        "007972",
+        ("보건복지부",),
+        ("workflow:visual_disability", "workflow:legal_duties_consent"),
+    ),
+    StatuteSpec(
         "의료사고 피해구제 및 의료분쟁 조정 등에 관한 법률",
         "011374",
         ("보건복지부",),
-        ("workflow:patient_safety_consent",),
+        ("workflow:legal_duties_consent",),
+    ),
+    StatuteSpec(
+        "의료사고 피해구제 및 의료분쟁 조정 등에 관한 법률 시행령",
+        "011585",
+        ("보건복지부",),
+        ("workflow:legal_duties_consent",),
     ),
 )
 
 ADMIN_RULE_SPECS: tuple[AdminRuleSpec, ...] = (
     AdminRuleSpec("요양급여", ("보건복지부",), ("workflow:claims_mechanics",)),
+    AdminRuleSpec(
+        "심사·지급업무 처리기준", ("보건복지부",), ("workflow:claims_mechanics",)
+    ),
     AdminRuleSpec("안과", ("보건복지부", "식품의약품안전처"), ()),
     AdminRuleSpec("비급여 진료비용", ("보건복지부",), ("workflow:noncovered_reporting",)),
     AdminRuleSpec(
@@ -275,6 +314,8 @@ ADMIN_RULE_SPECS: tuple[AdminRuleSpec, ...] = (
         ("workflow:noncovered_reporting", "workflow:claims_mechanics"),
     ),
     AdminRuleSpec("장애정도판정", ("보건복지부",), ("workflow:visual_disability",)),
+    AdminRuleSpec("장애정도심사규정", ("보건복지부",), ("workflow:visual_disability",)),
+    AdminRuleSpec("장애인보조기기", ("보건복지부",), ("workflow:visual_disability",)),
     AdminRuleSpec(
         "보험업감독규정",
         ("금융위원회",),
@@ -345,6 +386,18 @@ BOARD_ADAPTERS: Mapping[str, BoardAdapterSpec] = MappingProxyType(
             link_selector="td.col-tit a[href], td:nth-child(2) a[href]",
             id_regex=r"brdBltNo=(\d+)",
             has_date=False,
+        ),
+        "kops_safety_alerts": BoardAdapterSpec(
+            source_id="kops_safety_alerts",
+            list_url="https://www.kops.or.kr/portal/aam/atent/atentAlarmCntrmsrList.do",
+            page_param="page",
+            container_selector=".tbl_list",
+            row_selector=".tbl_list table tbody tr",
+            link_selector="td.txt_info a.fnMoveDetail",
+            id_regex=r"atentAlarmNo=(\d+)",
+            has_date=True,
+            id_attr="data-atentalarmno",
+            detail_url_template="https://www.kops.or.kr/portal/aam/atent/atentAlarmCntrmsrDetail.do?atentAlarmNo={id}",
         ),
     }
 )
@@ -560,22 +613,22 @@ CROSS_CUTTING_PROFILES: tuple[CrossCuttingProfile, ...] = (
         issuers=("보건복지부", "건강보험심사평가원"),
     ),
     CrossCuttingProfile(
-        workflow_id="workflow:patient_safety_consent",
-        name_ko="환자안전·설명의무·수술동의서·의료분쟁",
+        workflow_id="workflow:legal_duties_consent",
+        name_ko="설명의무·임의비급여·입원필요성·의료분쟁조정",
         sources=("law_statute_api", "law_prec_api", "scourt_major_rulings"),
         required_terms=(
-            "환자안전법",
             "설명의무",
             "수술동의서",
             "수술 동의서",
+            "임의비급여",
+            "입원 필요성",
+            "입원치료",
             "의료사고 피해구제",
             "의료분쟁 조정",
-            "의료사고",
-            "불가항력 의료사고",
-            "의료기기법",
+            "의료분쟁조정",
+            "조정절차 자동개시",
         ),
         context_terms=(
-            "환자안전",
             "설명",
             "동의",
             "의료사고",
@@ -585,7 +638,62 @@ CROSS_CUTTING_PROFILES: tuple[CrossCuttingProfile, ...] = (
             "손해배상",
             "시행",
             "개정",
+            "비급여",
+            "입원",
+        ),
+        exclude_terms=(
+            "교통사고",
+            "음주운전",
+            "산업재해",
+            "채용",
+        ),
+        instruments=(
+            "의료법",
+            "의료법 시행령",
+            "의료사고 피해구제 및 의료분쟁 조정 등에 관한 법률",
+            "의료사고 피해구제 및 의료분쟁 조정 등에 관한 법률 시행령",
+        ),
+        issuers=("보건복지부", "대법원"),
+    ),
+    CrossCuttingProfile(
+        workflow_id="workflow:patient_safety_kops",
+        name_ko="환자안전법 보고·전담인력·KOPS 주의경보",
+        sources=(
+            "law_statute_api",
+            "kops_safety_alerts",
+            "mfds_safety_api",
+            "mfds_device_recall_api",
+        ),
+        required_terms=(
+            "환자안전법",
+            "환자안전사고",
+            "환자안전위원회",
+            "전담인력",
+            "의무보고",
+            "자율보고",
+            "주의경보",
+            "수술 부위",
+            "다른 부위 수술",
+            "안전 체크리스트",
+            "타임아웃",
+            "안내염",
+            "인공수정체",
+            "포도막염",
+        ),
+        context_terms=(
+            "환자안전",
+            "보고",
+            "수술",
+            "시술",
+            "의약품",
             "의료기기",
+            "투여",
+            "표시",
+            "확인",
+            "시행",
+            "개정",
+            "안과",
+            "안구",
         ),
         exclude_terms=(
             "교통사고",
@@ -595,11 +703,11 @@ CROSS_CUTTING_PROFILES: tuple[CrossCuttingProfile, ...] = (
         ),
         instruments=(
             "환자안전법",
-            "의료법",
+            "환자안전법 시행령",
+            "환자안전법 시행규칙",
             "의료기기법",
-            "의료사고 피해구제 및 의료분쟁 조정 등에 관한 법률",
         ),
-        issuers=("보건복지부", "식품의약품안전처", "대법원"),
+        issuers=("보건복지부", "의료기관평가인증원", "식품의약품안전처"),
     ),
     CrossCuttingProfile(
         workflow_id="workflow:visual_disability",
@@ -689,6 +797,8 @@ def _serialize_registry() -> dict[str, Any]:
                 "empty_row_skip_without_link": v.empty_row_skip_without_link,
                 "has_date": v.has_date,
                 "rollup_board": v.rollup_board,
+                "id_attr": v.id_attr,
+                "detail_url_template": v.detail_url_template,
             }
             for k, v in sorted(BOARD_ADAPTERS.items())
         },
