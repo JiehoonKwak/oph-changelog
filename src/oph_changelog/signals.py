@@ -12,8 +12,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import urllib.parse
+import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -155,6 +157,9 @@ DEFAULT_MAX_PAGES = 10
 RECEIPT_SCHEMA_VERSION = 1
 KST = ZoneInfo("Asia/Seoul")
 NHIS_COPAY_NOTICES_URL = "https://www.nhis.or.kr/nhis/together/wbhaea01000m01.do"
+NECA_NHTA_REPORTS_URL = (
+    "https://hta.neca.re.kr/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpList.do"
+)
 
 
 SOURCE_REGISTRY: dict[str, SourceSpec] = {
@@ -329,11 +334,11 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         "neca_nhta",
         "NECA 신의료기술·혁신의료기술 평가결과",
         "kr_device_hta",
-        "https://nhta.neca.re.kr/nhta/notice/nhtaU0401L.ecg?boardno=all",
+        NECA_NHTA_REPORTS_URL,
         "proprietary_metadata_only",
         True,
         None,
-        "AI 안저 SaMD·소아근시 DTx·신장비 합법 비급여 vs 임의비급여 경계",
+        "AI 안저 SaMD·소아근시 DTx·신장비 합법 비급여 vs 임의비급여 경계 (hta.neca.re.kr 이관 주소; 직접 HTTP 400 시 공인 브라우저 agent-browser 사용, 미설치/오류 시 선택 실패 보고)",
         required=False,
     ),
     "mfds_devices": SourceSpec(
@@ -537,6 +542,91 @@ class _HttpFailure(RuntimeError):
         self.body = body
 
 
+def _fetch_bytes_agent_browser(
+    url: str, *, agent_browser: str, timeout: float = 20.0
+) -> bytes:
+    """Fetch a public HTTPS page via authorized headless agent-browser when curl gets WAF 400."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise _HttpFailure(1, 0, "")
+    expected_host = parsed.hostname.lower()
+    session = f"oph-neca-{uuid.uuid4().hex[:12]}"
+    cmd_timeout = max(float(timeout), 1.0)
+    try:
+        opened = subprocess.run(
+            [agent_browser, "--session", session, "open", url],
+            capture_output=True,
+            text=True,
+            timeout=cmd_timeout,
+            check=False,
+        )
+        if opened.returncode != 0:
+            raise _HttpFailure(56, 0, "")
+        evaluated = subprocess.run(
+            [
+                agent_browser,
+                "--session",
+                session,
+                "eval",
+                (
+                    "JSON.stringify({url: location.href, "
+                    "status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? null, "
+                    "html: document.documentElement.outerHTML})"
+                ),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=cmd_timeout,
+            check=False,
+        )
+        if evaluated.returncode != 0:
+            raise _HttpFailure(56, 0, "")
+    except subprocess.TimeoutExpired:
+        raise _HttpFailure(28, 0, "") from None
+    except OSError:
+        raise _HttpFailure(56, 0, "") from None
+    finally:
+        try:
+            subprocess.run(
+                [agent_browser, "--session", session, "close"],
+                capture_output=True,
+                timeout=10.0,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    try:
+        envelope = json.loads(evaluated.stdout)
+        if not isinstance(envelope, dict) or not envelope.get("success"):
+            raise _HttpFailure(56, 0, "")
+        data_obj = envelope.get("data")
+        if not isinstance(data_obj, dict):
+            raise _HttpFailure(56, 0, "")
+        raw_result = data_obj.get("result")
+        payload = json.loads(raw_result) if isinstance(raw_result, str) else raw_result
+        if not isinstance(payload, dict):
+            raise _HttpFailure(56, 0, "")
+    except (json.JSONDecodeError, TypeError):
+        raise _HttpFailure(56, 0, "") from None
+
+    final_url = str(payload.get("url") or "")
+    final_parsed = urllib.parse.urlsplit(final_url)
+    if (
+        final_parsed.scheme.lower() != "https"
+        or (final_parsed.hostname or "").lower() != expected_host
+    ):
+        raise _HttpFailure(1, 0, "")
+    nav_status = payload.get("status")
+    if isinstance(nav_status, int) and not isinstance(nav_status, bool) and nav_status >= 400:
+        raise _HttpFailure(22, nav_status, "")
+    html = payload.get("html")
+    if not isinstance(html, str) or not html.strip():
+        raise _HttpFailure(56, 0, "")
+    return html.encode("utf-8")
+
+
 def fetch_bytes(
     url: str,
     *,
@@ -580,8 +670,21 @@ def fetch_bytes(
     )
     body, _, status = proc.stdout.rpartition(b"\n")
     if proc.returncode:
+        status_code = int(status or 0)
+        parsed = urllib.parse.urlsplit(url)
+        if (
+            post_json is None
+            and referer is None
+            and status_code == 400
+            and parsed.scheme == "https"
+            and (parsed.hostname or "").lower() == "hta.neca.re.kr"
+            and (agent_browser := shutil.which("agent-browser"))
+        ):
+            return _fetch_bytes_agent_browser(
+                url, agent_browser=agent_browser, timeout=timeout
+            )
         raise _HttpFailure(
-            proc.returncode, int(status or 0), body.decode(errors="replace")
+            proc.returncode, status_code, body.decode(errors="replace")
         )
     return body
 
@@ -2198,6 +2301,398 @@ def _fetch_nhis_copay(
     return out
 
 
+_NECA_HTA_ID_RE = re.compile(r"\bHTA-\d{4}-\d+\b", re.IGNORECASE)
+_NECA_EXACT_DATE_RE = re.compile(r"^\s*20\d{2}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{1,2}\s*$")
+_NECA_REPORT_PATH_PREFIX = "/publicationservice/pblcnmdltchevl/"
+_NECA_DETAIL_PATH = "/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpDetail.do"
+_NECA_GOTO_DETAIL_RE = re.compile(
+    r"\bgoToDetail\(\s*(?:['\"]([A-Za-z0-9_-]+)['\"]|(\d+))\s*\)"
+)
+_NECA_DOWNLOAD_FN_RE = re.compile(r"\bdownloadFile\s*\(")
+_NECA_DOWNLOAD_EXTS: tuple[str, ...] = (
+    ".pdf",
+    ".hwp",
+    ".hwpx",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".zip",
+)
+_NECA_HARD_BLOCK_MARKERS: tuple[str, ...] = (
+    "access denied",
+    "request blocked",
+    "400 bad request",
+    "403 forbidden",
+    "404 not found",
+    "503 service unavailable",
+    "service unavailable",
+    "page not found",
+    "error 404",
+    "http 404",
+    "웹방화벽",
+    "접근이 차단",
+    "접근이 거부",
+    "페이지를 찾을 수 없",
+    "요청하신 페이지",
+)
+_NECA_MAINTENANCE_MARKERS: tuple[str, ...] = (
+    "서비스 점검",
+    "시스템 점검",
+)
+
+
+def _is_neca_download_link(anchor: Any, path_low: str) -> bool:
+    if anchor.has_attr("download"):
+        return True
+    if any(tok in path_low for tok in ("download", "filedown", "attach", "fileview")):
+        return True
+    return path_low.endswith(_NECA_DOWNLOAD_EXTS)
+
+
+def _classify_neca_anchor(
+    anchor: Any, *, base_url: str, listing_host: str, listing_path: str
+) -> tuple[str, str | None, bool]:
+    """Classify an anchor on a NECA listing page.
+
+    Returns `(kind, canonical_url, in_report_path)` where `kind` is one of:
+    `report_detail`, `download`, `unrelated_announcement`, `root_link`, `self`, `broken`, `other`.
+    """
+    raw_href = anchor.get("href")
+    href_str = str(raw_href).strip() if raw_href is not None else ""
+    low_href = href_str.lower()
+    onclick_str = str(anchor.get("onclick") or "")
+    if (
+        not href_str
+        or href_str.startswith("#")
+        or low_href.startswith(("javascript:", "mailto:", "tel:"))
+    ):
+        if m := _NECA_GOTO_DETAIL_RE.search(onclick_str):
+            seq = m.group(1) or m.group(2)
+            detail_url = urllib.parse.urlunsplit(
+                ("https", listing_host, _NECA_DETAIL_PATH, f"pblctnSeq={seq}", "")
+            )
+            return "report_detail", detail_url, True
+        if _NECA_DOWNLOAD_FN_RE.search(onclick_str):
+            return "download", None, False
+        return "broken", None, False
+
+    resolved = urllib.parse.urljoin(base_url, href_str)
+    parsed = urllib.parse.urlsplit(resolved)
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return "other", None, False
+    host = parsed.netloc.lower()
+    path_low = parsed.path.lower()
+    in_report_path = host == listing_host and path_low.startswith(_NECA_REPORT_PATH_PREFIX)
+    path_trimmed = parsed.path.rstrip("/").lower()
+    if in_report_path and path_trimmed in {listing_path, _NECA_REPORT_PATH_PREFIX.rstrip("/")}:
+        return "self", None, True
+    if _is_neca_download_link(anchor, path_low):
+        return "download", None, in_report_path
+    if in_report_path:
+        norm_url = urllib.parse.urlunsplit(("https", host, parsed.path, parsed.query, ""))
+        return "report_detail", norm_url, True
+    if parsed.path.strip("/"):
+        return "unrelated_announcement", None, False
+    return "root_link", None, False
+
+
+def _neca_cell_text(td: Any) -> str:
+    parts = [
+        str(node).strip()
+        for node in td.find_all(string=True)
+        if node.parent is None
+        or (
+            node.parent.name not in {"script", "style"}
+            and "hiddenTitle" not in (node.parent.get("class") or [])
+        )
+    ]
+    return " ".join(" ".join(parts).split())
+
+
+def _extract_neca_row_date(tds: list[Any], detail_td: Any | None) -> date | None:
+    """Extract the publication date from row cells without letting dates in the title override it."""
+    non_title_tds = [td for td in tds if td is not detail_td] if len(tds) > 1 else tds
+    # Prefer a dedicated date-only cell (right-to-left), then any non-title cell containing a date.
+    for td in reversed(non_title_tds):
+        cell_text = _neca_cell_text(td)
+        if _NECA_EXACT_DATE_RE.match(cell_text) and (dt := _extract_first_date(cell_text)):
+            return dt
+    for td in reversed(non_title_tds):
+        cell_text = _neca_cell_text(td)
+        if dt := _extract_first_date(cell_text):
+            return dt
+    return None
+
+
+def _neca_page_url(base_url: str, page: int) -> str:
+    if page <= 1:
+        return base_url
+    parsed = urllib.parse.urlsplit(base_url)
+    params = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        if k != "pageIndex"
+    ]
+    params.append(("pageIndex", str(page)))
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(params), "")
+    )
+
+
+def _has_neca_page_link(soup: BeautifulSoup, next_page: int) -> bool:
+    fn_re = re.compile(rf"\bfnLinkPage\(\s*['\"]?{next_page}['\"]?\s*\)")
+    href_re = re.compile(rf"(?:^|[?&])pageIndex={next_page}(?:&|$)")
+    for el in soup.find_all(["button", "a"]):
+        if fn_re.search(str(el.get("onclick") or "")):
+            return True
+        href = str(el.get("href") or "")
+        if href and href_re.search(href):
+            return True
+    return False
+
+
+def _fetch_neca_nhta(
+    url: str,
+    since: date,
+    timeout: float,
+    *,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    """Single-pass row-level validation and extraction for NECA HTA report listings.
+
+    Validation and extraction share the same per-row contract: a row is accepted only when it has both
+    a parseable publication date (outside the title cell) and a usable detail link under
+    /publicationservice/pblcnmdltchevl/ (either direct href or live NECA goToDetail('<seq>'),
+    excluding listing, directory, and download/file links).
+    Recognized HTA rows, unlinked table/chrome maintenance banners, or dated interactive/download-only
+    rows without an extractable detail link fail closed as a coverage_gap so the checkpoint watermark
+    never advances over unreadable content, while linked unrelated announcement notices remain excluded.
+    """
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "page_links"
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+
+    listing_parsed = urllib.parse.urlsplit(url)
+    listing_host = listing_parsed.netloc.lower()
+    listing_path = listing_parsed.path.rstrip("/").lower()
+    limit_pages = max(1, max_pages)
+
+    recognized_rows = 0
+    malformed_report_rows = 0
+    seen_recognized_urls: set[str] = set()
+    seen_emitted_urls: set[str] = set()
+    oldest_seen: date | None = None
+    stopped_cleanly = False
+    empty_page = False
+    stalled_page: int | None = None
+    out: list[dict[str, Any]] = []
+
+    for page in range(1, limit_pages + 1):
+        page_url = _neca_page_url(url, page)
+        html = _http_get(page_url, timeout=timeout)
+        meta.pages_fetched += 1
+        soup = BeautifulSoup(html, "html.parser")
+
+        # Hard HTTP/WAF error banners fail closed anywhere in visible document text.
+        # Maintenance phrases fail closed everywhere EXCEPT inside a linked unrelated
+        # announcement anchor (e.g. /alarmservice/noticeView.do) within a table row, so an
+        # unlinked inline maintenance banner inside <table> (or <caption>/<th>) fails closed
+        # while mixed-board announcement rows remain cleanly excluded.
+        table_unrelated_anchor_ids: set[int] = set()
+        for a in soup.select("table tr td a"):
+            kind, _detail_url, _in_report = _classify_neca_anchor(
+                a,
+                base_url=page_url,
+                listing_host=listing_host,
+                listing_path=listing_path,
+            )
+            if kind == "unrelated_announcement":
+                table_unrelated_anchor_ids.add(id(a))
+
+        doc_parts: list[str] = []
+        maint_parts: list[str] = []
+        for node in soup.find_all(string=True):
+            parent = node.parent
+            if parent is not None and parent.name in {"script", "style"}:
+                continue
+            text = str(node).strip()
+            if not text:
+                continue
+            doc_parts.append(text)
+            anchor = (
+                parent
+                if parent is not None and parent.name == "a"
+                else (parent.find_parent("a") if parent is not None else None)
+            )
+            if anchor is not None and id(anchor) in table_unrelated_anchor_ids:
+                continue
+            maint_parts.append(text)
+
+        doc_text = " ".join(" ".join(doc_parts).split()).lower()
+        maint_text = " ".join(" ".join(maint_parts).split()).lower()
+        if any(marker in doc_text for marker in _NECA_HARD_BLOCK_MARKERS) or any(
+            marker in maint_text for marker in _NECA_MAINTENANCE_MARKERS
+        ):
+            meta.rows_scanned = recognized_rows
+            meta.coverage_complete = False
+            meta.coverage_gap = "neca_nhta returned HTTP 200 block, error, or maintenance page"
+            return []
+
+        page_recognized = 0
+        page_malformed = 0
+        page_new_recognized = 0
+        page_oldest: date | None = None
+
+        for tr in soup.select("table tr"):
+            if tr.find("tr") is not None:
+                continue
+            tds = tr.find_all("td", recursive=False)
+            if not tds:
+                continue
+
+            row_text = " ".join(tr.get_text(" ", strip=True).split())
+            hta_match = _NECA_HTA_ID_RE.search(row_text)
+            has_hta_id = hta_match is not None
+
+            qualifying_links: list[tuple[str, str, Any]] = []
+            unrelated_page_anchor_ids: set[int] = set()
+            download_anchor_ids: set[int] = set()
+            has_report_path_link = False
+            has_download_link = False
+            has_broken_link = False
+
+            for a in tr.find_all("a"):
+                kind, canonical_url, in_report_path = _classify_neca_anchor(
+                    a,
+                    base_url=page_url,
+                    listing_host=listing_host,
+                    listing_path=listing_path,
+                )
+                if kind == "report_detail" and canonical_url:
+                    has_report_path_link = True
+                    title = _clean_board_title(a.get_text(" ", strip=True))
+                    if len(title) >= 2:
+                        qualifying_links.append((canonical_url, title, a.find_parent("td")))
+                elif kind == "download":
+                    has_download_link = True
+                    download_anchor_ids.add(id(a))
+                    if in_report_path:
+                        has_report_path_link = True
+                elif kind == "broken":
+                    has_broken_link = True
+                elif kind == "unrelated_announcement":
+                    unrelated_page_anchor_ids.add(id(a))
+
+            ignored_onclick_ids = unrelated_page_anchor_ids | download_anchor_ids
+            has_report_interactive_trigger = (
+                tr.has_attr("onclick")
+                or tr.find("button") is not None
+                or any(
+                    id(el) not in ignored_onclick_ids
+                    for el in tr.find_all(attrs={"onclick": True})
+                )
+            )
+
+            if qualifying_links:
+                qualifying_links.sort(key=lambda item: -len(item[1]))
+                detail_url, title, detail_td = qualifying_links[0]
+                row_date = _extract_neca_row_date(tds, detail_td)
+                if row_date is None:
+                    page_malformed += 1
+                    continue
+                page_recognized += 1
+                if detail_url not in seen_recognized_urls:
+                    seen_recognized_urls.add(detail_url)
+                    page_new_recognized += 1
+                _record_date_bounds(meta, row_date)
+                if page_oldest is None or row_date < page_oldest:
+                    page_oldest = row_date
+                if oldest_seen is None or row_date < oldest_seen:
+                    oldest_seen = row_date
+                if row_date < since or detail_url in seen_emitted_urls:
+                    continue
+                hits = _matches(f"{title} {row_text}", OPHTHO_KO_KEYWORDS)
+                if not hits:
+                    continue
+                seen_emitted_urls.add(detail_url)
+                item: dict[str, Any] = {
+                    "source_id": "neca_nhta",
+                    "title": title[:200],
+                    "url": detail_url,
+                    "published_at": row_date.isoformat(),
+                    "matched_keywords": hits[:5],
+                }
+                if hta_match is not None:
+                    item["report_no"] = hta_match.group(0).upper()
+                out.append(item)
+            else:
+                row_date = _extract_neca_row_date(tds, None)
+                if (
+                    has_hta_id
+                    or has_report_path_link
+                    or (
+                        row_date is not None
+                        and (
+                            has_report_interactive_trigger
+                            or has_broken_link
+                            or (has_download_link and not unrelated_page_anchor_ids)
+                        )
+                    )
+                ):
+                    page_malformed += 1
+
+        recognized_rows += page_recognized
+        malformed_report_rows += page_malformed
+        if page_malformed:
+            break
+        if page_recognized == 0:
+            empty_page = True
+            break
+        if page > 1 and page_new_recognized == 0:
+            if page_oldest is None or page_oldest >= since:
+                stalled_page = page
+            else:
+                stopped_cleanly = True
+            break
+        if page_oldest is not None and page_oldest < since:
+            stopped_cleanly = True
+            break
+        if not _has_neca_page_link(soup, page + 1):
+            stopped_cleanly = True
+            break
+
+    meta.rows_scanned = recognized_rows
+    if malformed_report_rows:
+        meta.coverage_complete = False
+        meta.coverage_gap = (
+            f"neca_nhta had {malformed_report_rows} recognized report row(s) with unextractable "
+            "link, title, or date"
+        )
+    elif empty_page or recognized_rows == 0:
+        meta.coverage_complete = False
+        meta.coverage_gap = (
+            "neca_nhta returned 0 recognized report rows (changed markup, unrelated board, or blocked response)"
+        )
+    elif stalled_page is not None:
+        meta.coverage_complete = False
+        meta.coverage_gap = (
+            f"neca_nhta pagination stalled on page {stalled_page} before reaching cutoff "
+            f"{since.isoformat()}"
+        )
+    elif not stopped_cleanly and oldest_seen is not None and oldest_seen >= since:
+        meta.coverage_complete = False
+        meta.coverage_gap = (
+            f"neca_nhta hit max_pages={limit_pages} before reaching cutoff "
+            f"{since.isoformat()} (oldest_seen={oldest_seen.isoformat()})"
+        )
+    return out
+
+
 def _fetch_one_source(
     sid: str,
     spec: SourceSpec,
@@ -2290,6 +2785,10 @@ def _fetch_one_source(
             )
         elif sid == "nhis_copay":
             items = _fetch_nhis_copay(
+                spec.url, cutoff, timeout, max_pages=max_pages, outcome=meta
+            )
+        elif sid == "neca_nhta":
+            items = _fetch_neca_nhta(
                 spec.url, cutoff, timeout, max_pages=max_pages, outcome=meta
             )
         elif sid in {"ajcc", "uicc"}:
