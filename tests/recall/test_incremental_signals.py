@@ -402,8 +402,15 @@ def test_required_vs_optional_failure_classification_and_cli_fail_on_error(
         if "neca.re.kr" in url:
             fetched_sids.append("neca_nhta")
             if fail_mode["neca_nhta"]:
-                raise signals._HttpFailure(56, 0, "")
-            return '<a href="/nhta/1">일반 공지</a>'
+                raise signals._HttpFailure(22, 400, "")
+            return (
+                "<table><tbody><tr>"
+                "<td>HTA-2026-301</td>"
+                '<td><a href="/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpView.do?seq=301">'
+                "심장 초음파 신의료기술평가 보고서</a></td>"
+                "<td>2026-12-01</td>"
+                "</tr></tbody></table>"
+            )
         raise AssertionError(f"unexpected URL {url}")
 
     monkeypatch.setattr(signals, "_http_get", fake_get)
