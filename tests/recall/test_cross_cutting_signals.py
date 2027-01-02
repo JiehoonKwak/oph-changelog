@@ -1635,3 +1635,132 @@ def test_retry_failed_profile_invalidation_and_window_preservation(
         json.dumps(legacy_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()[:16]
     assert signals._candidate_fingerprint(legacy_item) == expected_fp
+
+
+def test_kops_safety_alerts_data_attr_pagination_and_malformed_fail_closed(
+    monkeypatch, tmp_path: Path
+):
+    page1 = (
+        '<html><body><div class="tbl_list"><table><tbody>'
+        '<tr><td>48</td>'
+        '<td class="txt_info"><a class="fnMoveDetail" data-atentalarmno="501">정확한 수술 부위 표시 및 확인 필요</a></td>'
+        '<td>2024-08-29</td></tr>'
+        '<tr><td>47</td>'
+        '<td class="txt_info"><a class="fnMoveDetail" data-atentalarmno="500">기타 일반 행정 안내</a></td>'
+        '<td>2024-06-05</td></tr>'
+        '</tbody></table></div><script>var totalPage = Number(\'2\');</script></body></html>'
+    )
+    page2 = (
+        '<html><body><div class="tbl_list"><table><tbody>'
+        '<tr><td>46</td>'
+        '<td class="txt_info"><a class="fnMoveDetail" data-atentalarmno="480">백내장 수술 후 안내염 환자안전사고 예방</a></td>'
+        '<td>2020-12-11</td></tr>'
+        '</tbody></table></div><script>var totalPage = Number(\'2\');</script></body></html>'
+    )
+
+    def fake_get(url, *, timeout=20.0, encoding="utf-8"):
+        qs = dict(parse_qsl(urlsplit(url).query))
+        page = qs.get("page", "1")
+        if page == "1":
+            return page1
+        if page == "2":
+            return page2
+        return (
+            '<html><body><div class="tbl_list"><table><tbody>'
+            '<tr><td colspan="4">등록된 데이터가 존재하지 않습니다.</td></tr>'
+            '</tbody></table></div><script>var totalPage = Number(\'2\');</script></body></html>'
+        )
+
+    monkeypatch.setattr(signals, "_http_get", fake_get)
+    r = signals.fetch_signals(
+        only={"kops_safety_alerts"},
+        since=date(2024, 1, 1),
+        max_pages=5,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert not r["errors"]
+    src = r["receipt"]["sources"]["kops_safety_alerts"]
+    assert src["status"] == "ok"
+    assert src["enumeration"]["pages_fetched"] == 2
+    assert src["enumeration"]["coverage_complete"] is True
+    assert src["enumeration"]["cursor_after"] == {"max_article_id": 501}
+    assert len(r["signals"]) == 1
+    sig = r["signals"][0]
+    assert sig["board_article_id"] == "501"
+    assert sig["url"] == (
+        "https://www.kops.or.kr/portal/aam/atent/atentAlarmCntrmsrDetail.do?atentAlarmNo=501"
+    )
+    assert "workflow:patient_safety_kops" in sig["matched_workflows"]
+
+    # Exhausting past totalPage into KOPS empty-list placeholder row completes cleanly.
+    r_full = signals.fetch_signals(
+        only={"kops_safety_alerts"},
+        since=date(2015, 1, 1),
+        max_pages=5,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert not r_full["errors"]
+    src_full = r_full["receipt"]["sources"]["kops_safety_alerts"]
+    assert src_full["status"] == "ok"
+    assert src_full["enumeration"]["coverage_complete"] is True
+    assert {s["board_article_id"] for s in r_full["signals"]} == {"501", "480"}
+
+    # Missing data-atentalarmno on an article row must fail closed without advancing watermark.
+    state_file = tmp_path / "kops_state.json"
+    seed_ts = "2026-12-28T00:00:00Z"
+    state_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "kops_safety_alerts": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": seed_ts,
+                        "last_status": "ok",
+                        "profile_registry_version": profiles.PROFILE_REGISTRY_VERSION,
+                        "cursor": {"max_article_id": 500},
+                        "seen": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_page = (
+        '<html><body><div class="tbl_list"><table><tbody>'
+        '<tr><td>49</td><td class="txt_info"><a class="fnMoveDetail">속성 누락 주의경보</a></td><td>2026-12-30</td></tr>'
+        '<tr><td>48</td><td class="txt_info"><a class="fnMoveDetail" data-atentalarmno="499">이전 안내</a></td><td>2026-12-20</td></tr>'
+        '</tbody></table></div><script>var totalPage = Number(\'1\');</script></body></html>'
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: bad_page)
+    r_bad = signals.fetch_signals(
+        only={"kops_safety_alerts"},
+        state_path=state_file,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert r_bad["receipt"]["sources"]["kops_safety_alerts"]["status"] == "coverage_gap"
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved["sources"]["kops_safety_alerts"]["last_success_at"] == seed_ts
+
+    # Script-advertised totalPage=3 must reject an empty intermediate page 2
+    # even when page 2 carries the KOPS empty-list placeholder and no visible nav controls exist.
+    page1_three = page1.replace("Number('2')", "Number('3')")
+    empty_mid = (
+        '<html><body><div class="tbl_list"><table><tbody>'
+        '<tr><td colspan="4">등록된 데이터가 존재하지 않습니다.</td></tr>'
+        '</tbody></table></div><script>var totalPage = Number(\'3\');</script></body></html>'
+    )
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: page1_three if dict(parse_qsl(urlsplit(url).query)).get("page", "1") == "1" else empty_mid,
+    )
+    r_conflict = signals.fetch_signals(
+        only={"kops_safety_alerts"},
+        since=date(2015, 1, 1),
+        state_path=state_file,
+        now=datetime(2027, 1, 2, 0, 0, tzinfo=UTC),
+    )
+    assert r_conflict["receipt"]["sources"]["kops_safety_alerts"]["status"] == "coverage_gap"
+    saved_after = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved_after["sources"]["kops_safety_alerts"]["last_success_at"] == seed_ts

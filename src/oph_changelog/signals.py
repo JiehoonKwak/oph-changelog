@@ -478,6 +478,18 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         required=True,
         freshness_source_id="kmedi_dispute",
     ),
+    "kops_safety_alerts": SourceSpec(
+        "kops_safety_alerts",
+        "환자안전 보고학습시스템(KOPS) 주의경보",
+        "kr_dispute",
+        BOARD_ADAPTERS["kops_safety_alerts"].list_url,
+        "proprietary_metadata_only",
+        True,
+        None,
+        "수술 부위 착오·안내염·포도막염·투약 오류 환자안전 주의경보; 원문 PDF는 개인 오버레이",
+        required=False,
+        freshness_source_id="kops_safety_alerts",
+    ),
     "kca_dispute": SourceSpec(
         "kca_dispute",
         "한국소비자원 분쟁조정 결정 사례",
@@ -3798,6 +3810,8 @@ _BOARD_EMPTY_MARKERS: tuple[str, ...] = (
     "조회된 결과가 없습니다",
     "조회된 데이터가 없습니다",
     "등록된 글이 없습니다",
+    "등록된 데이터가 존재하지 않습니다",
+    "데이터가 존재하지 않습니다",
     "데이터가 없습니다",
     "결과가 없습니다",
     "no data",
@@ -3903,8 +3917,13 @@ def _inspect_board_pagination(
     return visible_nums, actionable_nums, has_next_token
 
 
+_BOARD_SCRIPT_TOTAL_PAGE_RE = re.compile(
+    r"\btotalPage\s*=\s*Number\(\s*['\"]?(\d+)['\"]?\s*\)", re.IGNORECASE
+)
+
+
 def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | None:
-    """Return explicit total page count from board pagination text or controls when determinable."""
+    """Return explicit total page count from board pagination text, script, or controls when determinable."""
     doc_text = _visible_text_lower(soup)
     for pat in _BOARD_TOTAL_PAGE_RES:
         m = pat.search(doc_text)
@@ -3912,6 +3931,11 @@ def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | No
             raw = m.group(1).replace(",", "")
             if raw.isdigit() and int(raw) >= 1:
                 return int(raw)
+
+    for script in soup.find_all("script"):
+        m_script = _BOARD_SCRIPT_TOTAL_PAGE_RE.search(script.get_text())
+        if m_script and int(m_script.group(1)) >= 1:
+            return int(m_script.group(1))
 
     visible_nums, _, has_next_token = _inspect_board_pagination(soup, page_param)
     if visible_nums and not has_next_token:
@@ -4093,20 +4117,30 @@ def _fetch_board(
                 malformed_rows += 1
                 continue
             raw_href = str(a.get("href") or "").strip()
-            canonical_url = _canonicalize_board_url(
-                urllib.parse.urljoin(page_url, raw_href)
-            )
-            if (
-                not raw_href
-                or raw_href.startswith("#")
-                or raw_href.lower().startswith("javascript:")
-                or canonical_url == _canonicalize_board_url(page_url)
-            ):
-                malformed_rows += 1
-                continue
+            if board_spec.id_attr and board_spec.detail_url_template:
+                attr_id = str(a.get(board_spec.id_attr) or "").strip()
+                if not attr_id.isdigit():
+                    malformed_rows += 1
+                    continue
+                article_id: str | None = attr_id
+                canonical_url = _canonicalize_board_url(
+                    board_spec.detail_url_template.format(id=attr_id)
+                )
+            else:
+                canonical_url = _canonicalize_board_url(
+                    urllib.parse.urljoin(page_url, raw_href)
+                )
+                if (
+                    not raw_href
+                    or raw_href.startswith("#")
+                    or raw_href.lower().startswith("javascript:")
+                    or canonical_url == _canonicalize_board_url(page_url)
+                ):
+                    malformed_rows += 1
+                    continue
+                id_match = id_re.search(canonical_url) or id_re.search(raw_href)
+                article_id = id_match.group(1) if id_match else None
             meta.rows_scanned += 1
-            id_match = id_re.search(canonical_url) or id_re.search(raw_href)
-            article_id = id_match.group(1) if id_match else None
             if article_id and article_id.isdigit():
                 art_int = int(article_id)
                 if max_article_id is None or art_int > max_article_id:

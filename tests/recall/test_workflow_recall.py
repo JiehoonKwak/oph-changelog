@@ -240,3 +240,158 @@ def test_noncovered_reporting_tier_cycles_list1_vs_list2_and_managed_benefit_exc
             e["structured_payload"].get("copay_rate_pct") == 95
             for e in excluded["evidence"]
         )
+
+
+def test_claims_mechanics_deadlines_specific_entries_and_30d_trap(snapshot):
+    wf = "workflow:claims_mechanics"
+    day = date(2027, 1, 1)
+    with closing(readonly(snapshot)) as db:
+        res = workflow_as_of(db, wf, day)
+        ids = {a["assertion_id"] for a in res["assertions"]}
+        assert ids == {
+            "wf-claims-submission-and-limitations",
+            "wf-claims-ophtho-specific-entries",
+            "wf-claims-drg-vs-ffs-boundary",
+            "wf-claims-rereview-vs-appeal",
+            "wf-claims-patient-verify-30d-trap",
+        }
+        assert res["exclusions"] == []
+
+        by_id = {a["assertion_id"]: a for a in res["assertions"]}
+        entries = by_id["wf-claims-ophtho-specific-entries"]
+        for token in ("MT031", "MT060", "MT036", "MS011", "JS013", "MT072", "005", "JX999", "MX999", "MT004"):
+            assert token in entries["summary_ko"]
+        trap = by_id["wf-claims-patient-verify-30d-trap"]
+        assert "30일" in trap["summary_ko"]
+        assert any(e["structured_payload"].get("deadline_days") == 30 for e in trap["evidence"])
+
+        # DRG split billing distinguishes MT030 (>30d) from 최초입원개시일 (>6d unexpected DRG surgery).
+        drg = by_id["wf-claims-drg-vs-ffs-boundary"]
+        assert "MT030" in drg["summary_ko"]
+        assert "최초입원개시일" in drg["summary_ko"]
+        # Appeals guidance preserves Art. 87(3) justified-delay exception and Art. 20 peremptory 90d vs 1y outer limit.
+        appeals = by_id["wf-claims-rereview-vs-appeal"]
+        assert "정당한 사유" in appeals["summary_ko"]
+        assert "행정소송법 제20조" in appeals["summary_ko"]
+        assert "불변기간" in appeals["summary_ko"]
+        assert any(
+            e["evidence_id"] == "ev-claims-admin-litigation-art20"
+            for e in appeals["evidence"]
+        )
+
+        # Setting filter isolates the 30-day patient verification appeal trap cleanly.
+        verify_only = workflow_as_of(
+            db, wf, day, setting="patient_fee_verification_appeal"
+        )
+        assert [a["assertion_id"] for a in verify_only["assertions"]] == [
+            "wf-claims-patient-verify-30d-trap"
+        ]
+
+
+def test_legal_duties_consent_statute_rulings_and_auto_open(snapshot):
+    wf = "workflow:legal_duties_consent"
+    day = date(2027, 1, 1)
+    with closing(readonly(snapshot)) as db:
+        res = workflow_as_of(db, wf, day)
+        ids = {a["assertion_id"] for a in res["assertions"]}
+        assert ids == {
+            "wf-legal-statutory-consent",
+            "wf-legal-civil-consent-rulings",
+            "wf-legal-arbitrary-noncovered",
+            "wf-legal-hospitalization-necessity",
+            "wf-legal-dispute-auto-open",
+        }
+        by_id = {a["assertion_id"]: a for a in res["assertions"]}
+        consent = by_id["wf-legal-statutory-consent"]
+        assert "300만원" in consent["summary_ko"]
+        assert "제24조의2 제1항 단서" in consent["summary_ko"]
+        assert any(
+            e["structured_payload"].get("penalty_kind") == "administrative_fine"
+            and e["structured_payload"].get("penalty_max_krw") == 3_000_000
+            for e in consent["evidence"]
+        )
+        rulings = by_id["wf-legal-civil-consent-rulings"]
+        for case_no in ("94다3421", "99다10479", "2005다5867", "2012다94865", "2017다248919", "2020다218925", "2021다265010"):
+            assert case_no in rulings["summary_ko"]
+        auto_open = by_id["wf-legal-dispute-auto-open"]
+        assert "0.06" in auto_open["summary_ko"]
+        assert "5도" in auto_open["summary_ko"]
+        assert any(e["structured_payload"].get("deadline_days") == 14 for e in auto_open["evidence"])
+
+
+def test_patient_safety_kops_tier_boundaries_and_alerts(snapshot):
+    wf = "workflow:patient_safety_kops"
+    day = date(2027, 1, 1)
+    with closing(readonly(snapshot)) as db:
+        # Clinics (의원) get small-facility exemption + universal autonomous protections + KOPS alerts.
+        clinic = workflow_as_of(db, wf, day, facility_tier="의원")
+        assert {a["assertion_id"] for a in clinic["assertions"]} == {
+            "wf-safety-small-facility-exemption",
+            "wf-safety-autonomous-reporting-protections",
+            "wf-safety-kops-ophtho-alerts",
+        }
+        # Tertiary & general hospitals get mandatory duties, committee/staffing, universal autonomous protections, and alerts.
+        tertiary = workflow_as_of(db, wf, day, facility_tier="상급종합")
+        assert {a["assertion_id"] for a in tertiary["assertions"]} == {
+            "wf-safety-mandatory-reporting-hospital",
+            "wf-safety-committee-personnel-hospital",
+            "wf-safety-autonomous-reporting-protections",
+            "wf-safety-kops-ophtho-alerts",
+        }
+        gen_auto = workflow_as_of(
+            db, wf, day, facility_tier="종합병원", setting="autonomous_safety_reporting"
+        )
+        assert [a["assertion_id"] for a in gen_auto["assertions"]] == [
+            "wf-safety-autonomous-reporting-protections"
+        ]
+        # General hospitals (병원) see >=200-bed duties, <200-bed exemption, universal autonomous protections, and alerts.
+        hospital = workflow_as_of(db, wf, day, facility_tier="병원")
+        assert {a["assertion_id"] for a in hospital["assertions"]} == {
+            "wf-safety-mandatory-reporting-hospital",
+            "wf-safety-committee-personnel-hospital",
+            "wf-safety-small-facility-exemption",
+            "wf-safety-autonomous-reporting-protections",
+            "wf-safety-kops-ophtho-alerts",
+        }
+        mandatory = next(
+            a for a in tertiary["assertions"]
+            if a["assertion_id"] == "wf-safety-mandatory-reporting-hospital"
+        )
+        assert any(
+            e["structured_payload"].get("penalty_kind") == "administrative_fine"
+            and e["structured_payload"].get("penalty_max_krw") == 3_000_000
+            for e in mandatory["evidence"]
+        )
+        assert not any(
+            e["structured_payload"].get("deadline_days") is not None
+            for e in mandatory["evidence"]
+        )
+
+
+def test_visual_disability_thresholds_testing_diplopia_and_assistive_caps(snapshot):
+    wf = "workflow:visual_disability"
+    day = date(2027, 1, 1)
+    with closing(readonly(snapshot)) as db:
+        res = workflow_as_of(db, wf, day)
+        ids = {a["assertion_id"] for a in res["assertions"]}
+        assert ids == {
+            "wf-disability-va-vf-thresholds",
+            "wf-disability-6mo-and-reeval",
+            "wf-disability-testing-and-docs",
+            "wf-disability-diplopia-criteria",
+            "wf-disability-assistive-devices",
+        }
+        by_id = {a["assertion_id"]: a for a in res["assertions"]}
+        assert "0.04 이하" in by_id["wf-disability-va-vf-thresholds"]["summary_ko"]
+        assert "보행상 장애" in by_id["wf-disability-va-vf-thresholds"]["summary_ko"]
+        assert "5프리즘 디옵터" in by_id["wf-disability-diplopia-criteria"]["summary_ko"]
+        assert "73만원" in by_id["wf-disability-assistive-devices"]["summary_ko"]
+        assert "17만원" in by_id["wf-disability-assistive-devices"]["summary_ko"]
+
+        # Assistive devices rule must already be active throughout 2026 after 2026-03-25.
+        nov2026 = workflow_as_of(
+            db, wf, date(2026, 11, 1), setting="assistive_devices"
+        )
+        assert [a["assertion_id"] for a in nov2026["assertions"]] == [
+            "wf-disability-assistive-devices"
+        ]

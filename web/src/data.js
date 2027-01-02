@@ -91,6 +91,7 @@ export const eventTypes = {
   guideline_update: "진료지침",
   law_revision: "법령 개정",
   financial_regulatory_policy: "금융·보험 감독 기준",
+  patient_safety_alert: "환자안전 주의경보",
 };
 export const actorLabels = {
   insurer: "보험사",
