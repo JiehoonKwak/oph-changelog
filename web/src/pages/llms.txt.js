@@ -1,4 +1,4 @@
-import { topics } from "../data.js";
+import { topics, workflows, workflowLink } from "../data.js";
 export const GET = () =>
   new Response(
     [
@@ -8,6 +8,14 @@ export const GET = () =>
       ...topics.map(
         (t) => "- [" + t.title_ko + "](/topics/" + t.topic_id + "/)",
       ),
+      ...(workflows.length
+        ? [
+            "## 실무 기준",
+            ...workflows.map(
+              (w) => "- [" + w.title_ko + "](" + workflowLink(w) + ")",
+            ),
+          ]
+        : []),
       "## 데이터",
       "- [고임팩트 변경 피드 (Atom)](/feed.xml)",
       "- [공개 기록](/data/reference.json)",

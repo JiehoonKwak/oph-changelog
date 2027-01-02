@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import get_args
 
 from .catalog import Catalog
-from .compile_db import DB, as_of, compile_db, delta, populate, readonly
+from .compile_db import DB, as_of, compile_db, delta, populate, readonly, workflow_as_of
 from .freshness import SOURCES_PATH, check_sources
-from .models import Specialty, Tier
+from .models import Actor, Specialty, Tier
 from .personal_overlay import personal_query
 from .signals import (
     DEFAULT_MAX_PAGES,
@@ -183,6 +183,8 @@ def _parser():
         entity.add_argument("--code", help="DRG code, e.g. C05100")
         cmd.add_argument("--indication", help="Canonical disease ID")
         cmd.add_argument("--facility", choices=get_args(Tier))
+        cmd.add_argument("--actor", choices=get_args(Actor))
+        cmd.add_argument("--setting", help="Workflow setting filter")
         cmd.add_argument("--stay-days", type=int, default=1)
         cmd.add_argument("--copay", type=int, default=20)
         cmd.add_argument("--modifier", choices=["기본", "야간공휴"], default="기본")
@@ -203,14 +205,47 @@ def _filters(args):
 
 def _query(args):
     with closing(readonly(DB)) as db:
-        print(
-            json.dumps(
-                as_of(db, args.as_of, **_filters(args)), ensure_ascii=False, indent=2
+        if args.entity_id and args.entity_id.startswith("workflow:"):
+            result = workflow_as_of(
+                db,
+                args.entity_id,
+                args.as_of,
+                known_at=args.known_at,
+                actor=args.actor,
+                facility_tier=args.facility,
+                setting=args.setting,
             )
-        )
+        else:
+            if args.actor or args.setting:
+                raise ValueError(
+                    "--actor and --setting are only supported with workflow:* entities"
+                )
+            result = as_of(db, args.as_of, **_filters(args))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def _personal(args):
+    if args.entity_id and args.entity_id.startswith("workflow:"):
+        overlay = personal_query(
+            args.personal_dir, args.as_of, **(_filters(args) | {"facility": None})
+        )
+        with closing(readonly(DB)) as db:
+            result = workflow_as_of(
+                db,
+                args.entity_id,
+                args.as_of,
+                known_at=args.known_at,
+                actor=args.actor,
+                facility_tier=args.facility,
+                setting=args.setting,
+            )
+        result["notes"] = overlay["notes"]
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    if args.actor or args.setting:
+        raise ValueError(
+            "--actor and --setting are only supported with workflow:* entities"
+        )
     result = personal_query(args.personal_dir, args.as_of, **_filters(args))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

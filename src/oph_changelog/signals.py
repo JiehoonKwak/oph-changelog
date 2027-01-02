@@ -32,62 +32,25 @@ from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup, Comment
 
+from . import profiles
 from .catalog import read_hira_fee_codes
 from .parsers.hira_drg_xlsx import parse_drg_xlsx, parse_drg_zip
 from .parsers.hira_html import parse_case_index, parse_dme_case, parse_mfds_review
 from .parsers.hira_html import parse_notice as parse_hira_html_notice
 from .parsers.hira_hwp import parse_drug_zip, parse_hwp
+from .profiles import (
+    ADMIN_RULE_SPECS,
+    BOARD_ADAPTERS,
+    OPHTHO_EN_KEYWORDS,
+    OPHTHO_KO_KEYWORDS,
+    STATUTE_SPECS,
+    BoardAdapterSpec,
+    classify_candidate,
+    classify_cross_cutting,
+    match_keywords,
+)
 
 COLLECTOR_AGENT = "oph-changelog-collector/0.2"
-
-OPHTHO_KO_KEYWORDS = (
-    "안과",
-    "망막",
-    "황반",
-    "맥락막",
-    "유리체",
-    "안구내",
-    "백내장",
-    "인공수정체",
-    "수정체",
-    "콘택트렌즈",
-    "녹내장",
-    "안압",
-    "각막",
-    "결막",
-    "안구건조",
-    "사시",
-    "약시",
-    "안검하수",
-    "누낭세척",
-    "포도막",
-    "시신경",
-    "애플리버셉트",
-    "아플리버셉트",
-    "라니비주맙",
-    "파리시맙",
-    "브롤루시주맙",
-    "베바시주맙",
-    "아일리아",
-    "루센티스",
-    "바비스모",
-    "에이베리스",
-    "타플루프로스트",
-    "타프콤",
-    "타플로탄",
-    "오미데네팍",
-    "네타르수딜",
-    "로프레사",
-    "테프로투무맙",
-    "시력교정",
-    "안내염",
-    "S5070",
-    "C05100",
-    "C05101",
-    "H00",
-    "H35",
-    "H40",
-)
 
 # Names in MFDS equipment classes that need not mention the eye or specialty.
 MFDS_OPHTHO_DEVICE_TERMS = (
@@ -156,48 +119,6 @@ MFDS_OPHTHO_DEVICE_CLASSES = (
     "색각",
     "의안",
     *(name for name in MFDS_OPHTHO_DEVICE_TERMS if name != "시야계"),  # covered by 시야
-)
-
-OPHTHO_EN_KEYWORDS = (
-    "ophthalm",
-    "ocular",
-    "intravitreal",
-    "vitreous",
-    "retina",
-    "macula",
-    "choroid",
-    "glaucoma",
-    "preserflo",
-    "microshunt",
-    "hydrus",
-    "cataract",
-    "intraocular",
-    "cornea",
-    "uveitis",
-    "optic neuritis",
-    "optic neuropath",
-    "naion",
-    "eye condition",
-    "eye drops",
-    "eye ointment",
-    "eye injection",
-    "eye infection",
-    "eyewash",
-    "dry eye",
-    "vision loss",
-    "contact lens",
-    "tafluprost",
-    "omidenepag",
-    "netarsudil",
-    "aflibercept",
-    "ranibizumab",
-    "faricimab",
-    "brolucizumab",
-    "teprotumumab",
-    "pegcetacoplan",
-    "avacincaptad",
-    "eylea",
-    "vabysmo",
 )
 
 # High-signal Tier-1 PubMed query (explicitly excludes low-impact local journals such as KJO/JKOS)
@@ -378,6 +299,18 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         required=True,
         freshness_source_id="mohw",
     ),
+    "law_statute_api": SourceSpec(
+        "law_statute_api",
+        "법제처 국가법령정보 법령(법률·시행령·시행규칙) OpenAPI",
+        "kr_law",
+        "https://www.law.go.kr/DRF/lawSearch.do",
+        "copyright_exempt_kr_law",
+        False,
+        "MOLEG_OC",
+        "의료법·보험업법·국민건강보험법·환자안전법·장애인복지법 등 핵심 법령 현행·시행예정 버전 추적 (MOLEG_OC 미설정/거부 시 법령페이지 폴백 + coverage_gap 기록)",
+        required=True,
+        freshness_source_id="law_go_kr",
+    ),
     "law_admrul_api": SourceSpec(
         "law_admrul_api",
         "법제처 국가법령정보 행정규칙 OpenAPI",
@@ -497,11 +430,35 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
         required=True,
         freshness_source_id="nhis_copay",
     ),
+    "fss_press": SourceSpec(
+        "fss_press",
+        "금융감독원 보도자료(실손보험·의료자문·표준약관)",
+        "kr_dispute",
+        BOARD_ADAPTERS["fss_press"].list_url,
+        "proprietary_metadata_only",
+        True,
+        None,
+        "실손보험 의료자문 표준내부통제기준·보험업감독업무시행세칙 개정 보도자료; 원문 첨부는 개인 오버레이",
+        required=True,
+        freshness_source_id="fss_press",
+    ),
+    "fsc_press": SourceSpec(
+        "fsc_press",
+        "금융위원회 보도자료(보험업법·보험업감독규정·실손청구 전산화)",
+        "kr_dispute",
+        BOARD_ADAPTERS["fsc_press"].list_url,
+        "kogl_4_link_only",
+        True,
+        None,
+        "공공누리 제4유형 — 실손보험 개혁·청구 전산화·보험업감독규정 개정 메타데이터·링크만 공개",
+        required=True,
+        freshness_source_id="fsc_press",
+    ),
     "fss_dispute": SourceSpec(
         "fss_dispute",
         "금융감독원 실손보험 분쟁조정사례",
         "kr_dispute",
-        "https://fss.or.kr/fss/job/fncCnflCase/list.do?menuNo=200516",
+        BOARD_ADAPTERS["fss_dispute"].list_url,
         "proprietary_metadata_only",
         True,
         None,
@@ -899,15 +856,7 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    # Adjacent syllables in credentials (회계사시험), reagents/systems/timing (검사시약, 검사시스템,
-    # 검사시, 검사시에), and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
-    # Require no space before 시 so phrases like '검사 시신경' / '검사 시력교정' remain intact.
-    low = re.sub(
-        r"사\s*시험|(?:검사|조사|심사)시(?:약|스템)|(?:검사|조사|심사)시(?:에(?:는|도|서)?|의|로|와|과|까지|부터|마다)?(?=\s|$|[,.()·])|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과",
-        "",
-        text.lower(),
-    )
-    return [kw for kw in keywords if kw.lower() in low]
+    return match_keywords(text, keywords)
 
 
 def _fetch_pubmed_tier1(
@@ -1097,15 +1046,24 @@ def _parse_fda_safety_table(
         if oldest_date is None or pub_date < oldest_date:
             oldest_date = pub_date
 
-        hits = _matches(f"{title} {product_area}", OPHTHO_EN_KEYWORDS)
+        cc_match = classify_candidate(
+            "fda_medwatch",
+            title,
+            context_text=product_area,
+            ophtho_keywords=OPHTHO_EN_KEYWORDS,
+        )
+        hits = list(cc_match.matched_keywords[:5])
         row: dict[str, Any] = {
             "source_id": "fda_medwatch",
             "title": title,
             "published_at": pub_date.isoformat(),
             "url": canonical_url,
             "fda_table": table_name,
-            "matched_keywords": hits[:5],
+            "matched_keywords": hits,
         }
+        if cc_match.matched:
+            row["match_channel"] = cc_match.channel
+            row["matched_workflows"] = list(cc_match.matched_workflows)
         if entity_uuid:
             row["fda_entity_uuid"] = entity_uuid
         if product_area:
@@ -1268,7 +1226,10 @@ def _fetch_ema_medicines(
     scanned = 0
     for item in raw if isinstance(raw, list) else []:
         atc = str(item.get("atc_code_human") or "")
-        if not atc.startswith("S01"):
+        is_s01 = atc.startswith("S01")
+        title = f"{item.get('name_of_medicine', '')} ({item.get('active_substance', '')}) [{atc}]"
+        wf_ids, cc_hits = classify_cross_cutting("ema_medicines", title)
+        if not is_s01 and not wf_ids:
             continue
         scanned += 1
         updated = str(
@@ -1281,15 +1242,23 @@ def _fetch_ema_medicines(
             _record_date_bounds(meta, _extract_first_date(updated[:10]))
         if updated and updated[:10] < since_iso:
             continue
-        out.append(
-            {
-                "source_id": "ema_medicines",
-                "title": f"{item.get('name_of_medicine', '')} ({item.get('active_substance', '')}) [{atc}]",
-                "published_at": updated[:10],
-                "status": item.get("medicine_status", ""),
-                "url": item.get("medicine_url", ""),
-            }
+        channel = (
+            "both"
+            if (is_s01 and wf_ids)
+            else ("ophtho_specific" if is_s01 else "cross_cutting")
         )
+        row: dict[str, Any] = {
+            "source_id": "ema_medicines",
+            "title": title,
+            "published_at": updated[:10],
+            "status": item.get("medicine_status", ""),
+            "url": item.get("medicine_url", ""),
+            "match_channel": channel,
+            "matched_workflows": list(wf_ids),
+        }
+        if cc_hits:
+            row["matched_keywords"] = list(cc_hits[:5])
+        out.append(row)
     meta.rows_scanned = scanned
     return out
 
@@ -1315,15 +1284,17 @@ def _fetch_mfds_rss(
         desc = (item.findtext("description") or "").strip()
         pub = (item.findtext("pubDate") or "").strip()
         _record_date_bounds(meta, _extract_first_date(pub))
-        hits = _matches(f"{title} {desc}", OPHTHO_KO_KEYWORDS)
-        if hits:
+        cc_match = classify_candidate(source_id, title, context_text=desc)
+        if cc_match.matched:
             out.append(
                 {
                     "source_id": source_id,
                     "title": title,
                     "published_at": pub,
                     "url": (item.findtext("link") or "").strip(),
-                    "matched_keywords": hits[:5],
+                    "matched_keywords": list(cc_match.matched_keywords[:5]),
+                    "match_channel": cc_match.channel,
+                    "matched_workflows": list(cc_match.matched_workflows),
                 }
             )
     return out
@@ -1422,13 +1393,13 @@ def _fetch_mfds_xml(
                 if oldest_item_date is None or parsed_pub < oldest_item_date:
                     oldest_item_date = parsed_pub
             blob = " ".join((el.text or "").strip() for el in item)
-            hits = _matches(blob, OPHTHO_KO_KEYWORDS)
-            if not hits:
-                continue
             title = next(
                 ((item.findtext(t) or "").strip() for t in title_tags if item.findtext(t)),
                 blob[:120],
             )
+            cc_match = classify_candidate(source_id, title, context_text=blob)
+            if not cc_match.matched:
+                continue
             if (title, pub) in seen:
                 continue
             seen.add((title, pub))
@@ -1438,7 +1409,9 @@ def _fetch_mfds_xml(
                     "title": title,
                     "published_at": pub,
                     "url": endpoint,
-                    "matched_keywords": hits[:5],
+                    "matched_keywords": list(cc_match.matched_keywords[:5]),
+                    "match_channel": cc_match.channel,
+                    "matched_workflows": list(cc_match.matched_workflows),
                 }
             )
     except (RuntimeError, ET.ParseError):
@@ -2169,6 +2142,7 @@ def _fetch_law_prec(
                     continue
                 docket = extract_docket_number(raw_docket) or raw_docket
                 case_key = normalize_case_key(court, docket) or f"law_prec:{seq}"
+                cc_wf, _ = classify_cross_cutting("law_prec_api", title)
                 candidate = {
                     "source_id": "law_prec_api",
                     "case_key": case_key,
@@ -2180,6 +2154,8 @@ def _fetch_law_prec(
                     "published_at": decided.isoformat(),
                     "url": f"https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq={seq}",
                     "matched_keywords": [term],
+                    "match_channel": "both" if cc_wf else "ophtho_specific",
+                    "matched_workflows": list(cc_wf),
                 }
                 term_records.setdefault(case_key, candidate)
                 existing = by_key.get(case_key)
@@ -2358,6 +2334,7 @@ def _fetch_scourt_major_rulings(
         docket_source = f"{full_title} {attachment}"
         docket = extract_docket_number(docket_source)
         case_key = normalize_case_key(court, docket_source) or f"scourt:{seqnum}"
+        cc_wf, _ = classify_cross_cutting("scourt_major_rulings", full_title)
         record = {
             "source_id": "scourt_major_rulings",
             "case_key": case_key,
@@ -2367,6 +2344,8 @@ def _fetch_scourt_major_rulings(
             "published_at": posted.isoformat() if posted else "",
             "url": detail_url,
             "matched_keywords": item["matched_keywords"],
+            "match_channel": "both" if cc_wf else "ophtho_specific",
+            "matched_workflows": list(cc_wf),
         }
         existing = by_key.get(case_key)
         if existing is None:
@@ -2430,6 +2409,69 @@ def _deduplicate_court_signals(signals: list[dict[str, Any]]) -> list[dict[str, 
     return out
 
 
+_SECRET_QUERY_PARAMS = frozenset({"oc", "servicekey", "apikey"})
+
+
+def _strip_secret_query_params(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url or "")
+    if not parsed.scheme and not parsed.netloc:
+        return url
+    scheme = "https" if parsed.scheme.lower() == "http" and (parsed.hostname or "").lower() in {"law.go.kr", "www.law.go.kr"} else parsed.scheme
+    netloc = "www.law.go.kr" if (parsed.hostname or "").lower() == "law.go.kr" else parsed.netloc
+    filtered = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        if k.lower() not in _SECRET_QUERY_PARAMS
+    ]
+    return urllib.parse.urlunsplit(
+        (scheme, netloc, parsed.path, urllib.parse.urlencode(filtered), "")
+    )
+
+
+class _MolegAuthRejectionError(RuntimeError):
+    """Raised when MOLEG DRF returns a non-search auth/IP rejection XML envelope."""
+
+
+def _validate_moleg_xml(
+    root: ET.Element,
+    expected_roots: set[str],
+    source_id: str,
+    item_tag: str,
+) -> tuple[int, list[ET.Element]]:
+    """Fail closed on MOLEG DRF auth/IP envelopes, error nodes, invalid totalCnt, or structural mismatches."""
+    if root.tag not in expected_roots:
+        raise _MolegAuthRejectionError(
+            f"{source_id}: MOLEG DRF returned unexpected root <{root.tag}> "
+            "(auth/IP error or upstream failure)"
+        )
+    code = (root.findtext(".//resultCode") or "").strip()
+    if code and code != "00":
+        raise RuntimeError(
+            f"{source_id}: MOLEG DRF error code {code if code.isdecimal() else 'unknown'}"
+        )
+    for err_tag in ("msg", "result"):
+        if root.find(f".//{err_tag}") is not None:
+            raise RuntimeError(
+                f"{source_id}: MOLEG DRF returned <{err_tag}> error node"
+            )
+    total_node = root.find("totalCnt")
+    if total_node is None:
+        total_node = root.find(".//totalCnt")
+    total_raw = (total_node.text or "").strip() if total_node is not None else ""
+    if not (total_raw.isascii() and total_raw.isdigit()):
+        raise RuntimeError(
+            f"{source_id}: MOLEG DRF missing or non-numeric <totalCnt>"
+        )
+    total_cnt = int(total_raw)
+    items = root.findall(f".//{item_tag}")
+    if total_cnt < len(items) or (total_cnt > 0 and len(items) == 0):
+        raise RuntimeError(
+            f"{source_id}: MOLEG DRF structural mismatch "
+            f"(totalCnt={total_cnt} vs {len(items)} <{item_tag}> elements)"
+        )
+    return total_cnt, items
+
+
 def _fetch_law_admrul(
     timeout: float,
     *,
@@ -2441,13 +2483,14 @@ def _fetch_law_admrul(
     oc = _env("MOLEG_OC")
     if not oc:
         raise RuntimeError("MOLEG_OC not set in environment or ~/.env")
-    out = []
+    out: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     display = 50
     meta.pages_fetched = 0
     meta.rows_scanned = 0
     truncated_queries: list[str] = []
-    for query in ("요양급여", "안과"):
+    for rule_spec in ADMIN_RULE_SPECS:
+        query = rule_spec.query
         url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
             {
                 "OC": oc,
@@ -2459,8 +2502,10 @@ def _fetch_law_admrul(
             }
         )
         root = ET.fromstring(_http_get(url, timeout=timeout))
+        total_cnt, items = _validate_moleg_xml(
+            root, {"AdmRulSearch"}, "law_admrul_api", "admrul"
+        )
         meta.pages_fetched += 1
-        items = root.findall(".//admrul")
         meta.rows_scanned += len(items)
         oldest_q: date | None = None
         for item in items:
@@ -2472,33 +2517,247 @@ def _fetch_law_admrul(
                     oldest_q = issued
             name = (item.findtext("행정규칙명") or "").strip()
             ministry = (item.findtext("소관부처명") or "").strip()
-            if "보건복지부" not in ministry and "식품의약품안전처" not in ministry:
+            if not any(allowed in ministry for allowed in rule_spec.allowed_issuers):
                 continue
             if since and issued and issued < since:
                 continue
-            detail_url = "https://www.law.go.kr" + (item.findtext("행정규칙상세링크") or "").strip()
+            raw_link = (item.findtext("행정규칙상세링크") or "").strip()
+            seq = (item.findtext("행정규칙일련번호") or "").strip()
+            if raw_link:
+                detail_url = _strip_secret_query_params(
+                    urllib.parse.urljoin("https://www.law.go.kr", raw_link)
+                )
+            elif seq:
+                detail_url = f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={seq}"
+            else:
+                detail_url = "https://www.law.go.kr/LSW/admRulInfoP.do"
             if detail_url in seen_urls:
                 continue
             seen_urls.add(detail_url)
+            cc_match = classify_candidate(
+                "law_admrul_api",
+                name,
+                context_text=f"{ministry} {query}",
+            )
+            ophtho_hits = match_keywords(f"{name} {ministry}", OPHTHO_KO_KEYWORDS)
+            merged_workflows = sorted(
+                set(cc_match.matched_workflows) | set(rule_spec.workflows)
+            )
+            if ophtho_hits and merged_workflows:
+                channel = "both"
+            elif ophtho_hits:
+                channel = "ophtho_specific"
+            elif merged_workflows:
+                channel = "cross_cutting"
+            else:
+                channel = "ophtho_specific"
+            merged_kw = list(dict.fromkeys([*cc_match.matched_keywords, query]))[:8]
             out.append(
                 {
                     "source_id": "law_admrul_api",
                     "title": f"{name} ({ministry} {item.findtext('발령번호') or ''})".strip(),
                     "published_at": issued.isoformat() if issued else issued_raw,
                     "url": detail_url,
+                    "matched_keywords": merged_kw,
+                    "match_channel": channel,
+                    "matched_workflows": merged_workflows,
                 }
             )
-        total_text = (root.findtext("totalCnt") or "").strip()
         if (
-            total_text.isdigit()
-            and int(total_text) > len(items)
+            total_cnt > len(items)
             and since is not None
             and (oldest_q is None or oldest_q >= since)
         ):
-            truncated_queries.append(f"{query}({len(items)}/{total_text})")
+            truncated_queries.append(f"{query}({len(items)}/{total_cnt})")
     if truncated_queries:
         meta.coverage_complete = False
         meta.coverage_gap = f"law_admrul_api truncated before cutoff: {', '.join(truncated_queries)}"
+    return out
+
+
+def _extract_input_val(soup: BeautifulSoup, elem_id: str) -> str:
+    el = soup.select_one(f"#{elem_id}") or soup.find("input", attrs={"name": elem_id})
+    if el is not None:
+        val = str(el.get("value") or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _statute_public_url(lsi_seq: str, ef_yd: str) -> str:
+    if ef_yd:
+        return f"https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={lsi_seq}&efYd={ef_yd}"
+    return f"https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={lsi_seq}"
+
+
+def _fetch_law_statute(
+    since: date,
+    timeout: float,
+    *,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    """Track core Korean statutes via MOLEG DRF (eflaw) with an explicit coverage-gap public-page fallback."""
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "date_range"
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+
+    oc = _env("MOLEG_OC")
+    out: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    fallback_specs = list(STATUTE_SPECS) if not oc else []
+
+    if oc:
+        drf_rejected = False
+        truncated_statutes: list[str] = []
+        for idx, statute in enumerate(STATUTE_SPECS):
+            url = "https://www.law.go.kr/DRF/lawSearch.do?" + urllib.parse.urlencode(
+                {
+                    "OC": oc,
+                    "target": "eflaw",
+                    "LID": statute.law_id,
+                    "nw": "2,3",
+                    "type": "XML",
+                    "display": 20,
+                    "sort": "ddes",
+                }
+            )
+            try:
+                root = ET.fromstring(_http_get(url, timeout=timeout))
+                total_cnt, items = _validate_moleg_xml(
+                    root, {"LawSearch"}, "law_statute_api", "law"
+                )
+            except (_MolegAuthRejectionError, ET.ParseError):
+                drf_rejected = True
+                fallback_specs = list(STATUTE_SPECS[idx:])
+                break
+            meta.pages_fetched += 1
+            meta.rows_scanned += len(items)
+            for el in items:
+                lsi_seq = (el.findtext("법령일련번호") or "").strip()
+                law_name = (el.findtext("법령명한글") or "").strip()
+                if not lsi_seq or not law_name:
+                    raise RuntimeError(
+                        f"law_statute_api: missing required <law> field "
+                        f"(법령일련번호/법령명한글) for {statute.name_ko}"
+                    )
+                ef_yd = (el.findtext("시행일자") or "").strip()
+                anc_yd = (el.findtext("공포일자") or "").strip()
+                status_label = (el.findtext("현행연혁코드") or "").strip()
+                anc_no = (el.findtext("공포번호") or "").strip()
+                ministry = (el.findtext("소관부처명") or "").strip()
+                ef_date = _parse_kr_date(ef_yd)
+                anc_date = _parse_kr_date(anc_yd)
+                _record_date_bounds(meta, anc_date or ef_date)
+                is_pending = "예정" in status_label
+                if (
+                    not is_pending
+                    and anc_date is not None
+                    and anc_date < since
+                    and (ef_date is None or ef_date < since)
+                ):
+                    continue
+                dedup_key = (lsi_seq, ef_yd)
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+                cc_match = classify_candidate(
+                    "law_statute_api",
+                    law_name,
+                    context_text=f"{ministry} {status_label}",
+                )
+                ophtho_hits = match_keywords(f"{law_name} {ministry}", OPHTHO_KO_KEYWORDS)
+                workflows = sorted(set(cc_match.matched_workflows) | set(statute.workflows))
+                channel = "both" if (ophtho_hits and workflows) else "cross_cutting"
+                suffix = " ".join(part for part in (status_label, anc_no) if part)
+                title = f"{law_name} ({suffix})" if suffix else law_name
+                row: dict[str, Any] = {
+                    "source_id": "law_statute_api",
+                    "law_id": statute.law_id,
+                    "lsi_seq": lsi_seq,
+                    "title": title,
+                    "published_at": anc_date.isoformat() if anc_date else anc_yd,
+                    "url": _statute_public_url(lsi_seq, ef_yd),
+                    "matched_keywords": list(dict.fromkeys([*cc_match.matched_keywords, statute.name_ko]))[:8],
+                    "match_channel": channel,
+                    "matched_workflows": workflows,
+                }
+                if ef_date is not None:
+                    row["effective_from"] = ef_date.isoformat()
+                if status_label:
+                    row["status"] = status_label
+                out.append(row)
+            if total_cnt > len(items):
+                truncated_statutes.append(f"{statute.name_ko}({len(items)}/{total_cnt})")
+        if drf_rejected:
+            meta.coverage_complete = False
+            gap = (
+                "MOLEG_OC unavailable or rejected; checked current statute pages only, "
+                "historical/pending versions unenumerated"
+            )
+            if truncated_statutes:
+                gap += f"; truncated statute pagination: {', '.join(truncated_statutes)}"
+            meta.coverage_gap = gap
+        elif truncated_statutes:
+            meta.coverage_complete = False
+            meta.coverage_gap = (
+                f"law_statute_api truncated statute pagination: {', '.join(truncated_statutes)}"
+            )
+
+    if fallback_specs:
+        meta.mode = "statute_page_fallback"
+        meta.coverage_complete = False
+        if not meta.coverage_gap:
+            meta.coverage_gap = (
+                "MOLEG_OC unavailable or rejected; checked current statute pages only, "
+                "historical/pending versions unenumerated"
+            )
+        for statute in fallback_specs:
+            encoded_path = urllib.parse.quote(f"/법령/{statute.name_ko}")
+            page_url = f"https://www.law.go.kr{encoded_path}"
+            html_text = _http_get(page_url, timeout=timeout)
+            meta.pages_fetched += 1
+            soup = BeautifulSoup(html_text, "html.parser")
+            lsi_seq = _extract_input_val(soup, "lsiSeq")
+            ls_id = _extract_input_val(soup, "lsId") or statute.law_id
+            anc_yd = _extract_input_val(soup, "ancYd")
+            ef_yd = _extract_input_val(soup, "frm_efYd") or _extract_input_val(soup, "efYd")
+            if not lsi_seq:
+                continue
+            meta.rows_scanned += 1
+            anc_date = _parse_kr_date(anc_yd)
+            ef_date = _parse_kr_date(ef_yd)
+            _record_date_bounds(meta, anc_date or ef_date)
+            if (
+                anc_date is not None
+                and anc_date < since
+                and (ef_date is None or ef_date < since)
+            ):
+                continue
+            dedup_key = (lsi_seq, ef_yd)
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            cc_match = classify_candidate("law_statute_api", statute.name_ko)
+            ophtho_hits = match_keywords(statute.name_ko, OPHTHO_KO_KEYWORDS)
+            workflows = sorted(set(cc_match.matched_workflows) | set(statute.workflows))
+            channel = "both" if (ophtho_hits and workflows) else "cross_cutting"
+            row = {
+                "source_id": "law_statute_api",
+                "law_id": ls_id,
+                "lsi_seq": lsi_seq,
+                "title": f"{statute.name_ko} (현행)",
+                "published_at": anc_date.isoformat() if anc_date else anc_yd,
+                "url": _statute_public_url(lsi_seq, ef_yd),
+                "status": "현행",
+                "matched_keywords": list(dict.fromkeys([*cc_match.matched_keywords, statute.name_ko]))[:8],
+                "match_channel": channel,
+                "matched_workflows": workflows,
+            }
+            if ef_date is not None:
+                row["effective_from"] = ef_date.isoformat()
+            out.append(row)
+
     return out
 
 
@@ -2552,7 +2811,20 @@ def _fetch_hira_reviews(
 
 
 _HIRA_NOTICE_NUMBER_RE = re.compile(r"제\s*\d{4}\s*[-–]\s*\d+호")
-_HIRA_NOTICE_TERMS = ("질병군", "허가초과", "선별집중심사", "산정특례")
+_HIRA_NOTICE_TERMS = (
+    "질병군",
+    "허가초과",
+    "선별집중심사",
+    "산정특례",
+    "청구방법",
+    "명세서",
+    "특정내역",
+    "심사불능",
+    "보완청구",
+    "이의신청",
+    "비급여",
+    "관리급여",
+)
 _MOLEG_PRENOTICE_TERMS = (
     "보건복지부",
     "식품의약품안전처",
@@ -2708,13 +2980,17 @@ def _fetch_hira_notices(
                 if since is not None and row_date is not None and row_date < since:
                     continue
                 hits = _matches_hira_notice(title)
-                if not hits:
+                cc_match = classify_candidate("hira_notices", title)
+                if not hits and not cc_match.matched:
                     continue
+                merged_kw = list(dict.fromkeys([*hits, *cc_match.matched_keywords]))
                 item: dict[str, Any] = {
                     "source_id": "hira_notices",
                     "title": title[:200],
                     "url": href,
-                    "matched_keywords": hits[:5],
+                    "matched_keywords": merged_kw[:8],
+                    "match_channel": cc_match.channel or "cross_cutting",
+                    "matched_workflows": list(cc_match.matched_workflows),
                 }
                 if row_date is not None:
                     item["published_at"] = row_date.isoformat()
@@ -2735,14 +3011,18 @@ def _fetch_hira_notices(
                 if len(title) < 4:
                     continue
                 hits = _matches_hira_notice(title)
-                if not hits:
+                cc_match = classify_candidate("hira_notices", title)
+                if not hits and not cc_match.matched:
                     continue
+                merged_kw = list(dict.fromkeys([*hits, *cc_match.matched_keywords]))
                 out.append(
                     {
                         "source_id": "hira_notices",
                         "title": title[:200],
                         "url": href,
-                        "matched_keywords": hits[:5],
+                        "matched_keywords": merged_kw[:8],
+                        "match_channel": cc_match.channel or "cross_cutting",
+                        "matched_workflows": list(cc_match.matched_workflows),
                     }
                 )
 
@@ -2837,13 +3117,17 @@ def _fetch_moleg_prenotice(
             if len(title) < 4:
                 continue
             hits = _matches(row_blob, _MOLEG_PRENOTICE_TERMS)
-            if not hits:
+            cc_match = classify_candidate("moleg_prenotice", title, context_text=row_blob)
+            if not hits and not cc_match.matched:
                 continue
+            merged_kw = list(dict.fromkeys([*hits, *cc_match.matched_keywords]))
             item = {
                 "source_id": "moleg_prenotice",
                 "title": title[:200],
                 "url": href,
-                "matched_keywords": hits[:5],
+                "matched_keywords": merged_kw[:8],
+                "match_channel": cc_match.channel or "cross_cutting",
+                "matched_workflows": list(cc_match.matched_workflows),
             }
             if row_date is not None:
                 item["published_at"] = row_date.isoformat()
@@ -3456,6 +3740,457 @@ def _fetch_neca_nhta(
     return out
 
 
+_BOARD_TRANSIENT_PARAMS = frozenset(
+    {
+        "pageindex",
+        "pageindex2",
+        "curpage",
+        "npage",
+        "pageunit",
+        "article.offset",
+        "articlelimit",
+        "oc",
+        "servicekey",
+        "apikey",
+    }
+)
+
+_BOARD_BLOCK_MARKERS: tuple[str, ...] = (
+    "access denied",
+    "request blocked",
+    "400 bad request",
+    "403 forbidden",
+    "404 not found",
+    "503 service unavailable",
+    "service unavailable",
+    "page not found",
+    "웹방화벽",
+    "접근이 차단",
+    "접근이 거부",
+    "페이지를 찾을 수 없",
+    "요청하신 페이지",
+    "서비스 점검",
+    "시스템 점검",
+    "attention required",
+    "bot detection",
+)
+
+_BOARD_EMPTY_MARKERS: tuple[str, ...] = (
+    "검색된 결과가 없습니다",
+    "등록된 게시물이 없습니다",
+    "등록된 게시글이 없습니다",
+    "게시물이 없습니다",
+    "게시글이 없습니다",
+    "자료가 없습니다",
+    "조회된 결과가 없습니다",
+    "조회된 데이터가 없습니다",
+    "등록된 글이 없습니다",
+    "데이터가 없습니다",
+    "결과가 없습니다",
+    "no data",
+    "no results",
+)
+
+_BOARD_TOTAL_PAGE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:총|전체)\s*([\d,]+)\s*페이지"),
+    re.compile(r"(?:페이지|page)\s*[\d,]+\s*/\s*([\d,]+)", re.IGNORECASE),
+    re.compile(r"\b[\d,]+\s*/\s*([\d,]+)\s*(?:페이지|pages?)\b", re.IGNORECASE),
+)
+
+_BOARD_PAGINATION_SELECTORS: tuple[str, ...] = (
+    ".pagination",
+    ".paging",
+    ".paginate",
+    ".page-navi",
+    ".page_navi",
+    ".board-paging",
+    '[class*="paging"]',
+    '[class*="pagination"]',
+    'nav[aria-label*="page" i]',
+    'nav[aria-label*="페이지"]',
+)
+
+
+def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | None:
+    """Return explicit total page count from board pagination text or controls when determinable."""
+    doc_text = _visible_text_lower(soup)
+    for pat in _BOARD_TOTAL_PAGE_RES:
+        m = pat.search(doc_text)
+        if m:
+            raw = m.group(1).replace(",", "")
+            if raw.isdigit() and int(raw) >= 1:
+                return int(raw)
+
+    param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
+    onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
+    for selector in _BOARD_PAGINATION_SELECTORS:
+        nav = soup.select_one(selector)
+        if nav is None:
+            continue
+        page_nums: list[int] = []
+        has_unparsed_next = False
+        for el in nav.find_all(["a", "strong", "em", "span", "button"]):
+            text = " ".join(el.get_text(" ", strip=True).split())
+            cls_text = " ".join(el.get("class") or []).lower()
+            href = str(el.get("href") or "")
+            onclick = str(el.get("onclick") or "")
+            extracted: int | None = None
+            m_href = param_re.search(href)
+            if m_href:
+                extracted = int(m_href.group(1))
+            elif onclick:
+                m_on = onclick_re.search(onclick)
+                if m_on:
+                    extracted = int(m_on.group(1))
+            if extracted is not None and extracted >= 1:
+                page_nums.append(extracted)
+            elif text.isdigit() and int(text) >= 1:
+                page_nums.append(int(text))
+            elif (
+                el.name == "a"
+                and href
+                and href not in {"#", "#none", "javascript:void(0)"}
+                and any(
+                    tok in cls_text or tok in text.lower()
+                    for tok in ("next", "last", "end", "다음", "마지막", "끝")
+                )
+            ):
+                has_unparsed_next = True
+        if page_nums and not has_unparsed_next:
+            return max(page_nums)
+    return None
+
+
+def _canonicalize_board_url(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url or "")
+    host = (parsed.hostname or "").lower()
+    netloc = "www.fss.or.kr" if host == "fss.or.kr" else parsed.netloc
+    scheme = (
+        "https"
+        if parsed.scheme.lower() == "http" and host in {"fss.or.kr", "www.fss.or.kr", "law.go.kr", "www.law.go.kr"}
+        else parsed.scheme
+    )
+    filtered = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        if k.lower() not in _BOARD_TRANSIENT_PARAMS and not k.lower().startswith("srch")
+    ]
+    return urllib.parse.urlunsplit(
+        (scheme, netloc, parsed.path, urllib.parse.urlencode(filtered), "")
+    )
+
+
+def _build_board_page_url(board_spec: BoardAdapterSpec, page_idx: int) -> str:
+    parsed = urllib.parse.urlsplit(board_spec.list_url)
+    extra_keys = {k.lower() for k in board_spec.extra_params}
+    page_key = board_spec.page_param.lower()
+    params = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        if k.lower() != page_key and k.lower() not in extra_keys
+    ]
+    for k, v in board_spec.extra_params.items():
+        params.append((k, v))
+    if page_idx > 1:
+        params.append((board_spec.page_param, str(page_idx)))
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(params), "")
+    )
+
+
+def _visible_text_lower(soup: BeautifulSoup) -> str:
+    parts = [
+        str(node).strip()
+        for node in soup.find_all(string=True)
+        if not isinstance(node, Comment)
+        and (node.parent is None or node.parent.name not in {"script", "style"})
+    ]
+    return " ".join(" ".join(parts).split()).lower()
+
+
+def _fetch_board(
+    spec: SourceSpec,
+    board_spec: BoardAdapterSpec,
+    since: date,
+    timeout: float,
+    *,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    """Generic resilient paginated collector for server-rendered Korean regulatory/dispute boards."""
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "board_pages"
+    limit_pages = max(1, max_pages)
+    out: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+    id_re = re.compile(board_spec.id_regex)
+    oldest_regular: date | None = None
+    unparsed_regular_dates = 0
+    max_article_id: int | None = None
+    prev_page_ids: set[str] | None = None
+    known_total_pages: int | None = None
+    stopped_cleanly = False
+
+    for page_idx in range(1, limit_pages + 1):
+        page_url = _build_board_page_url(board_spec, page_idx)
+        html_text = _http_get(page_url, timeout=timeout)
+        meta.pages_fetched += 1
+        soup = BeautifulSoup(html_text, "html.parser")
+        container = soup.select_one(board_spec.container_selector)
+
+        if container is None:
+            doc_text = _visible_text_lower(soup)
+            anchors = soup.find_all("a", href=True)
+            is_blocked_or_full_doc = (
+                any(marker in doc_text for marker in _BOARD_BLOCK_MARKERS)
+                or not anchors
+                or soup.find("html") is not None
+                or soup.find("body") is not None
+            )
+            if page_idx > 1 or is_blocked_or_full_doc:
+                raise RuntimeError(
+                    f"{spec.source_id}: expected board structure missing "
+                    f"({board_spec.container_selector})"
+                )
+            # Minimal anchor-only fragment (no full HTML document or error markers):
+            # extract matching links but fail closed on coverage_complete.
+            meta.rows_scanned = len(anchors)
+            for a in anchors:
+                title = _clean_board_title(a.get_text(" ", strip=True))
+                if len(title) < 2:
+                    continue
+                cc_match = classify_candidate(spec.source_id, title)
+                if not cc_match.matched:
+                    continue
+                canonical_url = _canonicalize_board_url(
+                    urllib.parse.urljoin(page_url, str(a["href"]).strip())
+                )
+                if canonical_url in seen_keys:
+                    continue
+                seen_keys.add(canonical_url)
+                out.append(
+                    {
+                        "source_id": spec.source_id,
+                        "title": title[:200],
+                        "url": canonical_url,
+                        "matched_keywords": list(cc_match.matched_keywords[:8]),
+                        "match_channel": cc_match.channel,
+                        "matched_workflows": list(cc_match.matched_workflows),
+                    }
+                )
+            meta.coverage_complete = False
+            meta.coverage_gap = (
+                f"{spec.source_id}: expected board container missing "
+                f"({board_spec.container_selector}); fell back to anchor scan"
+            )
+            return out
+
+        page_total = _extract_board_total_pages(soup, board_spec.page_param)
+        if page_total is not None:
+            known_total_pages = (
+                page_total
+                if known_total_pages is None
+                else max(known_total_pages, page_total)
+            )
+        rows = soup.select(board_spec.row_selector)
+        page_article_ids: set[str] = set()
+        page_new_keys = 0
+        page_oldest_regular: date | None = None
+
+        for row in rows:
+            a = row.select_one(board_spec.link_selector)
+            if a is None:
+                if board_spec.empty_row_skip_without_link:
+                    continue
+                continue
+            meta.rows_scanned += 1
+            raw_href = str(a.get("href") or "").strip()
+            canonical_url = _canonicalize_board_url(
+                urllib.parse.urljoin(page_url, raw_href)
+            )
+            id_match = id_re.search(canonical_url) or id_re.search(raw_href)
+            article_id = id_match.group(1) if id_match else None
+            if article_id and article_id.isdigit():
+                art_int = int(article_id)
+                if max_article_id is None or art_int > max_article_id:
+                    max_article_id = art_int
+            row_key = f"{spec.source_id}:{article_id}" if article_id else canonical_url
+            page_article_ids.add(row_key)
+
+            tds = [" ".join(td.get_text(" ", strip=True).split()) for td in row.find_all("td")]
+            is_pinned = bool(
+                tds
+                and len(tds) >= 3
+                and not re.fullmatch(r"\d+", tds[0].replace(",", ""))
+                and any(tok in tds[0] for tok in ("공지", "중요", "알림"))
+            )
+
+            row_date: date | None = None
+            if board_spec.has_date:
+                if board_spec.date_selector:
+                    date_el = row.select_one(board_spec.date_selector)
+                    if date_el is not None:
+                        row_date = _extract_first_date(date_el.get_text(" ", strip=True))
+                if row_date is None and tds:
+                    row_date = next(
+                        (d for cell in reversed(tds) if (d := _extract_first_date(cell))),
+                        None,
+                    )
+                if row_date is None:
+                    row_date = _extract_first_date(row.get_text(" ", strip=True))
+                if row_date is not None and not is_pinned:
+                    _record_date_bounds(meta, row_date)
+                    if page_oldest_regular is None or row_date < page_oldest_regular:
+                        page_oldest_regular = row_date
+                    if oldest_regular is None or row_date < oldest_regular:
+                        oldest_regular = row_date
+                elif row_date is None and not is_pinned:
+                    unparsed_regular_dates += 1
+
+            if row_key in seen_keys:
+                continue
+            seen_keys.add(row_key)
+            page_new_keys += 1
+
+            # Rollup boards (e.g. MOHW 건강보험정책심의위원회) update yearly rollup posts
+            # in-place while retaining the initial creation date; never drop page-1 rows by old date.
+            if (
+                board_spec.has_date
+                and not (board_spec.rollup_board and page_idx == 1)
+                and row_date is not None
+                and row_date < since
+            ):
+                continue
+
+            title = _clean_board_title(a.get_text(" ", strip=True))
+            if len(title) < 2:
+                continue
+
+            attachments: list[str] = []
+            att_labels: list[str] = []
+            if board_spec.attachment_selector:
+                seen_att: set[str] = set()
+                for att in row.select(board_spec.attachment_selector):
+                    att_href = str(att.get("href") or "").strip()
+                    att_url = (
+                        _canonicalize_board_url(urllib.parse.urljoin(page_url, att_href))
+                        if att_href
+                        else ""
+                    )
+                    att_label = _clean_board_title(
+                        str(att.get("title") or "") or att.get_text(" ", strip=True)
+                    )
+                    if att_label:
+                        att_labels.append(att_label)
+                    entry = (
+                        f"{att_label} ({att_url})"
+                        if att_label and att_url
+                        else (att_url or att_label)
+                    )
+                    if entry and entry not in seen_att:
+                        seen_att.add(entry)
+                        attachments.append(entry)
+
+            row_text = " ".join(tds) if tds else " ".join(row.get_text(" ", strip=True).split())
+            cc_match = classify_candidate(
+                spec.source_id,
+                title,
+                context_text=row_text,
+                attachments=" ".join(att_labels),
+            )
+            if not cc_match.matched:
+                continue
+
+            item: dict[str, Any] = {
+                "source_id": spec.source_id,
+                "title": title[:200],
+                "url": canonical_url,
+                "matched_keywords": list(cc_match.matched_keywords[:8]),
+                "match_channel": cc_match.channel,
+                "matched_workflows": list(cc_match.matched_workflows),
+            }
+            if row_date is not None:
+                item["published_at"] = row_date.isoformat()
+            if article_id:
+                item["board_article_id"] = article_id
+            if attachments:
+                item["attachments"] = attachments
+            out.append(item)
+
+        if not page_article_ids:
+            if page_idx == 1:
+                meta.coverage_complete = False
+                meta.coverage_gap = f"{spec.source_id}: 0 rows found on page 1"
+            else:
+                doc_text = _visible_text_lower(soup)
+                has_empty_marker = any(
+                    marker in doc_text for marker in _BOARD_EMPTY_MARKERS
+                ) and not any(marker in doc_text for marker in _BOARD_BLOCK_MARKERS)
+                beyond_total_pages = (
+                    known_total_pages is not None and page_idx > known_total_pages
+                )
+                if has_empty_marker or beyond_total_pages:
+                    stopped_cleanly = True
+                else:
+                    meta.coverage_complete = False
+                    meta.coverage_gap = (
+                        f"{spec.source_id} unexpected empty page {page_idx}"
+                    )
+            break
+
+        if page_idx > 1 and (
+            (prev_page_ids is not None and page_article_ids == prev_page_ids)
+            or page_new_keys == 0
+        ):
+            meta.coverage_complete = False
+            meta.coverage_gap = f"{spec.source_id}: repeated_page on page {page_idx}"
+            break
+        prev_page_ids = page_article_ids
+
+        if board_spec.has_date and page_oldest_regular is not None and page_oldest_regular < since:
+            stopped_cleanly = True
+            break
+        if not board_spec.has_date:
+            expected_page_size = int(board_spec.extra_params.get("pageUnit", "100"))
+            if len(page_article_ids) < expected_page_size:
+                stopped_cleanly = True
+                break
+
+    if max_article_id is not None:
+        meta.cursor_after = {"max_article_id": max_article_id}
+    if (
+        board_spec.has_date
+        and not board_spec.rollup_board
+        and meta.rows_scanned > 0
+        and (oldest_regular is None or unparsed_regular_dates > 0)
+    ):
+        meta.coverage_complete = False
+        date_msg = (
+            f"{spec.source_id} failed to parse dates on dated board"
+            if oldest_regular is None
+            else f"{spec.source_id} failed to parse dates on {unparsed_regular_dates} regular row(s)"
+        )
+        if not meta.coverage_gap:
+            meta.coverage_gap = date_msg
+        elif "failed to parse dates" not in meta.coverage_gap:
+            meta.coverage_gap = f"{date_msg} ({meta.coverage_gap})"
+    if not stopped_cleanly and meta.coverage_complete:
+        if board_spec.has_date and oldest_regular is not None and oldest_regular >= since:
+            meta.coverage_complete = False
+            meta.coverage_gap = (
+                f"{spec.source_id} hit max_pages={limit_pages} before reaching cutoff "
+                f"{since.isoformat()} (oldest_seen={oldest_regular.isoformat()})"
+            )
+        elif not board_spec.has_date:
+            meta.coverage_complete = False
+            meta.coverage_gap = (
+                f"{spec.source_id} hit max_pages={limit_pages} without reaching end of undated board"
+            )
+    return out
+
+
 def _fetch_one_source(
     sid: str,
     spec: SourceSpec,
@@ -3533,8 +4268,19 @@ def _fetch_one_source(
                 outcome=meta,
                 max_pages=min(max_pages, 5),
             )
+        elif sid == "law_statute_api":
+            items = _fetch_law_statute(cutoff, timeout, outcome=meta)
         elif sid == "law_admrul_api":
             items = _fetch_law_admrul(timeout, since=cutoff, outcome=meta)
+        elif sid in BOARD_ADAPTERS:
+            items = _fetch_board(
+                spec,
+                BOARD_ADAPTERS[sid],
+                cutoff,
+                timeout,
+                max_pages=max_pages,
+                outcome=meta,
+            )
         elif sid == "law_prec_api":
             items = _fetch_law_prec(
                 cutoff,
@@ -3593,28 +4339,23 @@ _DEFAULT_FETCH_ONE_SOURCE = _fetch_one_source
 
 
 def _canonical_url_for_id(url: str) -> str:
-    parsed = urllib.parse.urlsplit(url or "")
-    if not parsed.query:
-        return url
-    filtered = [
-        (k, v)
-        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-        if k not in {"pageIndex", "pageIndex2", "article.offset", "articleLimit"}
-    ]
-    return urllib.parse.urlunsplit(
-        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(filtered), "")
-    )
+    return _canonicalize_board_url(url)
 
 
 def _candidate_identity(item: dict[str, Any]) -> str:
     sid = str(item.get("source_id") or "")
     if sid in {"law_prec_api", "scourt_major_rulings"} and item.get("case_key"):
         return f"court:{item['case_key']}"
+    if sid == "law_statute_api" and item.get("lsi_seq"):
+        eff = item.get("effective_from") or ""
+        return f"law_statute_api:{item['lsi_seq']}:{eff}" if eff else f"law_statute_api:{item['lsi_seq']}"
     if sid == "pubmed_tier1" and item.get("pmid"):
         return f"pubmed_tier1:{item['pmid']}"
     if sid in {"hira_fee_api", "hira_drug_price_api", "hira_material_api"} and item.get("code"):
         eff = item.get("effective_from") or ""
         return f"{sid}:{item['code']}:{eff}" if eff else f"{sid}:{item['code']}"
+    if sid in BOARD_ADAPTERS and item.get("board_article_id"):
+        return f"{sid}:id:{item['board_article_id']}"
     if sid == "hira_notices":
         blt = item.get("board_article_id")
         if not blt:
@@ -3654,6 +4395,8 @@ def _candidate_fingerprint(item: dict[str, Any]) -> str:
         "status": item.get("status", ""),
         "prec_seq": item.get("prec_seq", ""),
         "attachments": item.get("attachments", ""),
+        "match_channel": item.get("match_channel") or "",
+        "matched_workflows": sorted(item.get("matched_workflows") or ()),
     }
     if item.get("source_id") == "fda_medwatch":
         payload["url"] = item.get("url", "")
@@ -3755,6 +4498,7 @@ def fetch_signals(
 
     state = _load_state(state_path)
     state_sources: dict[str, dict[str, Any]] = state.setdefault("sources", {})
+    current_profile_version = profiles.PROFILE_REGISTRY_VERSION
 
     plan: dict[str, dict[str, Any]] = {}
     to_fetch: list[str] = []
@@ -3762,10 +4506,18 @@ def fetch_signals(
         prev = state_sources.get(sid) or {}
         # Never seed enumeration watermarks from HTTP probe timestamps in sources.jsonl.
         prev_success = prev.get("last_success_at")
+        prev_profile_version = prev.get("profile_registry_version")
+        has_cc_profiles = profiles.source_has_cross_cutting_profiles(sid)
+        profile_updated = (
+            state_path is not None
+            and prev_success is not None
+            and has_cc_profiles
+            and prev_profile_version != current_profile_version
+        )
 
         pending = prev.get("pending_retry") if isinstance(prev.get("pending_retry"), dict) else None
         prev_status = prev.get("last_status")
-        if retry_failed and prev_status == "ok" and not pending:
+        if retry_failed and prev_status == "ok" and not pending and not profile_updated:
             plan[sid] = {
                 "action": "reuse",
                 "prev": prev,
@@ -3776,10 +4528,12 @@ def fetch_signals(
                 "basis": "retry_reused",
                 "only_partitions": None,
                 "pending": None,
+                "reclassified_for_profile_update": False,
             }
             continue
 
         only_partitions: set[str] | None = None
+        reclassified = False
         if retry_failed and pending and pending.get("failed_partitions"):
             only_partitions = set(pending["failed_partitions"])
             source_cutoff = (
@@ -3788,20 +4542,28 @@ def fetch_signals(
                 else default_cutoff
             )
             window_basis = "retry_failed_partitions"
-        elif retry_failed and since is None and prev.get("last_window_since"):
+        elif retry_failed and since is None and prev.get("last_window_since") and not profile_updated:
             source_cutoff = date.fromisoformat(prev["last_window_since"])
             window_basis = "retry_failed_window"
         elif since is not None:
             source_cutoff = since
             window_basis = "explicit_since"
+            reclassified = profile_updated
         elif prev_success is not None and state_path is not None:
             prev_day = _parse_iso_to_kst_date(prev_success)
             if prev_day is not None:
-                source_cutoff = prev_day - timedelta(days=overlap_days)
-                window_basis = "state_checkpoint"
+                checkpoint_cutoff = prev_day - timedelta(days=overlap_days)
+                if profile_updated:
+                    source_cutoff = min(checkpoint_cutoff, default_cutoff)
+                    window_basis = "profile_update_reclassification"
+                    reclassified = True
+                else:
+                    source_cutoff = checkpoint_cutoff
+                    window_basis = "state_checkpoint"
             else:
                 source_cutoff = default_cutoff
                 window_basis = "default_lookback"
+                reclassified = profile_updated
         else:
             source_cutoff = default_cutoff
             window_basis = "default_lookback"
@@ -3814,6 +4576,7 @@ def fetch_signals(
             "basis": window_basis,
             "only_partitions": only_partitions,
             "pending": pending if retry_failed else None,
+            "reclassified_for_profile_update": reclassified,
         }
         to_fetch.append(sid)
 
@@ -4028,6 +4791,7 @@ def fetch_signals(
             },
             "candidate_count": len(annotated_items),
             "new_or_changed_count": new_or_changed_count,
+            "reclassified_for_profile_update": bool(cfg["reclassified_for_profile_update"]),
             "error": meta.error,
             "coverage_gap": meta.coverage_gap,
         }
@@ -4039,6 +4803,11 @@ def fetch_signals(
                 "last_attempt_at": run_iso,
                 "last_status": status,
                 "last_window_since": cfg["cutoff"].isoformat(),
+                "profile_registry_version": (
+                    current_profile_version
+                    if is_complete_ok
+                    else prev.get("profile_registry_version")
+                ),
                 "cursor": meta.cursor_after if is_complete_ok else prev.get("cursor"),
                 "seen": (meta.baseline_seen | prev_seen | new_seen_map)
                 if is_complete_ok

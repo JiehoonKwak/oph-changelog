@@ -85,6 +85,7 @@ test("Stateless MCP handshake, discovery and header checks", async () => {
     "get_crosswalk_as_of",
     "get_drg_fees",
     "get_source_freshness",
+    "get_workflow_as_of",
     "list_policy_events",
     "search_entities",
   ]);
@@ -432,4 +433,231 @@ test("DRG early end only applies once published, bounded by the original schedul
     const result = await call("get_drg_fees", { ...args, ...change });
     assert.equal(result.status, "no_match");
   }
+});
+
+test("list_policy_events known_at filters events, attachments, and redacts future corrected_at", async () => {
+  const early = await call("list_policy_events", {
+    subspecialty: "cataract_refractive",
+    known_at: "2026-12-17",
+    limit: 30,
+  });
+  const drg261 = early.events.find((e) => e.event_id === "mohw-notice-2026-261");
+  assert.ok(drg261);
+  assert.ok(drg261.artifacts.every((a) => a.published_at <= "2026-12-17"));
+  assert.ok(!drg261.artifacts.some((a) => a.published_at === "2026-12-28"));
+  assert.ok(early.events.every((e) => e.issued_at <= "2026-12-17"));
+
+  // Real DB check: known_at suppresses events with zero visible artifacts, derives historical lifecycle_stage, and omits helper columns.
+  const febReal = await call("list_policy_events", {
+    known_at: "2026-02-19",
+    limit: 30,
+  });
+  assert.ok(febReal.events.every((e) => e.artifacts.length > 0));
+  assert.ok(febReal.events.every((e) => !("superseded_known" in e)));
+  const pilotBefore = febReal.events.find((e) => e.event_id === "fss-kma-pilot-2026-02");
+  assert.ok(pilotBefore);
+  assert.equal(pilotBefore.lifecycle_stage, "effective_current");
+  const decReal = await call("list_policy_events", {
+    subspecialty: "cataract_refractive",
+    known_at: "2026-12-29",
+    limit: 30,
+  });
+  const pilotAfter = decReal.events.find((e) => e.event_id === "fss-kma-pilot-2026-02");
+  if (pilotAfter) {
+    assert.equal(pilotAfter.lifecycle_stage, "superseded");
+  }
+
+  // Reject workflow:* in get_crosswalk_as_of (MCP + REST).
+  const rejectedCrosswalk = await rpc("tools/call", {
+    name: "get_crosswalk_as_of",
+    arguments: {
+      entity_id: "workflow:indemnity_medical_consultation",
+      as_of: "2027-03-15",
+    },
+  });
+  assert.equal(rejectedCrosswalk.isError, true);
+  const rejectedRest = await http(
+    "/api/as-of?entity_id=workflow:indemnity_medical_consultation&as_of=2027-03-15",
+  );
+  assert.equal(rejectedRest.status, 400);
+
+  // Synthetic DB test for corrected_at redaction, historical lifecycle_stage, zero-artifact suppression, and get_workflow_as_of (MCP + REST).
+  const mem = new DatabaseSync(":memory:");
+  try {
+    mem.exec(readFileSync(new URL("../../build/d1-schema.sql", import.meta.url), "utf8"));
+    const sha1 = "1".repeat(64);
+    const sha2 = "2".repeat(64);
+    const sha3 = "3".repeat(64);
+    const sha4 = "4".repeat(64);
+    mem.exec(`
+      INSERT INTO sources VALUES ('fsc', '2026-12-29T00:00:00Z', '2026-12-29T00:00:00Z', 'ok');
+      INSERT INTO entities VALUES ('workflow:indemnity_medical_consultation', 'workflow', '실손 의료자문', 'Indemnity Medical Consultation', '{}', NULL, NULL);
+      INSERT INTO specialties VALUES ('workflow:indemnity_medical_consultation', 'cataract_refractive');
+      INSERT INTO events VALUES
+        ('fsc-wf-2026-02', 'financial_regulatory_policy', NULL, NULL, 'superseded', 'notable_update', NULL, NULL, NULL, '2026-02-01', '2026-02-01', 'day', NULL, '2026-06-15', NULL, '["cataract_refractive"]'),
+        ('fsc-wf-2026-delayed', 'financial_regulatory_policy', NULL, NULL, 'effective_current', 'notable_update', NULL, NULL, NULL, '2026-02-10', '2026-02-10', 'day', NULL, NULL, NULL, '["cataract_refractive"]'),
+        ('fsc-wf-2026-12', 'financial_regulatory_policy', NULL, NULL, 'approved_pending_effective', 'practice_or_billing_changing', NULL, NULL, NULL, '2026-12-15', '2027-03-01', 'month', NULL, NULL, 'fsc-wf-2026-02', '["cataract_refractive"]');
+      INSERT INTO artifacts VALUES
+        ('art-feb', 'fsc-wf-2026-02', 'fsc', 'press_release', 'https://example.org/feb', 'feb.pdf', 1, '${sha1}', '2026-02-01T00:00:00Z', '2026-02-01', 'kogl_1', 'FSC', 1),
+        ('art-delayed', 'fsc-wf-2026-delayed', 'fsc', 'press_release', 'https://example.org/delayed', 'delayed.pdf', 1, '${sha4}', '2026-02-25T00:00:00Z', '2026-02-25', 'kogl_1', 'FSC', 1),
+        ('art-dec', 'fsc-wf-2026-12', 'fsc', 'press_release', 'https://example.org/dec', 'dec.pdf', 1, '${sha2}', '2026-12-15T00:00:00Z', '2026-12-15', 'kogl_1', 'FSC', 1),
+        ('art-excl', 'fsc-wf-2026-02', 'fsc', 'regulatory_guidance', 'https://example.org/excl', 'excl.pdf', 1, '${sha3}', '2026-02-01T00:00:00Z', '2026-02-01', 'kogl_1', 'FSC', 1);
+      INSERT INTO evidence VALUES
+        ('ev-feb', 'art-feb', '${sha1}', 'regulatory_policy', '1.', 'new', NULL, '{"actor":"insurer","applicable_settings":["outpatient"],"applicable_tiers":["의원","병원"],"applies_to_ophthalmology":true,"authority_type":"operational_guidance","scope":"workflow_rule"}'),
+        ('ev-dec', 'art-dec', '${sha2}', 'regulatory_policy', '1.', 'substantive_change', 'ev-feb', '{"actor":"insurer","applicable_settings":["outpatient"],"applicable_tiers":["상급종합"],"applies_to_ophthalmology":true,"authority_type":"administrative_rule","scope":"workflow_rule"}'),
+        ('ev-excl', 'art-excl', '${sha3}', 'regulatory_policy', '2.', 'new', NULL, '{"actor":"provider","applicable_settings":["inpatient"],"applicable_tiers":["의원"],"applies_to_ophthalmology":false,"authority_type":"operational_guidance","scope":"workflow_rule"}');
+      INSERT INTO evidence_entities VALUES
+        ('ev-feb', 'workflow:indemnity_medical_consultation'),
+        ('ev-dec', 'workflow:indemnity_medical_consultation'),
+        ('ev-excl', 'workflow:indemnity_medical_consultation');
+      INSERT INTO claim_spans VALUES
+        ('ev-feb', 1, 'p.1', 'feb', '${sha1}'),
+        ('ev-dec', 1, 'p.1', 'dec', '${sha2}'),
+        ('ev-excl', 1, 'p.2', 'excl', '${sha3}');
+      INSERT INTO assertions VALUES
+        ('wf-r1-feb', 'workflow:indemnity_medical_consultation', NULL, 'real_world_practice', '{"rule_key":"panel_rule"}', '2026-02-01', 'day', NULL, '2026-02-01', NULL, 'verified', '기존 자문 규정', '[]', '[]'),
+        ('wf-r1-mar', 'workflow:indemnity_medical_consultation', NULL, 'real_world_practice', '{"rule_key":"panel_rule"}', '2027-03-01', 'month', NULL, '2026-12-15', NULL, 'verified', '개정 자문 규정', '[]', '[]'),
+        ('wf-r2-excl', 'workflow:indemnity_medical_consultation', NULL, 'real_world_practice', '{"rule_key":"non_oph_pilot"}', '2026-02-01', 'day', NULL, '2026-02-01', NULL, 'verified', '비안과 시범 규정', '[]', '[]');
+      INSERT INTO assertion_evidence VALUES
+        ('wf-r1-feb', 'ev-feb', 'support'),
+        ('wf-r1-mar', 'ev-dec', 'support'),
+        ('wf-r2-excl', 'ev-excl', 'support');
+    `);
+    const memDB = {
+      prepare(sql) {
+        const stmt = mem.prepare(sql);
+        let values = [];
+        return {
+          bind(...args) {
+            values = args;
+            return this;
+          },
+          all() {
+            return { results: stmt.all(...values) };
+          },
+        };
+      },
+    };
+    const memFetch = (path, init) =>
+      worker.fetch(new Request("https://worker.test" + path, init), { DB: memDB });
+    const memRpc = async (name, args) => {
+      const r = await memFetch("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      assert.equal(r.status, 200);
+      return (await r.json()).result;
+    };
+    const memCall = async (name, args) => {
+      const result = await memRpc(name, args);
+      assert.equal(result.isError, false, JSON.stringify(result.content));
+      return result.structuredContent;
+    };
+
+    // get_crosswalk_as_of must reject workflow:* entities rather than leaking excluded items.
+    const wfCrosswalk = await memRpc("get_crosswalk_as_of", {
+      entity_id: "workflow:indemnity_medical_consultation",
+      as_of: "2027-03-15",
+    });
+    assert.equal(wfCrosswalk.isError, true);
+
+    // At 2026-02-19: delayed-artifact event suppressed (no 0-artifact rows),
+    // and fsc-wf-2026-02 is effective_current (not yet superseded).
+    const feb19 = await memCall("list_policy_events", {
+      known_at: "2026-02-19",
+    });
+    assert.deepEqual(feb19.events.map((e) => e.event_id), ["fsc-wf-2026-02"]);
+    assert.ok(feb19.events.every((e) => e.artifacts.length > 0));
+    assert.equal(feb19.events[0].lifecycle_stage, "effective_current");
+    assert.ok(!("superseded_known" in feb19.events[0]));
+
+    // On/after superseding event's issued_at (2026-12-15): fsc-wf-2026-02 is superseded.
+    const dec15 = await memCall("list_policy_events", {
+      known_at: "2026-12-15",
+    });
+    const febAfterSupersede = dec15.events.find((e) => e.event_id === "fsc-wf-2026-02");
+    assert.equal(febAfterSupersede.lifecycle_stage, "superseded");
+    assert.ok(!("superseded_known" in febAfterSupersede));
+
+    const beforeCorrection = await memCall("list_policy_events", {
+      known_at: "2026-06-01",
+    });
+    const febBeforeCorrection = beforeCorrection.events.find(
+      (e) => e.event_id === "fsc-wf-2026-02",
+    );
+    assert.equal(febBeforeCorrection.corrected_at, null);
+    assert.equal(febBeforeCorrection.lifecycle_stage, "effective_current");
+
+    const afterCorrection = await memCall("list_policy_events", {
+      known_at: "2026-06-15",
+    });
+    const febAfterCorrection = afterCorrection.events.find(
+      (e) => e.event_id === "fsc-wf-2026-02",
+    );
+    assert.equal(febAfterCorrection.corrected_at, "2026-06-15");
+
+    // Month-precision transition: March returns both predecessor and uncertain successor; exclusions separated
+    const march = await memCall("get_workflow_as_of", {
+      workflow_id: "workflow:indemnity_medical_consultation",
+      as_of: "2027-03-15",
+    });
+    assert.equal(march.status, "ok");
+    assert.deepEqual(march.assertions.map((a) => a.assertion_id), ["wf-r1-feb", "wf-r1-mar"]);
+    assert.deepEqual(march.exclusions.map((a) => a.assertion_id), ["wf-r2-excl"]);
+    assert.ok(march.gap_flags.includes("commencement_date_month_only"));
+    assert.ok(march.gap_flags.includes("ophthalmology_excluded"));
+    const marRule = march.assertions.find((a) => a.assertion_id === "wf-r1-mar");
+    assert.equal(marRule.effective_date_uncertain, true);
+    assert.equal(marRule.commencement_window, "2027-03");
+
+    // April: predecessor ended, successor definitively active
+    const april = await memCall("get_workflow_as_of", {
+      workflow_id: "workflow:indemnity_medical_consultation",
+      as_of: "2027-04-01",
+    });
+    assert.deepEqual(april.assertions.map((a) => a.assertion_id), ["wf-r1-mar"]);
+    assert.equal(april.assertions[0].effective_date_uncertain, false);
+    assert.ok(!april.assertions[0].gap_flags.includes("commencement_date_month_only"));
+
+    // Tier filter & REST parity
+    const clinic = await memCall("get_workflow_as_of", {
+      workflow_id: "workflow:indemnity_medical_consultation",
+      as_of: "2027-03-15",
+      facility_tier: "의원",
+    });
+    assert.deepEqual(clinic.assertions.map((a) => a.assertion_id), ["wf-r1-feb"]);
+    assert.deepEqual(clinic.exclusions.map((a) => a.assertion_id), ["wf-r2-excl"]);
+    const restRes = await memFetch(
+      "/api/as-of?" +
+        new URLSearchParams({
+          workflow_id: "workflow:indemnity_medical_consultation",
+          as_of: "2027-03-15",
+          facility_tier: "의원",
+        }),
+    );
+    assert.equal(restRes.status, 200);
+    assert.deepEqual(await restRes.json(), clinic);
+  } finally {
+    mem.close();
+  }
+
+  // Real compiled DB: at known_at=2026-02-18, managed benefit (eff. 2026-02-19) is still pending
+  // and fss-kma-pilot-2026-02 exposes no retroactive effective_to and is not yet superseded.
+  const realFeb18 = await call("list_policy_events", {
+    known_at: "2026-02-18",
+    limit: 30,
+  });
+  const managedFeb18 = realFeb18.events.find(
+    (e) => e.event_id === "law-managed-benefit-2026",
+  );
+  assert.ok(managedFeb18);
+  assert.equal(managedFeb18.lifecycle_stage, "approved_pending_effective");
+  assert.ok(managedFeb18.artifacts.length > 0);
+  const kmaFeb18 = realFeb18.events.find(
+    (e) => e.event_id === "fss-kma-pilot-2026-02",
+  );
+  assert.ok(kmaFeb18);
+  assert.equal(kmaFeb18.lifecycle_stage, "effective_current");
+  assert.equal(kmaFeb18.effective_to, null);
 });

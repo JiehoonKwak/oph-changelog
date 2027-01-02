@@ -10,6 +10,8 @@ export const {
   assertions,
   sources,
 } = data;
+export const workflows = data.workflows ?? [];
+export const workflowLink = (w) => "/workflows/" + w.workflow_id + "/";
 export const fees = JSON.parse(read("build/web/fees.json"));
 export const labels = {
   retina: "Retina",
@@ -88,6 +90,26 @@ export const eventTypes = {
   court_ruling: "판결",
   guideline_update: "진료지침",
   law_revision: "법령 개정",
+  financial_regulatory_policy: "금융·보험 감독 기준",
+};
+export const actorLabels = {
+  insurer: "보험사",
+  provider: "의료기관",
+  patient: "환자",
+  relative: "친족",
+  agent: "대리인",
+  intermediary: "중개기관",
+  government: "정부",
+};
+export const authorityLabels = {
+  statute: "법률",
+  enforcement_decree: "시행령",
+  enforcement_rule: "시행규칙",
+  administrative_rule: "행정규칙·고시",
+  self_regulatory_standard: "자율규제(표준내부통제기준)",
+  operational_guidance: "운영 안내",
+  court_ruling: "판결",
+  dispute_precedent: "분쟁조정 사례",
 };
 export const rights = {
   copyright_exempt_kr_law: "저작권법 제7조",
@@ -100,7 +122,7 @@ export const rights = {
 export const eventLabel = (e) =>
   e.notice_number
     ? "고시 제" + e.notice_number + "호"
-    : eventTypes[e.event_type] + " " + e.lifecycle_dates.issued_at;
+    : (eventTypes[e.event_type] ?? e.event_type) + " " + e.lifecycle_dates.issued_at;
 
 export function courtDates(file) {
   const judgment = events[file.event_id].lifecycle_dates.issued_at;
@@ -164,16 +186,17 @@ export const grouped = Object.values(events)
       .filter(
         (a) =>
           a.status === "verified" &&
+          a.supporting_evidence_ids.length > 0 &&
           items.some((i) => i.evidence_id === a.supporting_evidence_ids[0]),
       )
       .sort(
         (a, b) =>
           Number(
-            evidence[b.supporting_evidence_ids[0]].change_kind ===
+            evidence[b.supporting_evidence_ids[0]]?.change_kind ===
               "substantive_change",
           ) -
           Number(
-            evidence[a.supporting_evidence_ids[0]].change_kind ===
+            evidence[a.supporting_evidence_ids[0]]?.change_kind ===
               "substantive_change",
           ),
       )[0]?.summary_ko;
@@ -196,10 +219,12 @@ export const grouped = Object.values(events)
 export function keyword(ids) {
   return [
     ...new Set(
-      ids.flatMap((i) => {
-        const { names, parent_entity_id: parent } = entities[i];
+      (ids ?? []).filter(Boolean).flatMap((i) => {
+        const entity = entities[i];
+        if (!entity) return [i];
+        const { names, parent_entity_id: parent } = entity;
         return [i, ...Object.values(names).flat(),
-          ...(parent ? Object.values(entities[parent].names).flat() : [])];
+          ...(parent && entities[parent] ? Object.values(entities[parent].names).flat() : [])];
       }),
     ),
   ].join(" ");
@@ -214,19 +239,41 @@ export const time = (s) =>
     timeZone: "Asia/Seoul",
   }).format(new Date(s));
 
-export const fileFor = (id) => artifacts[evidence[id].artifact_id];
+export const fileFor = (id) => artifacts[evidence[id]?.artifact_id];
 export const sourcesFor = (a) => [
   ...new Set([
-    ...a.supporting_evidence_ids.map(fileFor),
-    ...a.checked_artifact_ids.map((id) => artifacts[id]),
-  ]),
+    ...(a.supporting_evidence_ids ?? []).map(fileFor),
+    ...(a.checked_artifact_ids ?? []).map((id) => artifacts[id]),
+  ].filter(Boolean)),
 ];
 export const inlineSourcesFor = (a) => [
   ...new Set([
     ...sourcesFor(a),
-    ...a.linked_precedent_ids.map(fileFor),
-  ]),
+    ...(a.linked_precedent_ids ?? []).map(fileFor),
+  ].filter(Boolean)),
 ];
+
+const workflowEventIds = new Map(
+  workflows.map((w) => {
+    const eventIds = new Set();
+    for (const id of w.assertion_ids ?? []) {
+      const a = assertions[id];
+      if (!a) continue;
+      for (const f of inlineSourcesFor(a)) {
+        if (f?.event_id) eventIds.add(f.event_id);
+      }
+    }
+    return [w.workflow_id, eventIds];
+  }),
+);
+
+export function relatedWorkflows(e) {
+  return workflows.filter(
+    (w) =>
+      (e.ids ?? []).includes(w.entity_id) ||
+      workflowEventIds.get(w.workflow_id)?.has(e.event_id),
+  );
+}
 // Print pagination often differs from the PDF. Prefer the cited clause over
 // incidental spans (e.g. an approval date on the cover of a review report).
 function pdfPages(text) {
@@ -307,7 +354,9 @@ function citationLabel(file) {
     return file.attribution.replace(/^건강보험심사평가원 · /, "심평원 ") + " · " + file.published_at;
   if (file.artifact_role === "trial_registry") return file.artifact_id;
   if (file.artifact_role === "dispute_case")
-    return eventTypes[e.event_type] + " " + file.published_at;
+    return (eventTypes[e.event_type] ?? e.event_type) + " " + file.published_at;
+  if (["press_release", "statute_text", "regulatory_guidance"].includes(file.artifact_role))
+    return file.attribution + " · " + file.published_at;
   const url = new URL(file.source_url);
   const name = file.filename_raw;
   if (file.source_id === "mfds") {
@@ -347,7 +396,7 @@ function citationLabel(file) {
   return eventLabel(e) + " (" + suffix + ")";
 }
 
-export const related = (e, t) => e.subspecialties.includes(t.subspecialty);
+export const related = (e, t) => (e.subspecialties ?? []).includes(t.subspecialty);
 
 function shiftDay(iso, delta) {
   const d = new Date(iso + "T00:00:00Z");
@@ -528,6 +577,11 @@ function matrixGroups() {
   for (const t of topics) {
     for (const id of t.assertion_ids) {
       const a = assertions[id];
+      if (
+        !a ||
+        a.indication_entity_id == null ||
+        entities[a.subject_entity_id]?.entity_type === "workflow"
+      ) continue;
       if (a.valid_from > t.as_of) continue;
       const procedure = procedureCode(a);
       const historic = a.valid_to && a.valid_to < t.as_of;
@@ -559,6 +613,7 @@ export function homeMatrixRows() {
     const list = [...group.rules];
     const [t] = group.topics;
     const { subject_entity_id: subjId, indication_entity_id: indId } = list[0];
+    if (indId == null || entities[subjId]?.entity_type === "workflow") continue;
     const items = list.map(matrixItem).sort((a, b) => b.priority - a.priority);
     const lead = items[0];
     const code = billingCode(lead.rule);

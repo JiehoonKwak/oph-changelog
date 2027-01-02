@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
 from ..catalog import Catalog, read_hira_fee_codes
+from ..profiles import ADMIN_RULE_SPECS, STATUTE_SPECS
 from ..signals import _HIRA_QUERIES, SOURCE_REGISTRY
 from .boards import Feed, at, day, total
 from .extract import clean, html, terms
@@ -17,7 +18,7 @@ LAW_SERVICE = LAW_SEARCH.replace("lawSearch.do", "lawService.do")
 # Name searches expand to regulations and historical versions, including
 # superseded names. This defines a reproducible search perimeter, not a census
 # of all statutes that might ever be invoked in an ophthalmology dispute.
-STATUTES = (
+_BASE_STATUTES = (
     "국민건강보험법",
     "국민건강보험 요양급여",
     "의료급여법",
@@ -34,7 +35,8 @@ STATUTES = (
     "의료분쟁",
     "응급의료에 관한 법률",
 )
-RULES = (
+STATUTES = tuple(dict.fromkeys((*_BASE_STATUTES, *(spec.name_ko for spec in STATUTE_SPECS))))
+_BASE_RULES = (
     "요양급여",
     "안과",
     "치료재료",
@@ -53,6 +55,7 @@ RULES = (
     "질병군",
     "장애정도판정",
 )
+RULES = tuple(dict.fromkeys((*_BASE_RULES, *(spec.query for spec in ADMIN_RULE_SPECS))))
 CODE_TAG = {
     "hira_drug_price_api": "mdsCd",
     "hira_fee_api": "mdfeeCd",

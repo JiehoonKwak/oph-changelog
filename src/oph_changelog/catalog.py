@@ -17,7 +17,7 @@ from .models import (
     PolicyEvent,
     SourceFreshness,
 )
-from .publication import read_topics
+from .publication import read_topics, read_workflows
 
 _TABLES = {
     "ontology/entities.jsonl": (Entity, "entity_id"),
@@ -86,6 +86,7 @@ class Catalog:
     fees: list[FeeRecord]
     assumptions: FormulaNotes
     topics: list[dict] = field(default_factory=list)
+    workflows: list[dict] = field(default_factory=list)
     titles: dict[str, str] = field(default_factory=dict)
 
     @classmethod
@@ -112,4 +113,5 @@ class Catalog:
         ):
             raise ValueError("missing or orphaned event headline")
         result.topics = read_topics(data.parent / "content" / "topics", result)
+        result.workflows = read_workflows(data.parent / "content" / "workflows", result)
         return result

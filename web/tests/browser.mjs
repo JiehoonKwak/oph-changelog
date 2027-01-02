@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { topics, fees, artifacts, events } from "../src/data.js";
+import { topics, workflows, fees, artifacts, events } from "../src/data.js";
 
 const folder = process.env.CI
   ? join(tmpdir(), "oph-changelog-ui-verify")
@@ -37,7 +37,9 @@ try {
       "/",
       "/changelog/",
       "/sources/",
+      "/workflows/",
       ...topics.map((t) => "/topics/" + t.topic_id + "/"),
+      ...workflows.map((w) => "/workflows/" + w.workflow_id + "/"),
     ]) {
       assert.equal((await page.goto(path)).status(), 200);
       const bodyText = await page.locator("body").innerText();
@@ -225,7 +227,13 @@ try {
         assert(await visible('.directory a[href="/topics/retina/"]'));
         assert(await visible("#mohw-notice-2026-222"));
         await page.fill("#search", "");
-        assert.equal(await page.locator(".directory a:visible").count(), 9);
+        assert.equal(await page.locator("#subspecialty-directory a:visible").count(), 9);
+        if (workflows.length > 0) {
+          assert.equal(
+            await page.locator("#workflow-directory a:visible").count(),
+            workflows.length,
+          );
+        }
       } else if (path === "/changelog/") {
         // The IPL committee page only explains one of the changes in this notice.
         const notice = page.locator("#mohw-notice-2019-109 a[target='_blank']").first();
@@ -639,6 +647,47 @@ try {
         await page.fill("#as-of", "2019-12-31");
         assert(!(await visible("#points-chart")));
         assert(await visible("#cataract-drg-points-2019"));
+      }
+      if (path === "/workflows/") {
+        for (const w of workflows) {
+          assert(
+            await visible(`.wf-list h2 a[href="/workflows/${w.workflow_id}/"]`),
+            `Workflow index should link to ${w.workflow_id}`,
+          );
+        }
+        await fit();
+      } else if (path === "/workflows/indemnity-medical-consultation/") {
+        const wfText = await page.locator("body").innerText();
+        assert.match(wfText, /2027-03/, "Medical consultation workflow must render 2027-03 month precision");
+        assert.match(wfText, /비식별|개인정보/, "Medical consultation workflow must render de-identification caveat");
+        assert(
+          await page.locator("tr:not([hidden]) .wf-badge-alert", { hasText: "안과 적용 제외" }).first().isVisible(),
+          "KMA pilot must show unmistakable 안과 적용 제외 badge",
+        );
+        await page.check("#known");
+        await page.uncheck("#known");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path === "/workflows/noncovered-reporting/") {
+        assert(
+          await page.locator("tr:not([hidden]) .wf-badge-alert", { hasText: "안과 적용 제외" }).first().isVisible(),
+          "Managed benefit must show 안과 적용 제외 badge",
+        );
+        await page.selectOption("#tier-filter", "의원");
+        assert(await visible("#wf-noncovered-clinic-cycle"));
+        assert(!(await visible("#wf-noncovered-hospital-cycle")));
+        await page.selectOption("#tier-filter", "");
+        await page.locator("a.note:visible").first().click();
+        assert(await visible("#references li:target"));
+        await fit();
+      } else if (path.startsWith("/workflows/")) {
+        const note = page.locator("a.note:visible").first();
+        if (await note.count()) {
+          await note.click();
+          assert(await visible("#references li:target"));
+        }
+        await fit();
       }
       if (path.startsWith("/topics/")) {
         await page.locator(".note").first().click();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { crosswalkTool, feeTool, tools } from "./tools.ts";
+import { crosswalkTool, feeTool, tools, workflowTool } from "./tools.ts";
 
 const legacy = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const modern = "2026-07-28";
@@ -196,7 +196,11 @@ async function rest(url: URL, db: D1Database) {
       const value = args[key];
       if (typeof value === "string" && /^\d+$/.test(value)) args[key] = Number(value);
     }
-    const tool = url.searchParams.has("code") ? feeTool : crosswalkTool;
+    const tool = url.searchParams.has("code")
+      ? feeTool
+      : url.searchParams.has("workflow_id")
+        ? workflowTool
+        : crosswalkTool;
     return json(await tool.call(db, args), 200, { "Cache-Control": "public, max-age=300" });
   } catch (e) {
     if (e instanceof z.ZodError) return json({ error: z.prettifyError(e) }, 400);

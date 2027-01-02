@@ -1,0 +1,521 @@
+---
+import { marked } from "marked";
+import Layout from "../../components/Layout.astro";
+import Files from "../../components/Files.astro";
+import SourceCitation from "../../components/SourceCitation.astro";
+import {
+  workflows,
+  labels,
+  actorLabels,
+  authorityLabels,
+  assertions,
+  evidence,
+  artifacts,
+  sourcesFor,
+  inlineSourcesFor,
+  sourceLinks,
+  fileFor,
+} from "../../data.js";
+
+export const getStaticPaths = () =>
+  workflows.map((workflow) => ({
+    params: { slug: workflow.workflow_id },
+    props: { workflow },
+  }));
+
+const { workflow } = Astro.props;
+const rules = (workflow.assertion_ids ?? [])
+  .map((id) => assertions[id])
+  .filter(Boolean);
+
+const cited = new Set(
+  rules
+    .flatMap((a) => [...sourcesFor(a), ...(a.linked_precedent_ids ?? []).map(fileFor)])
+    .filter(Boolean)
+    .map((f) => f.event_id),
+);
+const files = Object.values(artifacts)
+  .filter((f) => cited.has(f.event_id) && f.artifact_role !== "drg_fee_lookup")
+  .sort((a, b) => b.published_at.localeCompare(a.published_at));
+
+function extractRuleMeta(rule) {
+  const supports = (rule.supporting_evidence_ids ?? [])
+    .map((id) => evidence[id])
+    .filter(Boolean);
+  const actors = [
+    ...new Set(supports.map((e) => e.structured_payload?.actor).filter(Boolean)),
+  ];
+  const authorityTypes = [
+    ...new Set(
+      supports.map((e) => e.structured_payload?.authority_type).filter(Boolean),
+    ),
+  ];
+  const applicableTiers = [
+    ...new Set(supports.flatMap((e) => e.structured_payload?.applicable_tiers ?? [])),
+  ];
+  const applicableSettings = [
+    ...new Set(supports.flatMap((e) => e.structured_payload?.applicable_settings ?? [])),
+  ];
+  const ophFlags = supports
+    .map((e) => e.structured_payload?.applies_to_ophthalmology)
+    .filter((v) => typeof v === "boolean");
+  const appliesToOph = ophFlags.includes(false)
+    ? false
+    : ophFlags.includes(true)
+      ? true
+      : null;
+  const pilotUntil =
+    supports.map((e) => e.structured_payload?.pilot_until).find(Boolean) ?? null;
+  const deadlineDays =
+    supports
+      .map((e) => e.structured_payload?.deadline_days)
+      .find((v) => v != null) ?? null;
+  const penaltyMaxKrw =
+    supports
+      .map((e) => e.structured_payload?.penalty_max_krw)
+      .find((v) => v != null) ?? null;
+  return {
+    actors,
+    authorityTypes,
+    applicableTiers,
+    applicableSettings,
+    appliesToOph,
+    pilotUntil,
+    deadlineDays,
+    penaltyMaxKrw,
+  };
+}
+
+function initialStatusBadge(rule, day) {
+  if (rule.status === "unverified_gap") {
+    return { cls: "wf-badge wf-badge-alert", text: "미확인" };
+  }
+  const precision = rule.valid_from_precision ?? "day";
+  if (precision === "month") {
+    const ym = rule.valid_from.slice(0, 7);
+    if (day < rule.valid_from || day.slice(0, 7) === ym) {
+      return {
+        cls: "wf-badge wf-badge-pending",
+        text: `시행 예정 (${ym}, 세부 일자 미정)`,
+      };
+    }
+    return { cls: "wf-badge", text: `현행 (${ym} 시행, 세부 일자 미정)` };
+  }
+  if (day < rule.valid_from) {
+    return { cls: "wf-badge wf-badge-pending", text: `시행 예정 (${rule.valid_from})` };
+  }
+  if (rule.valid_to) {
+    return { cls: "wf-badge", text: `${rule.valid_from} ~ ${rule.valid_to}` };
+  }
+  return { cls: "wf-badge", text: `현행 (${rule.valid_from}부터)` };
+}
+
+const enrichedRules = rules.map((a) => {
+  const meta = extractRuleMeta(a);
+  const ruleFiles = inlineSourcesFor(a);
+  const evidenceIds = [
+    ...(a.supporting_evidence_ids ?? []),
+    ...(a.linked_precedent_ids ?? []),
+  ];
+  return {
+    rule: a,
+    meta,
+    ruleFiles,
+    directLinks: sourceLinks(ruleFiles, evidenceIds),
+    badge: initialStatusBadge(a, workflow.as_of),
+  };
+});
+
+const allActors = [...new Set(enrichedRules.flatMap((r) => r.meta.actors))];
+const allTiers = [...new Set(enrichedRules.flatMap((r) => r.meta.applicableTiers))];
+
+const presetSet = new Set([workflow.as_of]);
+for (const r of rules) {
+  if (r.valid_from > workflow.as_of) presetSet.add(r.valid_from);
+  if (r.valid_to && r.valid_to < workflow.as_of) presetSet.add(r.valid_to);
+}
+const earliestStart = rules
+  .map((r) => r.valid_from)
+  .filter((d) => d && d < workflow.as_of)
+  .sort()
+  .at(-1);
+if (earliestStart) presetSet.add(earliestStart);
+const presets = [...presetSet].sort().slice(-5).map((d) => {
+  const isMonth = rules.some(
+    (r) => r.valid_from === d && r.valid_from_precision === "month",
+  );
+  return {
+    value: d,
+    label: isMonth ? `${d.slice(0, 7)} (예정)` : d,
+  };
+});
+
+const body = marked.parse(
+  workflow.body.replace(/\{\{[^{}]+\}\}(?:[ \t]+\{\{[^{}]+\}\})*/g, (group) => {
+    const citedFiles = [...group.matchAll(/\{\{([^{}]+)\}\}/g)].flatMap(
+      ([, ref]) => {
+        const [id, evidenceId] = ref.split("#");
+        return evidenceId
+          ? [fileFor(evidenceId)]
+          : inlineSourcesFor(assertions[id]);
+      },
+    );
+    return [...new Set(citedFiles)]
+      .filter(Boolean)
+      .map((f) => {
+        const n = files.indexOf(f) + 1;
+        return (
+          '<a class="note" aria-label="출처 ' +
+          n +
+          '" href="#file-' +
+          f.artifact_id +
+          '">[' +
+          n +
+          "]</a>"
+        );
+      })
+      .join(" ");
+  }),
+);
+---
+
+<Layout title={workflow.title_ko} description={workflow.summary_ko}>
+  <header class="intro">
+    <p class="date">
+      <a href="/">Home</a> / <a href="/workflows/">Workflows</a>
+    </p>
+    <h1>{workflow.title_ko}</h1>
+    <p>{workflow.summary_ko}</p>
+    <div class="compact-links">
+      <span class="meta">관련 분과</span>
+      {
+        workflow.related_subspecialties.map((sub) => (
+          <a href={"/topics/" + sub.replaceAll("_", "-") + "/"}>
+            {labels[sub]} →
+          </a>
+        ))
+      }
+    </div>
+  </header>
+
+  <section aria-labelledby="workflow-rules" id="workflow-controls">
+    <h2 id="workflow-rules" class="serif">Rules &amp; Applicability by Date</h2>
+    <div class="controls">
+      <label>
+        진료·청구 기준일
+        <input type="date" id="as-of" value={workflow.as_of} required />
+      </label>
+      {
+        presets.length > 1 && (
+          <div class="presets" role="group" aria-label="주요 기준일">
+            {presets.map((p) => (
+              <button
+                type="button"
+                class="preset-btn"
+                data-preset={p.value}
+                aria-pressed={p.value === workflow.as_of ? "true" : "false"}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )
+      }
+      {
+        allActors.length > 0 && (
+          <label>
+            행위자
+            <select id="actor-filter">
+              <option value="">전체</option>
+              {allActors.map((act) => (
+                <option value={act}>{actorLabels[act] ?? act}</option>
+              ))}
+            </select>
+          </label>
+        )
+      }
+      {
+        allTiers.length > 0 && (
+          <label>
+            기관종별
+            <select id="tier-filter">
+              <option value="">전체</option>
+              {allTiers.map((tier) => (
+                <option value={tier}>{tier}</option>
+              ))}
+            </select>
+          </label>
+        )
+      }
+      <label><input type="checkbox" id="known" /> 기준일까지 공개된 자료만</label>
+    </div>
+    <p class="meta" role="status" id="wf-range">
+      시행 예정 기준과 안과 적용 제외 범위를 함께 표시합니다.
+    </p>
+    <div class="table-wrap">
+      <table class="workflow-table" id="workflow-table">
+        <thead>
+          <tr>
+            <th scope="col" style="width:20%">행위자 · 적용 범위</th>
+            <th scope="col" style="width:24%">근거 성격 · 적용 시점</th>
+            <th scope="col" style="width:56%">기준 및 유의사항</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            enrichedRules.map(({ rule: a, meta, ruleFiles, directLinks, badge }) => {
+              const hiddenInitially =
+                !!(a.valid_to && a.valid_to < workflow.as_of);
+              return (
+                <tr
+                  id={a.assertion_id}
+                  data-wf-rule
+                  data-from={a.valid_from}
+                  data-precision={a.valid_from_precision ?? "day"}
+                  data-to={a.valid_to ?? ""}
+                  data-observed={a.observed_at}
+                  data-end={a.end_observed_at ?? ""}
+                  data-status={a.status}
+                  data-actors={meta.actors.join(" ")}
+                  data-tiers={meta.applicableTiers.join(" ")}
+                  hidden={hiddenInitially}
+                >
+                  <td class="wf-actor-cell">
+                    <strong class="mobile-label">행위자 · 적용 범위</strong>
+                    <div class="strong">
+                      {meta.actors.length > 0
+                        ? meta.actors
+                            .map((act) => actorLabels[act] ?? act)
+                            .join(" · ")
+                        : "—"}
+                    </div>
+                    {meta.appliesToOph === false && (
+                      <div class="wf-badges">
+                        <span class="wf-badge wf-badge-alert">
+                          안과 적용 제외
+                        </span>
+                      </div>
+                    )}
+                    {meta.applicableTiers.length > 0 && (
+                      <span class="sub">
+                        {meta.applicableTiers.join(" · ")}
+                      </span>
+                    )}
+                    {meta.applicableSettings.length > 0 && (
+                      <span class="sub">
+                        {meta.applicableSettings.join(" · ")}
+                      </span>
+                    )}
+                    {meta.pilotUntil && (
+                      <span class="sub">시범기간 ~{meta.pilotUntil}</span>
+                    )}
+                  </td>
+                  <td class="wf-authority-cell">
+                    <strong class="mobile-label">근거 성격 · 적용 시점</strong>
+                    <div>
+                      {meta.authorityTypes.length > 0
+                        ? meta.authorityTypes
+                            .map((t) => authorityLabels[t] ?? t)
+                            .join(" · ")
+                        : "—"}
+                    </div>
+                    <div class="wf-badges">
+                      <span class={badge.cls} data-status-badge>
+                        {badge.text}
+                      </span>
+                    </div>
+                    {meta.deadlineDays != null && (
+                      <span class="sub">기한 {meta.deadlineDays}일</span>
+                    )}
+                    {meta.penaltyMaxKrw != null && (
+                      <span class="sub">
+                        과태료 최대{" "}
+                        {meta.penaltyMaxKrw.toLocaleString("ko-KR")}원
+                      </span>
+                    )}
+                  </td>
+                  <td class="wf-detail-cell">
+                    <strong class="mobile-label">기준 및 유의사항</strong>
+                    <p>{a.summary_ko}</p>
+                    {a.pitfall_warnings.length > 0 && (
+                      <aside class="pitfalls">
+                        <strong class="warning">주의</strong>
+                        {a.pitfall_warnings.map((warning) => (
+                          <p>{warning}</p>
+                        ))}
+                      </aside>
+                    )}
+                    <div class="citations">
+                      {ruleFiles.map((f) => {
+                        const n = files.indexOf(f) + 1;
+                        return n > 0 ? (
+                          <a
+                            class="note"
+                            data-published={f.published_at}
+                            aria-label={"출처 " + n}
+                            href={"#file-" + f.artifact_id}
+                          >
+                            [{n}]
+                          </a>
+                        ) : null;
+                      })}
+                      {directLinks.map((source) => (
+                        <SourceCitation source={source} />
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="read guide">
+    <p class="date">실무 해설 ({workflow.as_of} 기준)</p>
+    <p class="meta" id="historic" data-baseline={workflow.as_of} hidden>
+      아래 해설과 원문 목록은 위에서 선택한 기준일과 별개로 {workflow.as_of} 기준입니다.
+    </p>
+    <article set:html={body} />
+    <details class="fold" id="references">
+      <summary>References ({files.length})</summary>
+      <div class="fold-body"><Files {files} /></div>
+    </details>
+  </div>
+
+  <script>
+    const date = document.querySelector<HTMLInputElement>("#as-of")!;
+    const known = document.querySelector<HTMLInputElement>("#known")!;
+    const actorFilter =
+      document.querySelector<HTMLSelectElement>("#actor-filter");
+    const tierFilter =
+      document.querySelector<HTMLSelectElement>("#tier-filter");
+    const presets = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-preset]"),
+    );
+    const rows = Array.from(
+      document.querySelectorAll<HTMLTableRowElement>("[data-wf-rule]"),
+    );
+    const range = document.querySelector<HTMLElement>("#wf-range")!;
+    const table = document.querySelector<HTMLTableElement>("#workflow-table")!;
+
+    function computeBadge(
+      from: string,
+      precision: string,
+      to: string,
+      day: string,
+      status: string,
+    ) {
+      if (status === "unverified_gap") {
+        return { cls: "wf-badge wf-badge-alert", text: "미확인" };
+      }
+      if (precision === "month") {
+        const ym = from.slice(0, 7);
+        if (day < from || day.slice(0, 7) === ym) {
+          return {
+            cls: "wf-badge wf-badge-pending",
+            text: `시행 예정 (${ym}, 세부 일자 미정)`,
+          };
+        }
+        return { cls: "wf-badge", text: `현행 (${ym} 시행, 세부 일자 미정)` };
+      }
+      if (day < from) {
+        return { cls: "wf-badge wf-badge-pending", text: `시행 예정 (${from})` };
+      }
+      if (to) {
+        return { cls: "wf-badge", text: `${from} ~ ${to}` };
+      }
+      return { cls: "wf-badge", text: `현행 (${from}부터)` };
+    }
+
+    function syncWorkflow() {
+      const day = date.value;
+      const cutoff = known.checked ? day : "9999-12-31";
+      const actor = actorFilter?.value ?? "";
+      const tier = tierFilter?.value ?? "";
+
+      for (const btn of presets) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.preset === day));
+      }
+
+      for (const el of document.querySelectorAll<HTMLElement>("[data-published]")) {
+        el.hidden = el.dataset.published! > cutoff;
+      }
+
+      let visibleCount = 0;
+      let pendingCount = 0;
+      for (const tr of rows) {
+        const { from = "", precision = "day", to = "", observed = "", end = "", status = "" } =
+          tr.dataset;
+        const actors = tr.dataset.actors ? tr.dataset.actors.split(" ") : [];
+        const tiers = tr.dataset.tiers ? tr.dataset.tiers.split(" ") : [];
+
+        const hiddenByDate =
+          !day ||
+          (observed && observed > cutoff) ||
+          (to && to < day && (!end || end <= cutoff));
+        const hiddenByActor = !!(actor && actors.length && !actors.includes(actor));
+        const hiddenByTier = !!(tier && tiers.length && !tiers.includes(tier));
+
+        tr.hidden = Boolean(hiddenByDate || hiddenByActor || hiddenByTier);
+
+        const badgeEl = tr.querySelector<HTMLElement>("[data-status-badge]");
+        if (badgeEl && day) {
+          const next = computeBadge(from, precision, to, day, status);
+          badgeEl.className = next.cls;
+          badgeEl.textContent = next.text;
+        }
+        if (!tr.hidden) {
+          visibleCount++;
+          if (day && (day < from || (precision === "month" && day.slice(0, 7) === from.slice(0, 7)))) {
+            pendingCount++;
+          }
+        }
+      }
+
+      table.hidden = visibleCount === 0;
+      range.textContent = !day
+        ? "기준일을 입력하세요."
+        : visibleCount
+          ? `${day} 기준 ${visibleCount}건` +
+            (pendingCount ? ` (시행 예정 ${pendingCount}건 포함)` : "")
+          : "선택한 조건에 해당하는 수록 기준이 없습니다.";
+
+      for (const el of document.querySelectorAll<HTMLElement>("[data-baseline]")) {
+        el.hidden = el.dataset.baseline === day;
+      }
+    }
+
+    for (const el of [date, known, actorFilter, tierFilter]) {
+      el?.addEventListener("input", syncWorkflow);
+      el?.addEventListener("change", syncWorkflow);
+    }
+    for (const btn of presets) {
+      btn.addEventListener("click", () => {
+        date.value = btn.dataset.preset!;
+        syncWorkflow();
+      });
+    }
+    for (const link of document.querySelectorAll("a.note")) {
+      link.addEventListener("click", () => {
+        document.querySelector("details#references")?.setAttribute("open", "");
+      });
+    }
+    function openLinkedRule() {
+      const target = document.getElementById(location.hash.slice(1));
+      if (!target?.hasAttribute("data-wf-rule")) return;
+      const { from, to } = target.dataset;
+      let day = date.value;
+      if (to && day > to) day = to;
+      if (from && !day) day = from;
+      if (day !== date.value) date.value = day;
+      syncWorkflow();
+      if (!target.hidden) target.scrollIntoView({ block: "center" });
+    }
+    syncWorkflow();
+    openLinkedRule();
+    window.addEventListener("hashchange", openLinkedRule);
+  </script>
+</Layout>

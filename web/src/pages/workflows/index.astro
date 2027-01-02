@@ -1,0 +1,58 @@
+---
+import Layout from "../../components/Layout.astro";
+import { workflows, workflowLink, assertions, labels } from "../../data.js";
+---
+
+<Layout
+  title="Workflows"
+  description="안과 진료·청구 실무 기준: 실손보험 의료자문, 의무기록 발급·실손24, 비급여 보고·관리급여"
+>
+  <div class="read">
+    <header class="intro">
+      <p class="date"><a href="/">Home</a> / Workflows</p>
+      <h1>Clinical &amp; Billing Workflows</h1>
+      <p>
+        실손보험 의료자문, 의무기록 발급·실손24, 비급여 보고·관리급여 등 안과 진료·청구 실무 기준.
+      </p>
+    </header>
+
+    {
+      workflows.length === 0 ? (
+        <p class="meta">수록된 실무 기준 문서가 없습니다.</p>
+      ) : (
+        <ol class="wf-list">
+          {workflows.map((w) => {
+            const rules = (w.assertion_ids ?? [])
+              .map((id) => assertions[id])
+              .filter(Boolean);
+            const activeCount = rules.filter(
+              (r) => r.valid_from <= w.as_of && (!r.valid_to || w.as_of <= r.valid_to),
+            ).length;
+            const pendingCount = rules.filter((r) => r.valid_from > w.as_of).length;
+            return (
+              <li>
+                <div class="event-date">
+                  <span class="strong">기준일 {w.as_of}</span>
+                  <span>현행 {activeCount}건</span>
+                  {pendingCount > 0 && <span>시행 예정 {pendingCount}건</span>}
+                </div>
+                <h2>
+                  <a href={workflowLink(w)}>{w.title_ko} →</a>
+                </h2>
+                <p>{w.summary_ko}</p>
+                <div class="compact-links">
+                  <a href={workflowLink(w)}>실무 기준 보기 →</a>
+                  {w.related_subspecialties.map((sub) => (
+                    <a href={"/topics/" + sub.replaceAll("_", "-") + "/"}>
+                      {labels[sub]} →
+                    </a>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )
+    }
+  </div>
+</Layout>

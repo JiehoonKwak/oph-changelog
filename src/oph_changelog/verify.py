@@ -123,12 +123,21 @@ def scan_tree(root: Path):
 
 def _ranges(rows):
     groups = defaultdict(list)
-    for key, start, end in rows:
-        groups[key].append((start, end or date.max))
+    for row in rows:
+        if len(row) == 3:
+            key, start, end = row
+            precision = "day"
+        else:
+            key, start, end, precision = row
+        groups[key].append((start, end, precision))
     for key, ranges in groups.items():
-        ranges.sort()
-        for (_, end), (start, _) in itertools.pairwise(ranges):
-            _require(end < start, f"overlapping ranges: {key}")
+        ranges.sort(key=lambda r: (r[0], r[1] or date.max))
+        for (prev_start, prev_end, _), (start, _, precision) in itertools.pairwise(
+            ranges
+        ):
+            if prev_end is None and precision == "month" and prev_start < start:
+                continue
+            _require((prev_end or date.max) < start, f"overlapping ranges: {key}")
 
 
 def _material_confirmations(c: Catalog) -> dict[str, str]:
@@ -191,7 +200,7 @@ def _provenance(c):
                 event.lifecycle_dates.effective_from <= snapshot_day,
                 f"not yet in force at snapshot: {event.event_id}",
             )
-        if event.event_type == "mohw_notice" or event.notice_number:
+        if event.event_type == "mohw_notice":
             _require(
                 event.notice_number
                 and event.event_id == f"mohw-notice-{event.notice_number}",
@@ -286,12 +295,20 @@ def _assertions(c):
             ),
             a.valid_from,
             a.valid_to,
+            a.valid_from_precision,
         )
         for a in c.assertions.values()
     )
     linked = set()
     for a in c.assertions.values():
-        pair = {a.subject_entity_id, a.indication_entity_id}
+        _require(
+            a.indication_entity_id is not None
+            or a.subject_entity_id.startswith("workflow:"),
+            f"indication required for non-workflow assertion: {a.assertion_id}",
+        )
+        pair = {a.subject_entity_id} | (
+            {a.indication_entity_id} if a.indication_entity_id else set()
+        )
         _require(
             pair <= c.entities.keys()
             and set(a.checked_artifact_ids) <= c.artifacts.keys(),
@@ -328,6 +345,8 @@ def _assertions(c):
                             "clinical_evidence",
                             "indemnity_dispute",
                             "medical_dispute",
+                            "regulatory_policy",
+                            "safety",
                         }
                     ),
                     "incorrect support layer",
@@ -350,6 +369,12 @@ def _assertions(c):
                     and a.valid_from >= event.lifecycle_dates.effective_from,
                     "assertion predates notice",
                 )
+                if a.valid_from_precision == "month":
+                    _require(
+                        event.lifecycle_dates.effective_from_precision == "month"
+                        or a.valid_from >= event.lifecycle_dates.effective_from,
+                        "month-precision assertion predates event effective_from",
+                    )
         if support_dates:
             _require(
                 any(d <= a.observed_at for d in support_dates),
@@ -359,6 +384,11 @@ def _assertions(c):
                 a.observed_at <= max(support_dates),
                 f"assertion observed_at postdates all supporting publications: {a.assertion_id}",
             )
+            if a.subject_entity_id.startswith("workflow:"):
+                _require(
+                    a.observed_at >= max(support_dates),
+                    f"workflow assertion observed_at predates latest supporting publication: {a.assertion_id}",
+                )
     for e in c.evidence.values():
         if e.layer == "hira_precedent" and e.structured_payload.treatment_date:
             _require(e.evidence_id in linked, "precedent missing treatment-date rule")

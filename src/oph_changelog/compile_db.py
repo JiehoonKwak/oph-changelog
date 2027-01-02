@@ -1,6 +1,7 @@
 """Relational projection shared by SQLite, Parquet and D1. FTS stays local."""
 
 import json
+import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -25,12 +26,12 @@ CREATE TABLE sources(source_id TEXT PRIMARY KEY, last_success_at TEXT, last_atte
 CREATE TABLE entities(entity_id TEXT PRIMARY KEY,entity_type TEXT,ko TEXT,en TEXT,external_ids TEXT,market_status_kr TEXT,parent_entity_id TEXT REFERENCES entities) WITHOUT ROWID;
 CREATE TABLE specialties(entity_id TEXT REFERENCES entities,subspecialty TEXT,PRIMARY KEY(entity_id,subspecialty)) WITHOUT ROWID;
 CREATE TABLE aliases(entity_id TEXT REFERENCES entities,lang TEXT,name TEXT,PRIMARY KEY(entity_id,lang,name)) WITHOUT ROWID;
-CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT) WITHOUT ROWID;
+CREATE TABLE events(event_id TEXT PRIMARY KEY,event_type TEXT,notice_number TEXT,proposal_notice_number TEXT,lifecycle_stage TEXT,decision_impact TEXT,before_vs_after_ko TEXT,proposed_at TEXT,decided_at TEXT,issued_at TEXT,effective_from TEXT,effective_from_precision TEXT DEFAULT 'day',effective_to TEXT,corrected_at TEXT,supersedes_event_id TEXT REFERENCES events,subspecialties TEXT) WITHOUT ROWID;
 CREATE TABLE artifacts(artifact_id TEXT PRIMARY KEY,event_id TEXT REFERENCES events,source_id TEXT REFERENCES sources,artifact_role TEXT,source_url TEXT,filename_raw TEXT,attachment_version INTEGER,sha256 TEXT,retrieved_at TEXT,published_at TEXT,license_class TEXT,attribution TEXT,redistributable INTEGER) WITHOUT ROWID;
 CREATE TABLE evidence(evidence_id TEXT PRIMARY KEY,artifact_id TEXT REFERENCES artifacts,artifact_sha256 TEXT,layer TEXT,clause_path TEXT,change_kind TEXT,prior_evidence_id TEXT REFERENCES evidence,structured_payload TEXT) WITHOUT ROWID;
 CREATE TABLE evidence_entities(evidence_id TEXT REFERENCES evidence,entity_id TEXT REFERENCES entities,PRIMARY KEY(entity_id,evidence_id)) WITHOUT ROWID;
 CREATE TABLE claim_spans(evidence_id TEXT REFERENCES evidence,ordinal INTEGER,locator TEXT,quote_or_value TEXT,artifact_sha256 TEXT,PRIMARY KEY(evidence_id,ordinal)) WITHOUT ROWID;
-CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
+CREATE TABLE assertions(assertion_id TEXT PRIMARY KEY,subject_entity_id TEXT REFERENCES entities,indication_entity_id TEXT REFERENCES entities,track TEXT,qualifiers TEXT,valid_from TEXT,valid_from_precision TEXT DEFAULT 'day',valid_to TEXT,observed_at TEXT,end_observed_at TEXT,status TEXT,summary_ko TEXT,pitfall_warnings TEXT,gap_flags TEXT) WITHOUT ROWID;
 CREATE TABLE assertion_evidence(assertion_id TEXT REFERENCES assertions,evidence_id TEXT REFERENCES evidence,role TEXT,PRIMARY KEY(assertion_id,evidence_id,role)) WITHOUT ROWID;
 CREATE TABLE checked_artifacts(assertion_id TEXT REFERENCES assertions,artifact_id TEXT REFERENCES artifacts,PRIMARY KEY(assertion_id,artifact_id)) WITHOUT ROWID;
 CREATE TABLE fee_assumptions(code_system TEXT PRIMARY KEY,formula TEXT,scope TEXT,exclusions TEXT) WITHOUT ROWID;
@@ -391,6 +392,27 @@ def _changes(db, schema, table, keys, columns, where):
     return (row[:-1] for row in _dependency_order(changed, itemgetter(-1)))
 
 
+def _if_not_exists(ddl: str, kind: str) -> str:
+    return (
+        re.sub(
+            rf"^\s*CREATE\s+(UNIQUE\s+)?{kind}\s+(?!IF\s+NOT\s+EXISTS\b)",
+            rf"CREATE \1{kind} IF NOT EXISTS ",
+            ddl.strip(),
+            count=1,
+            flags=re.IGNORECASE,
+        ).rstrip(";")
+        + ";"
+    )
+
+
+def _missing_col_default(col_name: str, col_default: str | None) -> tuple[str, str]:
+    if col_name in ("effective_from_precision", "valid_from_precision"):
+        return " DEFAULT 'day'", "'day'"
+    if col_default is not None:
+        return f" DEFAULT {col_default}", col_default
+    return "", "NULL"
+
+
 def delta(
     db: sqlite3.Connection,
     previous: Path | None = None,
@@ -406,6 +428,16 @@ def delta(
     try:
         if "sources" in _tables(db):
             _check_failed_source_retention(db, retention_baseline or previous)
+        prior_tables = (
+            {
+                r[0]
+                for r in db.execute(
+                    "SELECT name FROM prior.sqlite_master WHERE type='table' AND name NOT LIKE 'search%'"
+                )
+            }
+            if previous
+            else None
+        )
         for table in _tables(db):
             info = list(db.execute(f"PRAGMA table_info({table})"))
             keys = [r[1] for r in sorted(info, key=lambda col: col[5]) if r[5]]
@@ -414,30 +446,57 @@ def delta(
             conflict = "UPDATE SET " + updates if updates else "NOTHING"
             columns = [r[1] for r in info]
             cols = ",".join(columns)
-            prior_cols = (
-                {r[1] for r in db.execute(f"PRAGMA prior.table_info({table})")}
-                if previous
-                else set(columns)
-            )
-            missing_cols = [(r[1], r[2]) for r in info if r[1] not in prior_cols]
-            for col_name, col_type in missing_cols:
-                result.migrations.append(
-                    f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type};"
+            is_new_table = previous is not None and table not in prior_tables
+            if is_new_table:
+                (table_sql,) = db.execute(
+                    "SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                result.migrations.append(_if_not_exists(table_sql, "TABLE"))
+                for (index_sql,) in db.execute(
+                    "SELECT sql FROM main.sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL ORDER BY name",
+                    (table,),
+                ):
+                    result.migrations.append(_if_not_exists(index_sql, "INDEX"))
+                missing_cols = []
+                where = ""
+            else:
+                prior_cols = (
+                    {r[1] for r in db.execute(f"PRAGMA prior.table_info({table})")}
+                    if previous
+                    else set(columns)
                 )
-            where = ""
-            if previous:
-                # ADD COLUMN above leaves NULL on existing rows. Compare that projection
-                # so adding an optional field does not rewrite the entire fee schedule.
-                same = " AND ".join(
-                    f"p.{k} IS n.{k}" if k in prior_cols else f"n.{k} IS NULL"
-                    for k in columns
-                )
-                where = f"WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+                missing_cols = [
+                    (r[1], r[2], r[4]) for r in info if r[1] not in prior_cols
+                ]
+                defaults = {}
+                for col_name, col_type, col_default in missing_cols:
+                    default_sql, default_expr = _missing_col_default(
+                        col_name, col_default
+                    )
+                    defaults[col_name] = default_expr
+                    result.migrations.append(
+                        f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}{default_sql};"
+                    )
+                where = ""
+                if previous:
+                    # ADD COLUMN above fills NULL (or DEFAULT) on existing rows. Compare
+                    # that projection so adding an optional or defaulted field does not
+                    # rewrite every untouched row in D1.
+                    same = " AND ".join(
+                        f"p.{k} IS n.{k}"
+                        if k in prior_cols
+                        else f"n.{k} IS {defaults[k]}"
+                        for k in columns
+                    )
+                    where = (
+                        f"WHERE NOT EXISTS (SELECT 1 FROM prior.{table} p WHERE {same})"
+                    )
             for values in _changes(db, "main", table, keys, columns, where):
                 result.upserts.append(
                     f"INSERT INTO {table} ({cols}) VALUES ({','.join(values)}) ON CONFLICT({','.join(keys)}) DO {conflict};"
                 )
-            if previous:
+            if previous and not is_new_table:
                 match = " AND ".join(f"n.{k} IS p.{k}" for k in keys)
                 missing = (
                     f"WHERE NOT EXISTS (SELECT 1 FROM main.{table} n WHERE {match})"
@@ -448,12 +507,16 @@ def delta(
                     )
                     result.deletes.append(f"DELETE FROM {table} WHERE {where};")
             # ADD COLUMN leaves the deployed indexes and physical layout intact.
-            writes = _writes_per_row(db, "prior" if previous else "main", table)
+            writes = _writes_per_row(
+                db, "prior" if previous and not is_new_table else "main", table
+            )
             result.estimated_writes += (result.count - initial_count) * writes
             budget(result.estimated_writes)
             # Local D1 reports one write per ADD COLUMN and two per new table
             # plus one per additional index (including a rowid table's PK).
-            result.schema_writes += len(missing_cols) if previous else 1 + writes
+            result.schema_writes += (
+                len(missing_cols) if previous and not is_new_table else 1 + writes
+            )
         budget(result.total_writes)
     finally:
         if previous:
@@ -511,6 +574,62 @@ def compile_db(
     return plan
 
 
+def _hydrate_assertion(db: sqlite3.Connection, row: dict, params: dict):
+    def rows(sql, **extra):
+        cursor = db.execute(sql, params | extra)
+        return [
+            dict(zip([col[0] for col in cursor.description], r, strict=True))
+            for r in cursor
+        ]
+
+    scheduled_to = row.pop("scheduled_to")
+    scheduled_at = row.pop("scheduled_at")
+    if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
+        row["valid_to"] = scheduled_to
+        row["end_observed_at"] = scheduled_at
+    key = row["assertion_id"]
+    row["evidence"] = rows(
+        """SELECT ae.role,e.evidence_id,e.layer,e.change_kind,e.structured_payload,a.event_id,a.published_at,a.attribution,a.source_url,a.sha256,a.artifact_id,
+      (SELECT json_group_array(locator) FROM claim_spans s WHERE s.evidence_id=e.evidence_id) AS locators
+      FROM assertion_evidence ae JOIN evidence e USING(evidence_id) JOIN artifacts a USING(artifact_id)
+      WHERE ae.assertion_id=:key AND a.published_at<=:known ORDER BY ae.role,e.evidence_id""",
+        key=key,
+    )
+    row["checked_artifacts"] = rows(
+        """SELECT artifact_id,event_id,published_at,attribution,source_url,sha256 FROM checked_artifacts JOIN artifacts USING(artifact_id)
+      WHERE assertion_id=:key AND published_at<=:known""",
+        key=key,
+    )
+    for e in row["evidence"]:
+        for col in ("structured_payload", "locators"):
+            e[col] = json.loads(e[col])
+    row["qualifiers"] = json.loads(row["qualifiers"])
+    row["pitfall_warnings"] = json.loads(row.get("pitfall_warnings") or "[]")
+    row["gap_flags"] = json.loads(row["gap_flags"])
+    # Only the visible cases and supporting thresholds can justify this flag.
+    if not any(
+        case["role"] == "precedent"
+        and case["structured_payload"].get("outcome") == "denied"
+        and rule["role"] == "support"
+        and (cutoff := rule["structured_payload"].get("crt_min_um"))
+        and case["structured_payload"].get("crt_um", 0) >= cutoff
+        for case in row["evidence"]
+        for rule in row["evidence"]
+    ):
+        row["gap_flags"] = [
+            f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
+        ]
+    precision = row.get("valid_from_precision") or "day"
+    row["valid_from_precision"] = precision
+    is_month = precision == "month"
+    uncertain = is_month and params["day"][:7] == row["valid_from"][:7]
+    row["effective_date_uncertain"] = uncertain
+    row["commencement_window"] = row["valid_from"][:7] if is_month else None
+    if uncertain and "commencement_date_month_only" not in row["gap_flags"]:
+        row["gap_flags"] = sorted({*row["gap_flags"], "commencement_date_month_only"})
+    return row
+
+
 def as_of(
     db: sqlite3.Connection,
     day: date,
@@ -524,6 +643,15 @@ def as_of(
     modifier="기본",
 ):
     """Retrospective by default. Set known_at to hide later publications."""
+    if entity_id and entity_id.startswith("workflow:"):
+        result = workflow_as_of(
+            db,
+            entity_id,
+            day,
+            known_at=known_at,
+            facility_tier=facility,
+        )
+        return {**result, "fees": []}
     params = {
         "day": day.isoformat(),
         "known": (known_at or date.max).isoformat(),
@@ -545,10 +673,15 @@ def as_of(
     # Publication order can differ from effective order. A known delisting still
     # bounds the old price when an intervening price change is not yet public.
     rules = rows("""WITH announced AS (
-      SELECT *, date(lead(valid_from) OVER timeline, '-1 day') AS scheduled_to,
+      SELECT *,
+             CASE WHEN lead(valid_from_precision) OVER timeline = 'month'
+                  THEN date(lead(valid_from) OVER timeline, '+1 month', '-1 day')
+                  ELSE date(lead(valid_from) OVER timeline, '-1 day')
+             END AS scheduled_to,
              lead(observed_at) OVER timeline AS scheduled_at
       FROM assertions
-      WHERE observed_at<=:known AND (:id IS NULL OR subject_entity_id=:id
+      WHERE observed_at<=:known AND subject_entity_id NOT LIKE 'workflow:%'
+        AND (:id IS NULL OR subject_entity_id=:id
           OR subject_entity_id IN (SELECT entity_id FROM entities WHERE parent_entity_id=:id)
           OR (:ind IS NULL AND indication_entity_id=:id))
         AND (:ind IS NULL OR indication_entity_id=:ind) AND :facility IS NULL
@@ -561,43 +694,7 @@ def as_of(
       AND (scheduled_to IS NULL OR scheduled_to>=:day)
     ORDER BY assertion_id""")
     for row in rules:
-        scheduled_to = row.pop("scheduled_to")
-        scheduled_at = row.pop("scheduled_at")
-        if row["end_observed_at"] and row["end_observed_at"] > params["known"]:
-            row["valid_to"] = scheduled_to
-            row["end_observed_at"] = scheduled_at
-        key = row["assertion_id"]
-        row["evidence"] = rows(
-            """SELECT ae.role,e.evidence_id,e.layer,e.change_kind,e.structured_payload,a.event_id,a.published_at,a.attribution,a.source_url,a.sha256,a.artifact_id,
-          (SELECT json_group_array(locator) FROM claim_spans s WHERE s.evidence_id=e.evidence_id) AS locators
-          FROM assertion_evidence ae JOIN evidence e USING(evidence_id) JOIN artifacts a USING(artifact_id)
-          WHERE ae.assertion_id=:key AND a.published_at<=:known ORDER BY ae.role,e.evidence_id""",
-            key=key,
-        )
-        row["checked_artifacts"] = rows(
-            """SELECT artifact_id,event_id,published_at,attribution,source_url,sha256 FROM checked_artifacts JOIN artifacts USING(artifact_id)
-          WHERE assertion_id=:key AND published_at<=:known""",
-            key=key,
-        )
-        for e in row["evidence"]:
-            for col in ("structured_payload", "locators"):
-                e[col] = json.loads(e[col])
-        row["qualifiers"] = json.loads(row["qualifiers"])
-        row["pitfall_warnings"] = json.loads(row.get("pitfall_warnings") or "[]")
-        row["gap_flags"] = json.loads(row["gap_flags"])
-        # Only the visible cases and supporting thresholds can justify this flag.
-        if not any(
-            case["role"] == "precedent"
-            and case["structured_payload"].get("outcome") == "denied"
-            and rule["role"] == "support"
-            and (cutoff := rule["structured_payload"].get("crt_min_um"))
-            and case["structured_payload"].get("crt_um", 0) >= cutoff
-            for case in row["evidence"]
-            for rule in row["evidence"]
-        ):
-            row["gap_flags"] = [
-                f for f in row["gap_flags"] if f != "precedent_denial_despite_cutoff"
-            ]
+        _hydrate_assertion(db, row, params)
     fees = rows("""SELECT f.*,a.event_id,a.attribution,a.source_url,a.sha256,n.formula,n.scope,n.exclusions FROM fees f JOIN artifacts a USING(artifact_id)
       JOIN fee_assumptions n USING(code_system) WHERE effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day
         OR (end_observed_at>:known AND scheduled_to>=:day))
@@ -609,3 +706,135 @@ def as_of(
             fee["effective_to"] = fee["scheduled_to"]
             fee["scheduled_to"] = fee["end_observed_at"] = None
     return {"assertions": rules, "fees": fees}
+
+
+def workflow_as_of(
+    db: sqlite3.Connection,
+    workflow_id: str,
+    day: date,
+    *,
+    known_at: date | None = None,
+    actor: str | None = None,
+    facility_tier: str | None = None,
+    setting: str | None = None,
+):
+    """Query workflow rules bi-temporally with applicability filtering and ophthalmology exclusions."""
+    if not workflow_id.startswith("workflow:"):
+        raise ValueError(f"workflow_id must start with 'workflow:': {workflow_id}")
+    params = {
+        "day": day.isoformat(),
+        "known": (known_at or date.max).isoformat(),
+        "workflow_id": workflow_id,
+    }
+    cursor = db.execute(
+        """WITH announced AS (
+      SELECT *,
+             CASE WHEN lead(valid_from_precision) OVER timeline = 'month'
+                  THEN date(lead(valid_from) OVER timeline, '+1 month', '-1 day')
+                  ELSE date(lead(valid_from) OVER timeline, '-1 day')
+             END AS scheduled_to,
+             lead(observed_at) OVER timeline AS scheduled_at
+      FROM assertions
+      WHERE subject_entity_id=:workflow_id AND observed_at<=:known
+      WINDOW timeline AS (
+        PARTITION BY subject_entity_id,indication_entity_id,track,qualifiers ORDER BY valid_from
+      )
+    )
+    SELECT * FROM announced
+    WHERE valid_from<=:day AND (valid_to IS NULL OR valid_to>=:day OR end_observed_at>:known)
+      AND (scheduled_to IS NULL OR scheduled_to>=:day)
+    ORDER BY assertion_id""",
+        params,
+    )
+    raw_rules = [
+        dict(zip([col[0] for col in cursor.description], r, strict=True))
+        for r in cursor
+    ]
+    assertions = []
+    exclusions = []
+    for row in raw_rules:
+        _hydrate_assertion(db, row, params)
+        supports = [e for e in row["evidence"] if e["role"] == "support"]
+        actors = list(
+            dict.fromkeys(
+                v
+                for e in supports
+                if (v := e["structured_payload"].get("actor"))
+            )
+        )
+        authority_type = next(
+            (
+                v
+                for e in supports
+                if (v := e["structured_payload"].get("authority_type"))
+            ),
+            None,
+        )
+        applicable_tiers = list(
+            dict.fromkeys(
+                t
+                for e in supports
+                for t in (e["structured_payload"].get("applicable_tiers") or [])
+            )
+        )
+        applicable_settings = list(
+            dict.fromkeys(
+                s
+                for e in supports
+                for s in (e["structured_payload"].get("applicable_settings") or [])
+            )
+        )
+        oph_flags = [
+            e["structured_payload"]["applies_to_ophthalmology"]
+            for e in supports
+            if "applies_to_ophthalmology" in e["structured_payload"]
+            and isinstance(e["structured_payload"]["applies_to_ophthalmology"], bool)
+        ]
+        if False in oph_flags:
+            applies_to_oph = False
+        elif True in oph_flags:
+            applies_to_oph = True
+        else:
+            applies_to_oph = None
+
+        if actor and actors and actor not in actors:
+            continue
+        if facility_tier and applicable_tiers and facility_tier not in applicable_tiers:
+            continue
+        if setting and applicable_settings and setting not in applicable_settings:
+            continue
+
+        row["actor"] = actors[0] if actors else None
+        row["authority_type"] = authority_type
+        row["applicable_tiers"] = applicable_tiers
+        row["applicable_settings"] = applicable_settings
+        row["applies_to_ophthalmology"] = applies_to_oph
+
+        if applies_to_oph is False:
+            if "ophthalmology_excluded" not in row["gap_flags"]:
+                row["gap_flags"] = sorted({*row["gap_flags"], "ophthalmology_excluded"})
+            exclusions.append(row)
+        else:
+            assertions.append(row)
+
+    all_flags = sorted(
+        {
+            flag
+            for item in (*assertions, *exclusions)
+            for flag in item["gap_flags"]
+        }
+    )
+    return {
+        "status": "ok" if (assertions or exclusions) else "no_match",
+        "workflow_id": workflow_id,
+        "as_of": params["day"],
+        "known_at": known_at.isoformat() if known_at else None,
+        "filters": {
+            "actor": actor,
+            "facility_tier": facility_tier,
+            "setting": setting,
+        },
+        "gap_flags": all_flags,
+        "assertions": assertions,
+        "exclusions": exclusions,
+    }
