@@ -87,6 +87,75 @@ OPHTHO_KO_KEYWORDS = (
     "H40",
 )
 
+# Names in MFDS equipment classes that need not mention the eye or specialty.
+MFDS_OPHTHO_DEVICE_TERMS = (
+    "엔토프토스코프",
+    "방어용안경",
+    "틈새등",
+    "의료용입체경",
+    "검영기",
+    "전안부",
+    "시계조사레이저",
+    "입체시측정",
+    "광각검사기",
+    "명암순응",
+    "쉬머스트립",
+    "시야계",
+    "안진계",
+    "대비감도",
+    "초자체",
+    "광응고기",
+    "개안기",
+    "안진용전극",
+    "눈확장기",
+    "후방렌즈",
+    "시각훈련",
+    "암슬러",
+    "시축검사",
+)
+
+# MFDS device-class vocabulary shared with archive/mfds.py (excluding 사시, which hits 검사시약/검사시스템).
+MFDS_OPHTHO_DEVICE_CLASSES = (
+    "인공수정체",
+    "녹내장",
+    "안과",
+    "망막",
+    "유리체",
+    "각막",
+    "안구",
+    "안내렌즈",
+    "콘택트렌즈",
+    "누관",
+    "누점",
+    "누도",
+    "눈물",
+    "황반",
+    "굴절",
+    "검안",
+    "시력",
+    "시야",
+    "안압",
+    "안저",
+    "안검",
+    "안와",
+    "홍채",
+    "동공",
+    "결막",
+    "공막",
+    "약시",
+    "시신경",
+    "수정체",
+    "시각장애",
+    "세극등",
+    "안광학",
+    "안경렌즈",
+    "광간섭",
+    "안축장",
+    "색각",
+    "의안",
+    *(name for name in MFDS_OPHTHO_DEVICE_TERMS if name != "시야계"),  # covered by 시야
+)
+
 OPHTHO_EN_KEYWORDS = (
     "ophthalm",
     "intravitreal",
@@ -730,11 +799,11 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    # Adjacent syllables in credentials (회계사시험), reagents/timing (검사시약, 검사시),
-    # and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
-    # Require no space before 시약/시 so phrases like '검사 시신경' / '검사 시력교정' remain intact.
+    # Adjacent syllables in credentials (회계사시험), reagents/systems/timing (검사시약, 검사시스템,
+    # 검사시, 검사시에), and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
+    # Require no space before 시 so phrases like '검사 시신경' / '검사 시력교정' remain intact.
     low = re.sub(
-        r"사\s*시험|(?:검사|조사|심사)시약|(?:검사|조사|심사)시(?=\s|$|[,.()·])|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과",
+        r"사\s*시험|(?:검사|조사|심사)시(?:약|스템)|(?:검사|조사|심사)시(?:에(?:는|도|서)?|의|로|와|과|까지|부터|마다)?(?=\s|$|[,.()·])|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과",
         "",
         text.lower(),
     )
@@ -1131,7 +1200,17 @@ def _parse_mfds_device_item(
     already_tracked = bool(seen_ids and tracked_cid and tracked_cid in seen_ids)
 
     blob = " ".join((el.text or "").strip() for el in item)
-    hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+    device_fields_blob = " ".join(
+        (item.findtext(tag) or "").strip()
+        for tag in ("ITEM_NAME", "PRDUCT", "MEA_CLASS_NAME", "MODEL_NAME")
+        if item.findtext(tag)
+    )
+    hits = list(
+        dict.fromkeys(
+            _matches(blob, OPHTHO_KO_KEYWORDS)
+            + _matches(device_fields_blob, MFDS_OPHTHO_DEVICE_CLASSES)
+        )
+    )
     if not hits and not already_tracked:
         return parsed_pub, None
 
@@ -1217,6 +1296,7 @@ def _fetch_mfds_device_recalls(
     *,
     since: date,
     prev_seen: dict[str, str] | None = None,
+    has_prior_success: bool = False,
     outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
     """Full single-path scan of MFDS device recall API 15056785 (getItemNameList04) at numOfRows=500.
@@ -1298,6 +1378,10 @@ def _fetch_mfds_device_recalls(
                 elif cid in seen_map:
                     if seen_map[cid] != fp:
                         rows.append(row)
+                elif has_prior_success:
+                    # After initial enrollment, any newly unseen ophthalmic identity (e.g. an extra
+                    # item added to an older receipt or a corrected description) MUST surface as 'new'.
+                    rows.append(row)
                 else:
                     meta.baseline_seen[cid] = fp
 
@@ -3071,6 +3155,7 @@ def _fetch_one_source(
     max_pages: int = DEFAULT_MAX_PAGES,
     only_partitions: set[str] | None = None,
     prev_seen: dict[str, str] | None = None,
+    has_prior_success: bool = False,
     outcome: _SourceOutcome | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Fetch a single source independently so callers can parallelize safely."""
@@ -3114,6 +3199,7 @@ def _fetch_one_source(
                 timeout,
                 since=cutoff,
                 prev_seen=prev_seen,
+                has_prior_success=has_prior_success,
                 outcome=meta,
             )
         elif sid == "hira_case_reviews":
@@ -3227,8 +3313,8 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
-    if sid == "mfds_device_recall_api" and item.get("dept_receipt_no"):
-        return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item.get('recall_item_seq') or '1'}"
+    if sid == "mfds_device_recall_api" and item.get("dept_receipt_no") and item.get("recall_item_seq"):
+        return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item['recall_item_seq']}"
     if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
         pub = str(item.get("published_at") or "")
         return f"{sid}:{_canonical_url_for_id(str(item.get('url') or ''))}:{pub}:{item.get('title', '')[:120]}"
@@ -3427,6 +3513,7 @@ def fetch_signals(
                 max_pages=max_pages,
                 only_partitions=cfg["only_partitions"],
                 prev_seen=prev_seen_map,
+                has_prior_success=bool(cfg["prev_success"]),
                 outcome=meta,
             )
         else:

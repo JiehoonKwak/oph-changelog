@@ -25,7 +25,13 @@ from pypdf import PdfReader
 from pypdf.errors import DependencyError, PyPdfError
 from python_calamine import CalamineError, CalamineWorkbook
 
-from ..signals import OPHTHO_EN_KEYWORDS, OPHTHO_KO_KEYWORDS
+from ..signals import (
+    MFDS_OPHTHO_DEVICE_TERMS as DEVICE_TERMS,
+)
+from ..signals import (
+    OPHTHO_EN_KEYWORDS,
+    OPHTHO_KO_KEYWORDS,
+)
 
 EXTRACTION_ERRORS = (
     BadZipFile,
@@ -43,34 +49,6 @@ EXTRACTION_ERRORS = (
     PyPdfError,
     DependencyError,
     CalamineError,
-)
-
-# Names in MFDS equipment classes that need not mention the eye or specialty.
-# The same names can be the only clue in a safety notice or a fee annex.
-DEVICE_TERMS = (
-    "엔토프토스코프",
-    "방어용안경",
-    "틈새등",
-    "의료용입체경",
-    "검영기",
-    "전안부",
-    "시계조사레이저",
-    "입체시측정",
-    "광각검사기",
-    "명암순응",
-    "쉬머스트립",
-    "시야계",
-    "안진계",
-    "대비감도",
-    "초자체",
-    "광응고기",
-    "개안기",
-    "안진용전극",
-    "눈확장기",
-    "후방렌즈",
-    "시각훈련",
-    "암슬러",
-    "시축검사",
 )
 
 # Discovery terms, never criteria for a clinical assertion. Keep general tables
