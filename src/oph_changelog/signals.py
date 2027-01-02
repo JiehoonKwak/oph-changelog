@@ -3842,66 +3842,67 @@ _NEXT_PAGE_TOKENS: tuple[str, ...] = (
 def _inspect_board_pagination(
     soup: BeautifulSoup, page_param: str
 ) -> tuple[list[int], list[int], bool]:
-    """Single source of truth for board pagination controls.
+    """Single source of truth for board pagination controls across all nav containers.
 
     Returns (all_visible_page_nums, actionable_target_nums, has_actionable_next_token).
     """
     param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
     onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
+    visible_nums: list[int] = []
+    actionable_nums: list[int] = []
+    has_next_token = False
+    seen_navs: set[int] = set()
     for selector in _BOARD_PAGINATION_SELECTORS:
-        nav = soup.select_one(selector)
-        if nav is None:
-            continue
-        visible_nums: list[int] = []
-        actionable_nums: list[int] = []
-        has_next_token = False
-        for el in nav.find_all(["a", "strong", "em", "span", "button"]):
-            text = " ".join(el.get_text(" ", strip=True).split())
-            cls_text = " ".join(el.get("class") or []).lower()
-            aria_label = str(el.get("aria-label") or "").strip().lower()
-            title_attr = str(el.get("title") or "").strip().lower()
-            href = str(el.get("href") or "").strip()
-            onclick = str(el.get("onclick") or "").strip()
-            is_disabled = (
-                "disabled" in cls_text
-                or el.has_attr("disabled")
-                or str(el.get("aria-disabled") or "").lower() == "true"
-            )
-            is_actionable = (
-                el.name in {"a", "button"}
-                and not is_disabled
-                and (
-                    el.name == "button"
-                    or bool(onclick)
-                    or (href and href not in {"#", "#none", "javascript:void(0)"})
+        for nav in soup.select(selector):
+            nav_id = id(nav)
+            if nav_id in seen_navs:
+                continue
+            seen_navs.add(nav_id)
+            for el in nav.find_all(["a", "strong", "em", "span", "button"]):
+                text = " ".join(el.get_text(" ", strip=True).split())
+                cls_text = " ".join(el.get("class") or []).lower()
+                aria_label = str(el.get("aria-label") or "").strip().lower()
+                title_attr = str(el.get("title") or "").strip().lower()
+                href = str(el.get("href") or "").strip()
+                onclick = str(el.get("onclick") or "").strip()
+                is_disabled = (
+                    "disabled" in cls_text
+                    or el.has_attr("disabled")
+                    or str(el.get("aria-disabled") or "").lower() == "true"
                 )
-            )
-            extracted: int | None = None
-            m_href = param_re.search(href)
-            if m_href:
-                extracted = int(m_href.group(1))
-            elif onclick:
-                m_on = onclick_re.search(onclick)
-                if m_on:
-                    extracted = int(m_on.group(1))
-            if extracted is None and not is_disabled:
-                for attr_name in ("data-page", "value"):
-                    attr_val = str(el.get(attr_name) or "").strip()
-                    if attr_val.isdigit() and int(attr_val) >= 1:
-                        extracted = int(attr_val)
-                        break
-            if extracted is None and text.isdigit() and int(text) >= 1:
-                extracted = int(text)
-            if extracted is not None and extracted >= 1:
-                visible_nums.append(extracted)
+                is_actionable = (
+                    el.name in {"a", "button"}
+                    and not is_disabled
+                    and (
+                        el.name == "button"
+                        or bool(onclick)
+                        or (href and href not in {"#", "#none", "javascript:void(0)"})
+                    )
+                )
+                candidates: list[int] = []
+                m_href = param_re.search(href)
+                if m_href and int(m_href.group(1)) >= 1:
+                    candidates.append(int(m_href.group(1)))
+                if onclick:
+                    m_on = onclick_re.search(onclick)
+                    if m_on and int(m_on.group(1)) >= 1:
+                        candidates.append(int(m_on.group(1)))
+                if not is_disabled:
+                    for attr_name in ("value", "data-page"):
+                        attr_val = str(el.get(attr_name) or "").strip()
+                        if attr_val.isdigit() and int(attr_val) >= 1:
+                            candidates.append(int(attr_val))
+                if text.isdigit() and int(text) >= 1:
+                    candidates.append(int(text))
+                if candidates:
+                    visible_nums.extend(candidates)
+                    if is_actionable:
+                        actionable_nums.extend(candidates)
                 if is_actionable:
-                    actionable_nums.append(extracted)
-            if is_actionable:
-                label_blob = f"{cls_text} {text.lower()} {aria_label} {title_attr}"
-                if any(tok in label_blob for tok in _NEXT_PAGE_TOKENS):
-                    has_next_token = True
-        return visible_nums, actionable_nums, has_next_token
-    return [], [], False
+                    label_blob = f"{cls_text} {text.lower()} {aria_label} {title_attr}"
+                    if any(tok in label_blob for tok in _NEXT_PAGE_TOKENS):
+                        has_next_token = True
+    return visible_nums, actionable_nums, has_next_token
 
 
 def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | None:
@@ -4006,6 +4007,7 @@ def _fetch_board(
     max_article_id: int | None = None
     prev_page_ids: set[str] | None = None
     known_total_pages: int | None = None
+    max_advertised_page = 1
     stopped_cleanly = False
 
     for page_idx in range(1, limit_pages + 1):
@@ -4062,13 +4064,6 @@ def _fetch_board(
             )
             return out
 
-        page_total = _extract_board_total_pages(soup, board_spec.page_param)
-        if page_total is not None:
-            known_total_pages = (
-                page_total
-                if known_total_pages is None
-                else max(known_total_pages, page_total)
-            )
         rows = soup.select(board_spec.row_selector)
         page_article_ids: set[str] = set()
         page_new_keys = 0
@@ -4232,7 +4227,9 @@ def _fetch_board(
                     marker in doc_text for marker in _BOARD_EMPTY_MARKERS
                 ) and not any(marker in doc_text for marker in _BOARD_BLOCK_MARKERS)
                 beyond_total_pages = (
-                    known_total_pages is not None and page_idx > known_total_pages
+                    known_total_pages is not None
+                    and page_idx > known_total_pages
+                    and page_idx > max_advertised_page
                 )
                 if has_empty_marker or beyond_total_pages:
                     stopped_cleanly = True
@@ -4242,6 +4239,23 @@ def _fetch_board(
                         f"{spec.source_id} unexpected empty page {page_idx}"
                     )
             break
+
+        # Only extract pagination bounds from non-empty pages so an unexplained
+        # empty follow-up page can never self-justify its own exhaustion.
+        page_total = _extract_board_total_pages(soup, board_spec.page_param)
+        if page_total is not None:
+            known_total_pages = (
+                page_total
+                if known_total_pages is None
+                else max(known_total_pages, page_total)
+            )
+        vis_nums, act_nums, has_next_tok = _inspect_board_pagination(
+            soup, board_spec.page_param
+        )
+        if vis_nums or act_nums:
+            max_advertised_page = max(max_advertised_page, *vis_nums, *act_nums)
+        if has_next_tok:
+            max_advertised_page = max(max_advertised_page, page_idx + 1)
 
         if page_idx > 1 and (
             (prev_page_ids is not None and page_article_ids == prev_page_ids)
