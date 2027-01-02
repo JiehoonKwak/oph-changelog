@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -46,6 +47,8 @@ OPHTHO_KO_KEYWORDS = (
     "안구내",
     "백내장",
     "인공수정체",
+    "수정체",
+    "콘택트렌즈",
     "녹내장",
     "안압",
     "각막",
@@ -161,6 +164,9 @@ NHIS_COPAY_NOTICES_URL = "https://www.nhis.or.kr/nhis/together/wbhaea01000m01.do
 NECA_NHTA_REPORTS_URL = (
     "https://hta.neca.re.kr/publicationservice/pblcnmdltchevl/pblcNmdltchEvlRptpList.do"
 )
+MFDS_DEVICE_RECALL_VIEW_URL = "https://emedi.mfds.go.kr/recall/view/MNU20278"
+MFDS_DEVICE_RECALL_PAGE_SIZE = 500
+MFDS_DEVICE_RECALL_MAX_PAGES = 40
 
 
 SOURCE_REGISTRY: dict[str, SourceSpec] = {
@@ -321,13 +327,13 @@ SOURCE_REGISTRY: dict[str, SourceSpec] = {
     ),
     "mfds_device_recall_api": SourceSpec(
         "mfds_device_recall_api",
-        "식약처 의료기기 회수·판매중지(OpenAPI/RSS)",
+        "식약처 의료기기 회수·판매중지(품목 OpenAPI)",
         "kr_safety",
-        "https://apis.data.go.kr/1471000/MdlpRtrvlSleStpgeInfoService04/getCompanyNameList04",
+        "https://apis.data.go.kr/1471000/MdlpRtrvlSleStpgeInfoService04/getItemNameList04",
         "cc0",
         False,
         "DATA_GO_KR_KEY",
-        "인공수정체·점탄물질·수술팩 제조번호 단위 리콜; 미설정 시 RSS 폴백",
+        "공공데이터포털 15056785(getItemNameList04) 전체 레지스트리 스캔(numOfRows=500)으로 신규 회수 및 과거 접수건 제자리 상태변경까지 수집; API 보고완료는 공고 종료와 다르며 getSerialNumList04는 dept_receipt_no 필터를 제공하지 않으므로 진행여부·제조번호(로트) 대조는 연결된 의료기기안심책방(emedi.mfds.go.kr) 상세 공고에서 확인",
         required=True,
         freshness_source_id="mfds",
     ),
@@ -493,6 +499,7 @@ class _SourceOutcome:
     succeeded_partitions: list[str] = field(default_factory=list)
     failed_partitions: list[str] = field(default_factory=list)
     partial_by_partition: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    baseline_seen: dict[str, str] = field(default_factory=dict)
     coverage_complete: bool = True
     coverage_gap: str | None = None
     error: str | None = None
@@ -723,8 +730,14 @@ def _http_get(url: str, *, timeout: float = 20.0, encoding: str = "utf-8") -> st
 
 
 def _matches(text: str, keywords: tuple[str, ...]) -> list[str]:
-    # Adjacent syllables in credentials (회계사시험) and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
-    low = re.sub(r"사\s*시험|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과", "", text.lower())
+    # Adjacent syllables in credentials (회계사시험), reagents/timing (검사시약, 검사시),
+    # and policy/proposal nouns (사안과, 법안과, 제1안과) are not ophthalmic terms.
+    # Require no space before 시약/시 so phrases like '검사 시신경' / '검사 시력교정' remain intact.
+    low = re.sub(
+        r"사\s*시험|(?:검사|조사|심사)시약|(?:검사|조사|심사)시(?=\s|$|[,.()·])|(?:제?\d+|사|법|방|제|초|대|현|개정|수정)안과",
+        "",
+        text.lower(),
+    )
     return [kw for kw in keywords if kw.lower() in low]
 
 
@@ -1065,6 +1078,269 @@ def _fetch_mfds_xml(
             f"(scanned={meta.rows_scanned}, total={stats.get('total_count')})"
         )
     return out
+
+
+def _parse_mfds_date(raw: str) -> date | None:
+    cleaned = re.sub(r"[^0-9]", "", raw or "")
+    if len(cleaned) >= 8 and (parsed := _parse_kr_date(cleaned[:8])):
+        return parsed
+    return _extract_first_date(raw)
+
+
+def _fetch_data_go_kr_page(
+    endpoint: str,
+    key: str,
+    timeout: float,
+    query: dict[str, str],
+    *,
+    page: int,
+    rows: int = 100,
+) -> tuple[int, list[ET.Element]]:
+    params = urllib.parse.urlencode(
+        {"serviceKey": urllib.parse.unquote(key), "numOfRows": rows, "pageNo": page, **query}
+    )
+    root = ET.fromstring(_http_get(f"{endpoint}?{params}", timeout=timeout))
+    code = root.findtext(".//resultCode") or root.findtext(".//returnReasonCode")
+    if code and code != "00":
+        raise RuntimeError(f"data.go.kr error {code if code.isdecimal() else 'unknown'}")
+    items = root.findall(".//item")
+    total_text = (root.findtext(".//totalCount") or "").strip()
+    total = int(total_text) if total_text.isdigit() else 0
+    return total, items
+
+
+def _parse_mfds_device_item(
+    item: ET.Element, endpoint: str, *, seen_ids: set[str] | None = None
+) -> tuple[date | None, dict[str, Any] | None]:
+    pub_raw = next(
+        (
+            (item.findtext(tag) or "").strip()
+            for tag in ("REPORT_SUBMIT_DATE", "RECALL_COMMAND_DATE", "COMMAND_DATE")
+            if item.findtext(tag)
+        ),
+        "",
+    )
+    parsed_pub = _parse_mfds_date(pub_raw)
+    dept_receipt_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
+    recall_item_seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip()
+    tracked_cid = (
+        f"mfds_device_recall_api:{dept_receipt_no}:{recall_item_seq}"
+        if dept_receipt_no and recall_item_seq
+        else ""
+    )
+    already_tracked = bool(seen_ids and tracked_cid and tracked_cid in seen_ids)
+
+    blob = " ".join((el.text or "").strip() for el in item)
+    hits = _matches(blob, OPHTHO_KO_KEYWORDS)
+    if not hits and not already_tracked:
+        return parsed_pub, None
+
+    title = next(
+        (
+            (item.findtext(tag) or "").strip()
+            for tag in ("ITEM_NAME", "PRDUCT", "MEA_CLASS_NAME", "MODEL_NAME", "RTRVL_RESN_CN")
+            if item.findtext(tag)
+        ),
+        blob[:120],
+    )
+    recall_report_code = (item.findtext("RECALL_REPORT_CODE") or "").strip()
+    recall_report_name = (item.findtext("RECALL_REPORT_NAME") or "").strip()
+    report_state_code = (item.findtext("REPORT_STATE_CODE") or "").strip()
+    report_state_name = (item.findtext("REPORT_STATE_NAME") or "").strip()
+    # API report workflow state is distinct from public recall termination on emedi.mfds.go.kr:
+    # e.g. 종료보고 + 보고완료 means submitter filed a closure report not yet approved by MFDS (public status: 진행중).
+    is_closure_report = recall_report_name == "종료보고" or recall_report_code == "20"
+    api_closure_approved = is_closure_report and (
+        report_state_name == "승인" or report_state_code == "3"
+    )
+    report_label = (
+        f"{recall_report_name}({recall_report_code})"
+        if recall_report_name and recall_report_code
+        else (recall_report_name or recall_report_code)
+    )
+    state_label = (
+        f"{report_state_name}({report_state_code})"
+        if report_state_name and report_state_code
+        else (report_state_name or report_state_code)
+    )
+    status = " / ".join(
+        part
+        for part in (
+            f"보고:{report_label}" if report_label else "",
+            f"상태:{state_label}" if state_label else "",
+        )
+        if part
+    )
+    if is_closure_report and not api_closure_approved and status:
+        status += " (식약처 미승인·공고 진행여부 확인)"
+
+    row: dict[str, Any] = {
+        "source_id": "mfds_device_recall_api",
+        "title": title,
+        "published_at": parsed_pub.isoformat() if parsed_pub else pub_raw,
+        "url": (
+            f"{MFDS_DEVICE_RECALL_VIEW_URL}?deptReceiptNo={dept_receipt_no}"
+            if dept_receipt_no
+            else endpoint
+        ),
+    }
+    if hits:
+        row["matched_keywords"] = hits[:5]
+    if dept_receipt_no and recall_item_seq:
+        row["dept_receipt_no"] = dept_receipt_no
+        row["recall_item_seq"] = recall_item_seq
+    if status:
+        row["status"] = status
+    if recall_report_name or report_state_name or recall_report_code or report_state_code:
+        row["api_closure_approved"] = api_closure_approved
+    for field_name, tag in (
+        ("mea_class_no", "MEA_CLASS_NO"),
+        ("mea_class_name", "MEA_CLASS_NAME"),
+        ("grade", "GRADE"),
+        ("recall_report_code", "RECALL_REPORT_CODE"),
+        ("recall_report_name", "RECALL_REPORT_NAME"),
+        ("report_state_code", "REPORT_STATE_CODE"),
+        ("report_state_name", "REPORT_STATE_NAME"),
+        ("report_kind_name", "REPORT_KIND_NAME"),
+        ("meddev_item_seq", "MEDDEV_ITEM_SEQ"),
+        ("meddev_entp_seq", "MEDDEV_ENTP_SEQ"),
+    ):
+        val = (item.findtext(tag) or "").strip()
+        if val:
+            row[field_name] = val
+    return parsed_pub, row
+
+
+def _fetch_mfds_device_recalls(
+    endpoint: str,
+    timeout: float,
+    *,
+    since: date,
+    prev_seen: dict[str, str] | None = None,
+    outcome: _SourceOutcome | None = None,
+) -> list[dict[str, Any]]:
+    """Full single-path scan of MFDS device recall API 15056785 (getItemNameList04) at numOfRows=500.
+
+    MdlpRtrvlSleStpgeInfoService04 is ordered ascending by DEPT_RECEIPT_NO without date/sort filters,
+    and updates REPORT_SUBMIT_DATE or workflow state in-place on older receipts back to 2010. Scanning
+    all ~7,171 rows at the verified 500-row ceiling (~15 sequential requests) baselines older ophthalmic
+    receipts in `meta.baseline_seen` and guarantees complete coverage of both new filings and in-place
+    state transitions on older receipts without heuristic partitions, failing closed on any drift/mismatch.
+    Note: getSerialNumList04 does not expose a dept_receipt_no query filter, so lot-level serial
+    lookup remains on the linked emedi.mfds.go.kr recall detail page.
+    """
+    meta = outcome if outcome is not None else _SourceOutcome()
+    meta.mode = "full_scan"
+    key = _env("DATA_GO_KR_KEY")
+    if not key:
+        raise RuntimeError("DATA_GO_KR_KEY not set in environment or ~/.env")
+
+    page_size = max(1, MFDS_DEVICE_RECALL_PAGE_SIZE)
+    limit_pages = max(1, MFDS_DEVICE_RECALL_MAX_PAGES)
+    seen_map = prev_seen or {}
+    seen_ids = set(seen_map.keys())
+    meta.partitions_total = 1
+    meta.partitions_succeeded = 1
+    meta.pages_fetched = 0
+    meta.rows_scanned = 0
+
+    total_count, first_items = _fetch_data_go_kr_page(
+        endpoint, key, timeout, {}, page=1, rows=page_size
+    )
+    meta.pages_fetched = 1
+    if total_count <= 0 or not first_items:
+        meta.coverage_complete = False
+        meta.coverage_gap = (
+            f"mfds_device_recall_api page 1 returned totalCount={total_count}, items={len(first_items)}"
+        )
+        return []
+
+    expected_pages = math.ceil(total_count / page_size)
+    gaps: list[str] = []
+    if expected_pages > limit_pages:
+        gaps.append(
+            f"mfds_device_recall_api requires {expected_pages} pages "
+            f"(totalCount={total_count}, page_size={page_size}) exceeding max_pages={limit_pages}"
+        )
+
+    rows: list[dict[str, Any]] = []
+    seen_item_keys: set[tuple[str, str]] = set()
+    missing_identity_keys = 0
+
+    def _consume(page_idx: int, page_items: list[ET.Element]) -> None:
+        nonlocal missing_identity_keys
+        expected_len = (
+            page_size
+            if page_idx < expected_pages
+            else total_count - (expected_pages - 1) * page_size
+        )
+        if len(page_items) != expected_len:
+            gaps.append(
+                f"mfds_device_recall_api page {page_idx}/{expected_pages} returned "
+                f"{len(page_items)} items (expected {expected_len})"
+            )
+        meta.rows_scanned += len(page_items)
+        for item in page_items:
+            rec_no = (item.findtext("DEPT_RECEIPT_NO") or "").strip()
+            seq = (item.findtext("RECALL_ITEM_SEQ") or "").strip()
+            if rec_no and seq:
+                seen_item_keys.add((rec_no, seq))
+            else:
+                missing_identity_keys += 1
+            parsed_pub, row = _parse_mfds_device_item(item, endpoint, seen_ids=seen_ids)
+            if parsed_pub is not None:
+                _record_date_bounds(meta, parsed_pub)
+            if row is not None:
+                cid = _candidate_identity(row)
+                fp = _candidate_fingerprint(row)
+                if parsed_pub is None or parsed_pub >= since:
+                    rows.append(row)
+                elif cid in seen_map:
+                    if seen_map[cid] != fp:
+                        rows.append(row)
+                else:
+                    meta.baseline_seen[cid] = fp
+
+    _consume(1, first_items)
+    for page_idx in range(2, min(expected_pages, limit_pages) + 1):
+        page_total, page_items = _fetch_data_go_kr_page(
+            endpoint, key, timeout, {}, page=page_idx, rows=page_size
+        )
+        meta.pages_fetched += 1
+        if page_total != total_count:
+            gaps.append(
+                f"mfds_device_recall_api totalCount drifted mid-scan "
+                f"({total_count} -> {page_total} on page {page_idx}/{expected_pages})"
+            )
+            break
+        if not page_items:
+            gaps.append(
+                f"mfds_device_recall_api page {page_idx}/{expected_pages} returned 0 items "
+                f"(scanned={meta.rows_scanned}/{total_count})"
+            )
+            break
+        _consume(page_idx, page_items)
+
+    if meta.rows_scanned != total_count:
+        gaps.append(
+            f"mfds_device_recall_api scanned {meta.rows_scanned}/{total_count} rows "
+            f"across {meta.pages_fetched} pages"
+        )
+    if missing_identity_keys:
+        gaps.append(
+            f"mfds_device_recall_api missing DEPT_RECEIPT_NO/RECALL_ITEM_SEQ on "
+            f"{missing_identity_keys}/{meta.rows_scanned} rows"
+        )
+    if len(seen_item_keys) != meta.rows_scanned or len(seen_item_keys) != total_count:
+        gaps.append(
+            f"mfds_device_recall_api distinct keys {len(seen_item_keys)} != "
+            f"scanned {meta.rows_scanned} / totalCount {total_count}"
+        )
+
+    if gaps:
+        meta.coverage_complete = False
+        meta.coverage_gap = "; ".join(gaps[:3])
+    return _deduplicate_partition_rows(rows)
 
 
 # The HIRA API returns gnlNmCd but accepts product names as the search filter.
@@ -2794,6 +3070,7 @@ def _fetch_one_source(
     *,
     max_pages: int = DEFAULT_MAX_PAGES,
     only_partitions: set[str] | None = None,
+    prev_seen: dict[str, str] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Fetch a single source independently so callers can parallelize safely."""
@@ -2832,15 +3109,11 @@ def _fetch_one_source(
                 outcome=meta,
             )
         elif sid == "mfds_device_recall_api":
-            items = _fetch_mfds_xml(
-                sid,
+            items = _fetch_mfds_device_recalls(
                 spec.url,
-                ("PRDUCT", "MODEL_NAME", "RTRVL_RESN"),
-                ("RECALL_COMMAND_DATE", "COMMAND_DATE"),
                 timeout,
                 since=cutoff,
-                max_pages=min(max_pages, 5),
-                fallback_rss="plc0139",
+                prev_seen=prev_seen,
                 outcome=meta,
             )
         elif sid == "hira_case_reviews":
@@ -2954,6 +3227,8 @@ def _candidate_identity(item: dict[str, Any]) -> str:
             art = qs.get("articleNo", [None])[0]
         if art:
             return f"nhis_copay:articleNo:{art}"
+    if sid == "mfds_device_recall_api" and item.get("dept_receipt_no"):
+        return f"mfds_device_recall_api:{item['dept_receipt_no']}:{item.get('recall_item_seq') or '1'}"
     if sid in {"mfds_safety_api", "mfds_drug_recall_api", "mfds_device_recall_api"}:
         pub = str(item.get("published_at") or "")
         return f"{sid}:{_canonical_url_for_id(str(item.get('url') or ''))}:{pub}:{item.get('title', '')[:120]}"
@@ -3137,6 +3412,12 @@ def fetch_signals(
         spec = SOURCE_REGISTRY[sid]
         cfg = plan[sid]
         meta = _SourceOutcome()
+        raw_prev_seen = cfg["prev"].get("seen") if isinstance(cfg["prev"], dict) else None
+        prev_seen_map = (
+            {str(k): str(v) for k, v in raw_prev_seen.items()}
+            if isinstance(raw_prev_seen, dict)
+            else {}
+        )
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
@@ -3145,6 +3426,7 @@ def fetch_signals(
                 timeout,
                 max_pages=max_pages,
                 only_partitions=cfg["only_partitions"],
+                prev_seen=prev_seen_map,
                 outcome=meta,
             )
         else:
@@ -3344,7 +3626,9 @@ def fetch_signals(
                 "last_status": status,
                 "last_window_since": cfg["cutoff"].isoformat(),
                 "cursor": meta.cursor_after if is_complete_ok else prev.get("cursor"),
-                "seen": (prev_seen | new_seen_map) if is_complete_ok else prev_seen,
+                "seen": (meta.baseline_seen | prev_seen | new_seen_map)
+                if is_complete_ok
+                else prev_seen,
                 "last_signals": annotated_items if is_complete_ok else [],
                 "last_receipt": src_receipt,
             }
