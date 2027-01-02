@@ -481,7 +481,8 @@ async function listEvents(
       (SELECT EXISTS(SELECT 1 FROM events s
         WHERE s.supersedes_event_id=p.event_id)) AS has_explicit_successor,
       (SELECT EXISTS(SELECT 1 FROM events s
-        WHERE s.supersedes_event_id=p.event_id AND s.issued_at<=?)) AS superseded_known,
+        WHERE s.supersedes_event_id=p.event_id AND s.issued_at<=?
+          AND EXISTS (SELECT 1 FROM artifacts sa WHERE sa.event_id=s.event_id AND sa.published_at<=?))) AS superseded_known,
       (SELECT MAX(d) FROM (
         SELECT a.end_observed_at AS d FROM assertions a
           JOIN assertion_evidence ae USING(assertion_id)
@@ -502,6 +503,7 @@ async function listEvents(
       AND (? IS NULL OR EXISTS (SELECT 1 FROM artifacts a WHERE a.event_id=p.event_id AND a.published_at<=?))
       AND (? IS NULL OR ? IN (SELECT value FROM json_each(p.subspecialties)))
     ORDER BY p.issued_at DESC,p.event_id LIMIT ?`,
+    known,
     known,
     known,
     known,

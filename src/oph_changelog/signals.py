@@ -2510,16 +2510,21 @@ def _fetch_law_admrul(
         oldest_q: date | None = None
         for item in items:
             issued_raw = (item.findtext("발령일자") or "").strip()
+            created_raw = (item.findtext("생성일자") or "").strip()
+            effective_raw = (item.findtext("시행일자") or "").strip()
             issued = _parse_kr_date(issued_raw)
-            if issued:
-                _record_date_bounds(meta, issued)
-                if oldest_q is None or issued < oldest_q:
-                    oldest_q = issued
+            created = _parse_kr_date(created_raw)
+            effective = _parse_kr_date(effective_raw)
+            if issued and (oldest_q is None or issued < oldest_q):
+                oldest_q = issued
+            relevant_dates = [d for d in (issued, created, effective) if d is not None]
+            for d in relevant_dates:
+                _record_date_bounds(meta, d)
             name = (item.findtext("행정규칙명") or "").strip()
             ministry = (item.findtext("소관부처명") or "").strip()
             if not any(allowed in ministry for allowed in rule_spec.allowed_issuers):
                 continue
-            if since and issued and issued < since:
+            if since and relevant_dates and max(relevant_dates) < since:
                 continue
             raw_link = (item.findtext("행정규칙상세링크") or "").strip()
             seq = (item.findtext("행정규칙일련번호") or "").strip()
@@ -3898,7 +3903,7 @@ def _inspect_board_pagination(
                     visible_nums.extend(candidates)
                     if is_actionable:
                         actionable_nums.extend(candidates)
-                if is_actionable:
+                if is_actionable and not candidates:
                     label_blob = f"{cls_text} {text.lower()} {aria_label} {title_attr}"
                     if any(tok in label_blob for tok in _NEXT_PAGE_TOKENS):
                         has_next_token = True
@@ -4226,12 +4231,11 @@ def _fetch_board(
                 has_empty_marker = any(
                     marker in doc_text for marker in _BOARD_EMPTY_MARKERS
                 ) and not any(marker in doc_text for marker in _BOARD_BLOCK_MARKERS)
+                beyond_advertised = page_idx > max_advertised_page
                 beyond_total_pages = (
-                    known_total_pages is not None
-                    and page_idx > known_total_pages
-                    and page_idx > max_advertised_page
+                    known_total_pages is not None and page_idx > known_total_pages
                 )
-                if has_empty_marker or beyond_total_pages:
+                if beyond_advertised and (has_empty_marker or beyond_total_pages):
                     stopped_cleanly = True
                 else:
                     meta.coverage_complete = False
@@ -4520,7 +4524,7 @@ def _candidate_identity(item: dict[str, Any]) -> str:
 
 
 def _candidate_fingerprint(item: dict[str, Any]) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "title": item.get("title", ""),
         "published_at": item.get("published_at", ""),
         "effective_from": item.get("effective_from", ""),
@@ -4531,9 +4535,11 @@ def _candidate_fingerprint(item: dict[str, Any]) -> str:
         "status": item.get("status", ""),
         "prec_seq": item.get("prec_seq", ""),
         "attachments": item.get("attachments", ""),
-        "match_channel": item.get("match_channel") or "",
-        "matched_workflows": sorted(item.get("matched_workflows") or ()),
     }
+    if item.get("match_channel"):
+        payload["match_channel"] = item["match_channel"]
+    if item.get("matched_workflows"):
+        payload["matched_workflows"] = sorted(item["matched_workflows"])
     if item.get("source_id") == "fda_medwatch":
         payload["url"] = item.get("url", "")
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
@@ -4735,6 +4741,18 @@ def fetch_signals(
 
         if pending_window_since is not None and source_cutoff > pending_window_since:
             source_cutoff = pending_window_since
+        if (
+            retry_failed
+            and since is None
+            and prev_status != "ok"
+            and prev.get("last_window_since")
+        ):
+            try:
+                failed_window_since = date.fromisoformat(str(prev["last_window_since"]))
+            except ValueError:
+                failed_window_since = None
+            if failed_window_since is not None and source_cutoff > failed_window_since:
+                source_cutoff = failed_window_since
 
         plan[sid] = {
             "action": "fetch",

@@ -275,6 +275,7 @@ const body = marked.parse(
                 <tr
                   id={a.assertion_id}
                   data-wf-rule
+                  data-rule-key={a.qualifiers?.rule_key ?? ""}
                   data-from={a.valid_from}
                   data-precision={a.valid_from_precision ?? "day"}
                   data-to={a.valid_to ?? ""}
@@ -435,6 +436,18 @@ const body = marked.parse(
       return { cls: "wf-badge", text: `현행 (${from}부터)` };
     }
 
+    function shiftIsoDay(iso: string, deltaDays: number): string {
+      const [y, m, d] = iso.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      return dt.toISOString().slice(0, 10);
+    }
+
+    function endOfMonthIso(iso: string): string {
+      const [y, m] = iso.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m, 0));
+      return dt.toISOString().slice(0, 10);
+    }
+
     function syncWorkflow() {
       const day = date.value;
       const cutoff = known.checked ? day : "9999-12-31";
@@ -449,6 +462,33 @@ const body = marked.parse(
         el.hidden = el.dataset.published! > cutoff;
       }
 
+      // Compute knowledge-filtered successor boundaries per rule_key partition
+      // matching SQLite/Worker lead(valid_from) timeline semantics.
+      const scheduledToByRow = new Map<HTMLTableRowElement, string>();
+      const byRuleKey = new Map<string, HTMLTableRowElement[]>();
+      for (const tr of rows) {
+        const { ruleKey = "", observed = "", from = "" } = tr.dataset;
+        if (!ruleKey || !from || (observed && observed > cutoff)) continue;
+        const list = byRuleKey.get(ruleKey) ?? [];
+        list.push(tr);
+        byRuleKey.set(ruleKey, list);
+      }
+      for (const group of byRuleKey.values()) {
+        group.sort((a, b) => (a.dataset.from ?? "").localeCompare(b.dataset.from ?? ""));
+        for (let i = 0; i + 1 < group.length; i++) {
+          const next = group[i + 1];
+          const nextFrom = next.dataset.from ?? "";
+          if (!nextFrom) continue;
+          const nextPrecision = next.dataset.precision ?? "day";
+          scheduledToByRow.set(
+            group[i],
+            nextPrecision === "month"
+              ? endOfMonthIso(nextFrom)
+              : shiftIsoDay(nextFrom, -1),
+          );
+        }
+      }
+
       let visibleCount = 0;
       let pendingCount = 0;
       for (const tr of rows) {
@@ -457,19 +497,27 @@ const body = marked.parse(
         const actors = tr.dataset.actors ? tr.dataset.actors.split(" ") : [];
         const tiers = tr.dataset.tiers ? tr.dataset.tiers.split(" ") : [];
 
+        const visibleTo = to && (!end || end <= cutoff) ? to : "";
+        const scheduledTo = scheduledToByRow.get(tr) ?? "";
+        const effectiveTo =
+          visibleTo && scheduledTo
+            ? visibleTo < scheduledTo
+              ? visibleTo
+              : scheduledTo
+            : visibleTo || scheduledTo;
+
         const hiddenByDate =
           !day ||
           (observed && observed > cutoff) ||
-          (to && to < day && (!end || end <= cutoff));
+          Boolean(effectiveTo && effectiveTo < day);
         const hiddenByActor = !!(actor && actors.length && !actors.includes(actor));
         const hiddenByTier = !!(tier && tiers.length && !tiers.includes(tier));
 
         tr.hidden = Boolean(hiddenByDate || hiddenByActor || hiddenByTier);
 
-        const visibleTo = to && (!end || end <= cutoff) ? to : "";
         const badgeEl = tr.querySelector<HTMLElement>("[data-status-badge]");
         if (badgeEl && day) {
-          const next = computeBadge(from, precision, visibleTo, day, status);
+          const next = computeBadge(from, precision, effectiveTo, day, status);
           badgeEl.className = next.cls;
           badgeEl.textContent = next.text;
         }

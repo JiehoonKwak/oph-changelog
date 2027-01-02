@@ -833,6 +833,7 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     assert "empty statute responses" in src_zero["coverage_gap"]
 
     # 6. law_admrul_api emits public unauthenticated admRulInfoR.do URLs (never DRF)
+    #    and retains newly created/effective rules whose 발령일자 predates since.
     monkeypatch.setattr(
         signals,
         "_http_get",
@@ -842,13 +843,15 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
             "<행정규칙일련번호>2100000291556</행정규칙일련번호>"
             "<행정규칙명>보험업감독규정</행정규칙명>"
             "<소관부처명>금융위원회</소관부처명>"
-            "<발령일자>20261224</발령일자>"
-            "<발령번호>제2026-48호</발령번호>"
+            "<발령일자>20261218</발령일자>"
+            "<생성일자>20261231</생성일자>"
+            "<시행일자>20270101</시행일자>"
+            "<발령번호>제2026-57호</발령번호>"
             "<행정규칙상세링크>/DRF/lawService.do?OC=secret&amp;target=admrul&amp;ID=2100000291556&amp;type=HTML</행정규칙상세링크>"
             "</admrul></AdmRulSearch>"
         ),
     )
-    r_admrul = signals.fetch_signals(only={"law_admrul_api"}, since=date(2026, 12, 1))
+    r_admrul = signals.fetch_signals(only={"law_admrul_api"}, since=date(2026, 12, 30))
     admrul_urls = [s["url"] for s in r_admrul["signals"]]
     assert admrul_urls
     assert all(
@@ -1180,6 +1183,56 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     assert src_cap["enumeration"]["coverage_complete"] is False
     assert src_cap["last_success_at"] == seed_ts
 
+    # 11e. Empty-list marker on intermediate page 2 when page 3 was advertised must fail closed
+    hira_3p_empty_p2 = {
+        1: hira_3p[1],
+        2: '<html><body><table><tbody><tr><td colspan="2">조회 결과가 없습니다.</td></tr></tbody></table></body></html>',
+        3: hira_3p[3],
+    }
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: hira_3p_empty_p2[
+            int(dict(parse_qsl(urlsplit(url).query)).get("pageIndex", "1"))
+        ],
+    )
+    r_hira_mid_empty = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        state_path=state_undated,
+        max_pages=3,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    src_mid = r_hira_mid_empty["receipt"]["sources"]["hira_drug_committee"]
+    assert src_mid["status"] == "coverage_gap"
+    assert src_mid["enumeration"]["coverage_complete"] is False
+    assert src_mid["last_success_at"] == seed_ts
+
+    # 11f. Final page with explicit backward/current-page next/last links stops cleanly without extra request
+    hira_final_p9 = (
+        '<html><body><table><tbody>'
+        '<tr><td>9</td><td class="col-tit">'
+        '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=90">2025년 제1차 약제급여평가위원회</a>'
+        "</td></tr></tbody></table>"
+        '<div class="pagination">'
+        '<a href="?pageIndex=1">1</a><strong>1</strong>'
+        '<a class="next" href="?pageIndex=1">다음</a>'
+        '<a class="last" href="?pageIndex=1">마지막</a>'
+        "</div></body></html>"
+    )
+    fetched_final: list[str] = []
+    monkeypatch.setattr(
+        signals,
+        "_http_get",
+        lambda url, **kw: (fetched_final.append(url), hira_final_p9)[1],
+    )
+    r_final = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        max_pages=1,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r_final["receipt"]["sources"]["hira_drug_committee"]["status"] == "ok"
+    assert len(fetched_final) == 1
+
 
 def test_retry_failed_profile_invalidation_and_window_preservation(
     monkeypatch, tmp_path: Path
@@ -1457,3 +1510,80 @@ def test_retry_failed_profile_invalidation_and_window_preservation(
     assert captured_post == [(date(2026, 12, 16), {"p2"})]
     assert r_post["receipt"]["sources"]["law_prec_api"]["status"] == "ok"
     assert r_post["receipt"]["sources"]["law_prec_api"]["reclassified_for_profile_update"] is True
+
+    # 4. Non-partitioned failed retry across a profile upgrade preserves its original last_window_since
+    state_nonpart = tmp_path / "state_nonpart_retry.json"
+    state_nonpart.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "fss_press": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": "2026-12-30T00:00:00Z",
+                        "last_status": "failed",
+                        "last_window_since": "2026-10-01",
+                        "profile_registry_version": "old-v0",
+                        "seen": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured_nonpart: list[date] = []
+
+    def fake_fetch_nonpart(
+        sid,
+        spec,
+        cutoff,
+        timeout,
+        *,
+        max_pages=10,
+        only_partitions=None,
+        prev_seen=None,
+        has_full_scan_baseline=False,
+        outcome=None,
+    ):
+        captured_nonpart.append(cutoff)
+        if outcome is not None:
+            outcome.coverage_complete = True
+        return [], {}
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_fetch_nonpart)
+    monkeypatch.setattr(signals, "_DEFAULT_FETCH_ONE_SOURCE", fake_fetch_nonpart)
+    r_nonpart = signals.fetch_signals(
+        only={"fss_press"},
+        state_path=state_nonpart,
+        retry_failed=True,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert captured_nonpart == [date(2026, 10, 1)]
+    assert r_nonpart["receipt"]["sources"]["fss_press"]["window"]["since"] == "2026-10-01"
+
+    # 5. Unchanged records without workflow classification keep identical pre-Wave-1 fingerprints
+    legacy_item = {
+        "source_id": "hira_fee_api",
+        "title": "S5070 유리체강내주입술",
+        "published_at": "2026-12-01",
+        "effective_from": "2026-12-01",
+        "api_relative_points": 1234.5,
+    }
+    legacy_payload = {
+        "title": legacy_item["title"],
+        "published_at": legacy_item["published_at"],
+        "effective_from": legacy_item["effective_from"],
+        "pay_type": "",
+        "listed_ceiling_krw": None,
+        "unit": "",
+        "api_relative_points": 1234.5,
+        "status": "",
+        "prec_seq": "",
+        "attachments": "",
+    }
+    import hashlib
+
+    expected_fp = hashlib.sha256(
+        json.dumps(legacy_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
+    assert signals._candidate_fingerprint(legacy_item) == expected_fp

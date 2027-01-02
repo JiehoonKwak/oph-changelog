@@ -494,13 +494,13 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
       INSERT INTO entities VALUES ('workflow:indemnity_medical_consultation', 'workflow', '실손 의료자문', 'Indemnity Medical Consultation', '{}', NULL, NULL);
       INSERT INTO specialties VALUES ('workflow:indemnity_medical_consultation', 'cataract_refractive');
       INSERT INTO events VALUES
-        ('fsc-wf-2026-02', 'financial_regulatory_policy', NULL, NULL, 'superseded', 'notable_update', NULL, NULL, NULL, '2026-02-01', '2026-02-01', 'day', NULL, '2026-06-15', NULL, '["cataract_refractive"]'),
+        ('fsc-wf-2026-02', 'financial_regulatory_policy', NULL, NULL, 'superseded', 'notable_update', '후속 대체 요약', NULL, NULL, '2026-02-01', '2026-02-01', 'day', '2026-12-31', '2026-06-15', NULL, '["cataract_refractive"]'),
         ('fsc-wf-2026-delayed', 'financial_regulatory_policy', NULL, NULL, 'effective_current', 'notable_update', NULL, NULL, NULL, '2026-02-10', '2026-02-10', 'day', NULL, NULL, NULL, '["cataract_refractive"]'),
         ('fsc-wf-2026-12', 'financial_regulatory_policy', NULL, NULL, 'approved_pending_effective', 'practice_or_billing_changing', NULL, NULL, NULL, '2026-12-15', '2027-03-01', 'month', NULL, NULL, 'fsc-wf-2026-02', '["cataract_refractive"]');
       INSERT INTO artifacts VALUES
         ('art-feb', 'fsc-wf-2026-02', 'fsc', 'press_release', 'https://example.org/feb', 'feb.pdf', 1, '${sha1}', '2026-02-01T00:00:00Z', '2026-02-01', 'kogl_1', 'FSC', 1),
         ('art-delayed', 'fsc-wf-2026-delayed', 'fsc', 'press_release', 'https://example.org/delayed', 'delayed.pdf', 1, '${sha4}', '2026-02-25T00:00:00Z', '2026-02-25', 'kogl_1', 'FSC', 1),
-        ('art-dec', 'fsc-wf-2026-12', 'fsc', 'press_release', 'https://example.org/dec', 'dec.pdf', 1, '${sha2}', '2026-12-15T00:00:00Z', '2026-12-15', 'kogl_1', 'FSC', 1),
+        ('art-dec', 'fsc-wf-2026-12', 'fsc', 'press_release', 'https://example.org/dec', 'dec.pdf', 1, '${sha2}', '2026-12-20T00:00:00Z', '2026-12-20', 'kogl_1', 'FSC', 1),
         ('art-excl', 'fsc-wf-2026-02', 'fsc', 'regulatory_guidance', 'https://example.org/excl', 'excl.pdf', 1, '${sha3}', '2026-02-01T00:00:00Z', '2026-02-01', 'kogl_1', 'FSC', 1);
       INSERT INTO evidence VALUES
         ('ev-feb', 'art-feb', '${sha1}', 'regulatory_policy', '1.', 'new', NULL, '{"actor":"insurer","applicable_settings":["outpatient"],"applicable_tiers":["의원","병원"],"applies_to_ophthalmology":true,"authority_type":"operational_guidance","scope":"workflow_rule"}'),
@@ -572,12 +572,27 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
     assert.equal(feb19.events[0].lifecycle_stage, "effective_current");
     assert.ok(!("superseded_known" in feb19.events[0]));
 
-    // On/after superseding event's issued_at (2026-12-15): fsc-wf-2026-02 is superseded.
+    // On 2026-12-15 (successor issued_at=12-15, but its first artifact published_at=12-20):
+    // successor is still hidden, so predecessor MUST remain effective_current with redacted end/summary.
     const dec15 = await memCall("list_policy_events", {
       known_at: "2026-12-15",
     });
-    const febAfterSupersede = dec15.events.find((e) => e.event_id === "fsc-wf-2026-02");
+    assert.equal(dec15.events.find((e) => e.event_id === "fsc-wf-2026-12"), undefined);
+    const febBeforeSuccessorPub = dec15.events.find((e) => e.event_id === "fsc-wf-2026-02");
+    assert.equal(febBeforeSuccessorPub.lifecycle_stage, "effective_current");
+    assert.equal(febBeforeSuccessorPub.effective_to, null);
+    assert.equal(febBeforeSuccessorPub.before_vs_after_ko, null);
+    assert.ok(febBeforeSuccessorPub.gap_flags.includes("summary_redacted_for_known_at"));
+    assert.ok(!("superseded_known" in febBeforeSuccessorPub));
+
+    // On 2026-12-20 (when successor artifact is public): predecessor becomes superseded.
+    const dec20 = await memCall("list_policy_events", {
+      known_at: "2026-12-20",
+    });
+    assert.ok(dec20.events.find((e) => e.event_id === "fsc-wf-2026-12"));
+    const febAfterSupersede = dec20.events.find((e) => e.event_id === "fsc-wf-2026-02");
     assert.equal(febAfterSupersede.lifecycle_stage, "superseded");
+    assert.equal(febAfterSupersede.effective_to, "2026-12-31");
     assert.ok(!("superseded_known" in febAfterSupersede));
 
     const beforeCorrection = await memCall("list_policy_events", {

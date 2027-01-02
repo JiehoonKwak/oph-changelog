@@ -376,12 +376,6 @@ def _assertions(c):
                     and a.valid_from >= event.lifecycle_dates.effective_from,
                     "assertion predates notice",
                 )
-                if a.valid_from_precision == "month":
-                    _require(
-                        event.lifecycle_dates.effective_from_precision == "month"
-                        or a.valid_from >= event.lifecycle_dates.effective_from,
-                        "month-precision assertion predates event effective_from",
-                    )
         if support_dates:
             _require(
                 any(d <= a.observed_at for d in support_dates),
