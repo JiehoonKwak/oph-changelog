@@ -920,7 +920,87 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     assert src_undated["enumeration"]["coverage_complete"] is False
     assert src_undated["last_success_at"] == seed_ts
 
-    # 9. retry_failed invalidates cached partitions when profile_registry_version changes
+    # 10. FSC malformed article row (missing link) and FSS empty-title link fail closed
+    state_fsc_bad = tmp_path / "state_fsc_bad.json"
+    state_fsc_bad.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "fsc_press": {
+                        "last_success_at": seed_ts,
+                        "last_attempt_at": seed_ts,
+                        "last_status": "ok",
+                        "profile_registry_version": profiles.PROFILE_REGISTRY_VERSION,
+                        "seen": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    fsc_malformed_html = (
+        '<html><body><div class="board-list-wrap"><ul>'
+        '<li><div class="cont"><div class="subject">링크 누락 실손보험 보도자료</div><div class="day">2026-12-30</div></div></li>'
+        '<li><div class="cont"><div class="subject"><a href="/no010101/85500">일반 금융 안내</a></div><div class="day">2026-12-20</div></div></li>'
+        "</ul></div></body></html>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: fsc_malformed_html)
+    r_fsc_bad = signals.fetch_signals(
+        only={"fsc_press"},
+        state_path=state_fsc_bad,
+        overlap_days=2,
+        max_pages=2,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r_fsc_bad["receipt"]["sources"]["fsc_press"]["status"] == "coverage_gap"
+    assert r_fsc_bad["receipt"]["sources"]["fsc_press"]["last_success_at"] == seed_ts
+
+    state_empty_title = tmp_path / "state_empty_title.json"
+    _seed_state(state_empty_title)
+    fss_empty_title_html = _fss_press_page(
+        [
+            ("501", "20021", "", "보험감독국", "2026-12-30"),
+            ("500", "20020", "일반 금융 안내", "기획국", "2026-12-20"),
+        ]
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: fss_empty_title_html)
+    r_empty_title = signals.fetch_signals(
+        only={"fss_press"},
+        state_path=state_empty_title,
+        overlap_days=2,
+        max_pages=2,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r_empty_title["receipt"]["sources"]["fss_press"]["status"] == "coverage_gap"
+    assert r_empty_title["receipt"]["sources"]["fss_press"]["last_success_at"] == seed_ts
+
+    # 11. Short undated HIRA page with <button class="next" onclick="goNext()"> fails closed
+    hira_btn_html = (
+        '<html><body><table><tbody>'
+        '<tr><td>1</td><td class="col-tit">'
+        '<a href="/bbsDummy.do?pgmid=HIRAA030014040000&amp;brdBltNo=101">2026년 제12차 약제급여평가위원회 심의결과</a>'
+        "</td></tr></tbody></table>"
+        '<div class="pagination"><strong>1</strong><button class="next" onclick="goNext()">다음</button></div>'
+        "</body></html>"
+    )
+    monkeypatch.setattr(signals, "_http_get", lambda url, **kw: hira_btn_html)
+    r_hira_btn = signals.fetch_signals(
+        only={"hira_drug_committee"},
+        state_path=state_undated,
+        max_pages=1,
+        now=datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+    )
+    assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["status"] == "coverage_gap"
+    assert r_hira_btn["receipt"]["sources"]["hira_drug_committee"]["last_success_at"] == seed_ts
+
+
+def test_retry_failed_profile_invalidation_and_window_preservation(
+    monkeypatch, tmp_path: Path
+):
+    seed_ts = "2026-12-28T00:00:00Z"
+
+    # 1. retry_failed invalidates cached partitions when profile_registry_version changes
     state_retry = tmp_path / "state_retry_profile.json"
     state_retry.write_text(
         json.dumps(
@@ -984,3 +1064,144 @@ def test_board_unexpected_empty_page2_and_unparseable_dates_preserve_watermark(
     src_retry = r_retry["receipt"]["sources"]["law_prec_api"]
     assert src_retry["reclassified_for_profile_update"] is True
     assert src_retry["window"]["basis"] == "profile_update_reclassification"
+    assert src_retry["window"]["since"] <= "2026-12-20"
+
+    # 2. First-run partial failure with current profile version preserves retry partitions & original window,
+    #    and a stale profile change during retry also preserves the original wider retry window.
+    state_first_partial = tmp_path / "state_first_partial.json"
+    state_first_partial.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "law_prec_api": {
+                        "last_success_at": None,
+                        "last_attempt_at": "2026-12-30T00:00:00Z",
+                        "last_status": "partial",
+                        "last_window_since": "2026-10-01",
+                        "profile_registry_version": None,
+                        "seen": {},
+                        "pending_retry": {
+                            "attempt_started_at": "2026-12-30T00:00:00Z",
+                            "run_date_kst": "2026-12-30",
+                            "window_since": "2026-10-01",
+                            "profile_registry_version": profiles.PROFILE_REGISTRY_VERSION,
+                            "succeeded_partitions": ["p1"],
+                            "failed_partitions": ["p2"],
+                            "partial_by_partition": {
+                                "p1": [
+                                    {
+                                        "source_id": "law_prec_api",
+                                        "title": "안과 판례",
+                                        "published_at": "2026-10-15",
+                                        "url": "https://www.law.go.kr/LSW/precInfoP.do?precSeq=99999",
+                                        "matched_keywords": ["안과"],
+                                    }
+                                ]
+                            },
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured_first: list[tuple[date, object]] = []
+
+    def fake_fetch_first(
+        sid,
+        spec,
+        cutoff,
+        timeout,
+        *,
+        max_pages=10,
+        only_partitions=None,
+        prev_seen=None,
+        has_full_scan_baseline=False,
+        outcome=None,
+    ):
+        captured_first.append((cutoff, only_partitions))
+        if outcome is not None:
+            outcome.partitions_total = 2
+            outcome.partitions_succeeded = 1
+            outcome.succeeded_partitions = ["p2"]
+            outcome.failed_partitions = []
+            outcome.partial_by_partition = {"p2": []}
+            outcome.coverage_complete = True
+        return [], {}
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_fetch_first)
+    monkeypatch.setattr(signals, "_DEFAULT_FETCH_ONE_SOURCE", fake_fetch_first)
+    r_first = signals.fetch_signals(
+        only={"law_prec_api"},
+        state_path=state_first_partial,
+        retry_failed=True,
+        now=datetime(2026, 12, 30, 1, 0, tzinfo=UTC),
+    )
+    assert captured_first == [(date(2026, 10, 1), {"p2"})]
+    assert r_first["receipt"]["sources"]["law_prec_api"]["status"] == "ok"
+    assert any(s["url"].endswith("precSeq=99999") for s in r_first["signals"])
+
+    # Stale profile version on pending_retry must still preserve the 2026-10-01 window!
+    state_stale_win = tmp_path / "state_stale_win.json"
+    state_stale_win.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sources": {
+                    "law_prec_api": {
+                        "last_success_at": None,
+                        "last_attempt_at": "2026-12-30T00:00:00Z",
+                        "last_status": "partial",
+                        "last_window_since": "2026-10-01",
+                        "profile_registry_version": "old-v0",
+                        "seen": {},
+                        "pending_retry": {
+                            "attempt_started_at": "2026-12-30T00:00:00Z",
+                            "run_date_kst": "2026-12-30",
+                            "window_since": "2026-10-01",
+                            "profile_registry_version": "old-v0",
+                            "succeeded_partitions": ["p1"],
+                            "failed_partitions": ["p2"],
+                            "partial_by_partition": {"p1": []},
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured_stale: list[tuple[date, object]] = []
+
+    def fake_fetch_stale(
+        sid,
+        spec,
+        cutoff,
+        timeout,
+        *,
+        max_pages=10,
+        only_partitions=None,
+        prev_seen=None,
+        has_full_scan_baseline=False,
+        outcome=None,
+    ):
+        captured_stale.append((cutoff, only_partitions))
+        if outcome is not None:
+            outcome.partitions_total = 2
+            outcome.partitions_succeeded = 2
+            outcome.succeeded_partitions = ["p1", "p2"]
+            outcome.failed_partitions = []
+            outcome.coverage_complete = True
+        return [], {}
+
+    monkeypatch.setattr(signals, "_fetch_one_source", fake_fetch_stale)
+    monkeypatch.setattr(signals, "_DEFAULT_FETCH_ONE_SOURCE", fake_fetch_stale)
+    r_stale = signals.fetch_signals(
+        only={"law_prec_api"},
+        state_path=state_stale_win,
+        retry_failed=True,
+        now=datetime(2026, 12, 30, 1, 0, tzinfo=UTC),
+    )
+    assert captured_stale == [(date(2026, 10, 1), None)]
+    assert r_stale["receipt"]["sources"]["law_prec_api"]["reclassified_for_profile_update"] is True
+    assert r_stale["receipt"]["sources"]["law_prec_api"]["window"]["since"] == "2026-10-01"

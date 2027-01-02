@@ -716,4 +716,19 @@ test("list_policy_events known_at filters events, attachments, and redacts futur
   );
   assert.ok(notice41After);
   assert.equal(notice41After.corrected_at, "2022-02-23");
+
+  // Unrelated intermediate price-change end_observed_at (2012-03-13) must NOT
+  // leak a future delisting effective_to (2018-10-31) on known_at=2012-03-13.
+  const mar13_2012 = await call("list_policy_events", {
+    known_at: "2012-03-13",
+    limit: 30,
+  });
+  const notice2012_20 = mar13_2012.events.find(
+    (e) => e.event_id === "mohw-notice-2012-20",
+  );
+  assert.ok(notice2012_20);
+  assert.equal(notice2012_20.lifecycle_stage, "effective_current");
+  assert.equal(notice2012_20.effective_to, null);
+  assert.equal(notice2012_20.before_vs_after_ko, null);
+  assert.ok(notice2012_20.gap_flags.includes("summary_redacted_for_known_at"));
 });

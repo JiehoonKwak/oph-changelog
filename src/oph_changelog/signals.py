@@ -3862,9 +3862,13 @@ def _extract_board_total_pages(soup: BeautifulSoup, page_param: str) -> int | No
             elif text.isdigit() and int(text) >= 1:
                 page_nums.append(int(text))
             elif (
-                el.name == "a"
-                and href
-                and href not in {"#", "#none", "javascript:void(0)"}
+                el.name in {"a", "button"}
+                and "disabled" not in cls_text
+                and not el.has_attr("disabled")
+                and (
+                    (href and href not in {"#", "#none", "javascript:void(0)"})
+                    or bool(onclick)
+                )
                 and any(
                     tok in cls_text or tok in text.lower()
                     for tok in ("next", "last", "end", "다음", "마지막", "끝")
@@ -3883,8 +3887,8 @@ def _board_has_next_page(
     known_total_pages: int | None,
 ) -> bool:
     """Return True if pagination controls indicate a page beyond `page_idx`."""
-    if known_total_pages is not None:
-        return page_idx < known_total_pages
+    if known_total_pages is not None and page_idx < known_total_pages:
+        return True
     param_re = re.compile(rf"(?:^|[?&]){re.escape(page_param)}=(\d+)", re.IGNORECASE)
     onclick_re = re.compile(r"\(\s*['\"]?(\d+)['\"]?\s*\)")
     for selector in _BOARD_PAGINATION_SELECTORS:
@@ -4061,13 +4065,27 @@ def _fetch_board(
         for row in rows:
             a = row.select_one(board_spec.link_selector)
             if a is None:
-                if board_spec.empty_row_skip_without_link:
-                    continue
                 row_lower = " ".join(row.get_text(" ", strip=True).split()).lower()
-                if row_lower and not any(
+                is_header_row = (
+                    row.find("th") is not None and row.find("td") is None
+                )
+                is_empty_placeholder = not row_lower or any(
                     marker in row_lower for marker in _BOARD_EMPTY_MARKERS
-                ):
-                    malformed_rows += 1
+                )
+                if is_header_row or is_empty_placeholder:
+                    continue
+                if board_spec.empty_row_skip_without_link:
+                    # FSC wraps non-article spacer <li> nodes alongside article <li> rows.
+                    # Only skip rows lacking article content/date metadata; fail closed on
+                    # actual article rows whose expected link disappeared.
+                    has_article_signal = (
+                        row.select_one(".cont, .subject, .day") is not None
+                        or _extract_first_date(row_lower) is not None
+                        or len(row_lower) >= 6
+                    )
+                    if not has_article_signal:
+                        continue
+                malformed_rows += 1
                 continue
             meta.rows_scanned += 1
             raw_href = str(a.get("href") or "").strip()
@@ -4130,6 +4148,7 @@ def _fetch_board(
 
             title = _clean_board_title(a.get_text(" ", strip=True))
             if len(title) < 2:
+                malformed_rows += 1
                 continue
 
             attachments: list[str] = []
@@ -4596,18 +4615,27 @@ def fetch_signals(
         )
 
         pending = prev.get("pending_retry") if isinstance(prev.get("pending_retry"), dict) else None
+        pending_window_since: date | None = None
+        if pending and pending.get("window_since"):
+            try:
+                pending_window_since = date.fromisoformat(str(pending["window_since"]))
+            except ValueError:
+                pending_window_since = None
+        pending_version = (
+            pending.get("profile_registry_version")
+            if isinstance(pending, dict) and pending.get("profile_registry_version") is not None
+            else prev_profile_version
+        )
         pending_profile_stale = (
             state_path is not None
             and has_cc_profiles
             and pending is not None
-            and (
-                prev_profile_version != current_profile_version
-                or pending.get("profile_registry_version") != current_profile_version
-            )
+            and pending_version != current_profile_version
         )
         if profile_updated or pending_profile_stale:
             # Invalidate cached partial partitions from a prior profile version so
-            # retry_failed re-evaluates every partition under the updated profiles.
+            # retry_failed re-evaluates every partition under the updated profiles,
+            # while preserving the earlier retry window below.
             pending = None
             profile_updated = True
         prev_status = prev.get("last_status")
@@ -4666,6 +4694,9 @@ def fetch_signals(
                 else "default_lookback"
             )
             reclassified = profile_updated
+
+        if pending_window_since is not None and source_cutoff > pending_window_since:
+            source_cutoff = pending_window_since
 
         plan[sid] = {
             "action": "fetch",

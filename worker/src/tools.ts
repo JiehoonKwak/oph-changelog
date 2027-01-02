@@ -488,10 +488,12 @@ async function listEvents(
           JOIN evidence ev USING(evidence_id)
           JOIN artifacts ar USING(artifact_id)
           WHERE ar.event_id=p.event_id AND a.end_observed_at IS NOT NULL
+            AND (p.effective_to IS NULL OR a.valid_to = p.effective_to)
         UNION ALL
         SELECT f.end_observed_at AS d FROM fees f
           JOIN artifacts ar USING(artifact_id)
           WHERE ar.event_id=p.event_id AND f.end_observed_at IS NOT NULL
+            AND (p.effective_to IS NULL OR f.effective_to = p.effective_to)
       )) AS latest_end_observed,
       (SELECT EXISTS(SELECT 1 FROM artifacts a
         WHERE a.event_id=p.event_id AND a.published_at>?)) AS has_future_artifacts
@@ -542,13 +544,16 @@ async function listEvents(
                   : "approved_pending_effective";
               effective_to = null;
             } else if (row.effective_to !== null) {
-              // Inherently bounded event (e.g., annual fee table) without a separate
-              // successor record: active through its scheduled effective_to, superseded after.
+              // No matching termination provenance for this event's effective_to:
+              // never expose a future effective_to as known before it passes;
+              // once strictly past known_at, preserve superseded status.
               if (row.effective_to >= known_at) {
+                endNotYetKnown = true;
                 lifecycle_stage =
                   row.effective_from <= known_at
                     ? "effective_current"
                     : "approved_pending_effective";
+                effective_to = null;
               }
             }
           } else if (
