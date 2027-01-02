@@ -521,6 +521,7 @@ class _SourceOutcome:
     failed_partitions: list[str] = field(default_factory=list)
     partial_by_partition: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     fda_url_to_cid: dict[str, str] = field(default_factory=dict)
+    fda_rss_updates: dict[str, dict[str, str]] = field(default_factory=dict)
     baseline_seen: dict[str, str] = field(default_factory=dict)
     coverage_complete: bool = True
     coverage_gap: str | None = None
@@ -955,6 +956,7 @@ def _fetch_fda_medwatch(
     *,
     prev_seen: dict[str, str] | None = None,
     prev_url_to_cid: dict[str, str] | None = None,
+    prev_rss_updates: dict[str, dict[str, str]] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> list[dict[str, Any]]:
     """Atomically fetch all 4 correlated FDA streams (3 official tables + MedWatch RSS discovery feed).
@@ -1036,11 +1038,13 @@ def _fetch_fda_medwatch(
             else:
                 active_table_urls.add(canon)
                 entity_uuid = str(raw_row.get("fda_entity_uuid") or "").strip()
-                row_cid = (
-                    f"fda_medwatch:uuid:{entity_uuid}"
-                    if entity_uuid
-                    else f"fda_medwatch:{canon}"
-                )
+                existing_mapped = url_to_cid.get(canon, "")
+                if entity_uuid:
+                    row_cid = f"fda_medwatch:uuid:{entity_uuid}"
+                elif existing_mapped.startswith("fda_medwatch:uuid:"):
+                    row_cid = existing_mapped
+                else:
+                    row_cid = f"fda_medwatch:{canon}"
                 active_table_cids.add(row_cid)
                 url_to_cid[canon] = row_cid
                 if title_str:
@@ -1132,6 +1136,7 @@ def _fetch_fda_medwatch(
 
     rss_context_by_key: dict[str, str] = {}
     rss_date_by_key: dict[str, date] = {}
+    rss_latest_by_key: dict[str, tuple[str, str]] = {}
     table_context_by_key: dict[str, str] = {}
     table_date_by_key: dict[str, date] = {}
     for part_id, _is_primary_table, parsed, _malformed in parsed_by_part:
@@ -1159,6 +1164,18 @@ def _fetch_fda_medwatch(
                     entity_key not in rss_date_by_key or dt_val > rss_date_by_key[entity_key]
                 ):
                     rss_date_by_key[entity_key] = dt_val
+                rss_iso = (
+                    dt_val.isoformat()
+                    if dt_val is not None
+                    else str(raw_row.get("published_at") or "").strip()
+                )
+                rss_title = str(raw_row.get("title") or "").strip()
+                candidate_rss = (rss_iso, rss_title)
+                if (
+                    entity_key not in rss_latest_by_key
+                    or candidate_rss > rss_latest_by_key[entity_key]
+                ):
+                    rss_latest_by_key[entity_key] = candidate_rss
             else:
                 table_context_by_key[entity_key] = (
                     f"{table_context_by_key[entity_key]} {ctx}"
@@ -1238,10 +1255,51 @@ def _fetch_fda_medwatch(
                 f"{part_id} oldest active row {table_oldest.isoformat()} > cutoff {since.isoformat()}"
             )
 
+    prev_rss_by_cid: dict[str, tuple[str, str]] = {}
+    for raw_cid, raw_entry in (prev_rss_updates or {}).items():
+        if not isinstance(raw_entry, dict):
+            continue
+        pair = (
+            str(raw_entry.get("published_at") or "").strip(),
+            str(raw_entry.get("title") or "").strip(),
+        )
+        if not pair[0] and not pair[1]:
+            continue
+        targets = {str(raw_cid)}
+        if (parsed_leg := _parse_fda_legacy_key(str(raw_cid))) and (
+            mapped_cid := url_to_cid.get(parsed_leg[0])
+        ):
+            targets.add(mapped_cid)
+        for target_cid in targets:
+            if target_cid not in prev_rss_by_cid or pair > prev_rss_by_cid[target_cid]:
+                prev_rss_by_cid[target_cid] = pair
+
     deduped = _deduplicate_partition_rows(relevant_rows)
     emitted_rows: list[dict[str, Any]] = []
     for row in deduped:
         cid = _candidate_identity(row)
+        if row.get("alert_kind") != "medwatch_rss":
+            cur_rss = rss_latest_by_key.get(cid)
+            prev_rss = prev_rss_by_cid.get(cid)
+            if cur_rss is None:
+                effective_rss = prev_rss
+            elif (
+                prev_rss is None
+                or cur_rss[0] > prev_rss[0]
+                or (cur_rss[0] == prev_rss[0] and cur_rss[1] != prev_rss[1])
+            ):
+                effective_rss = cur_rss
+            else:
+                effective_rss = prev_rss
+            if effective_rss is not None:
+                meta.fda_rss_updates[cid] = {
+                    "published_at": effective_rss[0],
+                    "title": effective_rss[1],
+                }
+                if effective_rss[0]:
+                    row["rss_updated_at"] = effective_rss[0]
+                if effective_rss[1]:
+                    row["rss_update_title"] = effective_rss[1]
         fp = _candidate_fingerprint(row)
         eff_dt = effective_dt_by_cid.get(cid)
         if eff_dt is None or eff_dt >= since:
@@ -3049,6 +3107,7 @@ def _fetch_one_source(
     only_partitions: set[str] | None = None,
     prev_seen: dict[str, str] | None = None,
     prev_url_to_cid: dict[str, str] | None = None,
+    prev_rss_updates: dict[str, dict[str, str]] | None = None,
     outcome: _SourceOutcome | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Fetch a single source independently so callers can parallelize safely."""
@@ -3063,6 +3122,7 @@ def _fetch_one_source(
                 timeout,
                 prev_seen=prev_seen,
                 prev_url_to_cid=prev_url_to_cid,
+                prev_rss_updates=prev_rss_updates,
                 outcome=meta,
             )
         elif sid == "openfda_drugs":
@@ -3250,6 +3310,9 @@ def _candidate_fingerprint(item: dict[str, Any]) -> str:
         "prec_seq": item.get("prec_seq", ""),
         "attachments": item.get("attachments", ""),
     }
+    if item.get("rss_updated_at") or item.get("rss_update_title"):
+        payload["rss_updated_at"] = item.get("rss_updated_at", "")
+        payload["rss_update_title"] = item.get("rss_update_title", "")
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
@@ -3437,6 +3500,23 @@ def fetch_signals(
             if str(k).strip() and str(v).strip()
         }
 
+    def _prev_fda_rss_updates(
+        prev_entry: dict[str, Any] | None,
+    ) -> dict[str, dict[str, str]]:
+        if not isinstance(prev_entry, dict):
+            return {}
+        raw_map = prev_entry.get("fda_rss_updates")
+        if not isinstance(raw_map, dict):
+            return {}
+        return {
+            str(k): {
+                "published_at": str(v.get("published_at") or "").strip(),
+                "title": str(v.get("title") or "").strip(),
+            }
+            for k, v in raw_map.items()
+            if str(k).strip() and isinstance(v, dict)
+        }
+
     def _run_source(sid: str) -> tuple[list[dict[str, Any]], dict[str, str], _SourceOutcome]:
         spec = SOURCE_REGISTRY[sid]
         cfg = plan[sid]
@@ -3448,6 +3528,7 @@ def fetch_signals(
             else {}
         )
         prev_url_to_cid = _prev_fda_url_map(cfg["prev"]) if sid == "fda_medwatch" else None
+        prev_rss_updates = _prev_fda_rss_updates(cfg["prev"]) if sid == "fda_medwatch" else None
         if _fetch_one_source is _DEFAULT_FETCH_ONE_SOURCE:
             items, local_errors = _fetch_one_source(
                 sid,
@@ -3458,6 +3539,7 @@ def fetch_signals(
                 only_partitions=cfg["only_partitions"],
                 prev_seen=prev_seen_map,
                 prev_url_to_cid=prev_url_to_cid,
+                prev_rss_updates=prev_rss_updates,
                 outcome=meta,
             )
         else:
@@ -3691,6 +3773,12 @@ def fetch_signals(
                 merged_url_map = reconciled_url_to_cid if is_complete_ok else prev_url_to_cid
                 if merged_url_map:
                     updated_entry["fda_url_to_cid"] = merged_url_map
+                prev_rss_map = _prev_fda_rss_updates(prev)
+                merged_rss_map = (
+                    (prev_rss_map | meta.fda_rss_updates) if is_complete_ok else prev_rss_map
+                )
+                if merged_rss_map:
+                    updated_entry["fda_rss_updates"] = merged_rss_map
             if not is_complete_ok and meta.partitions_total > 1 and meta.failed_partitions:
                 updated_entry["pending_retry"] = {
                     "attempt_started_at": pending_started_at or run_iso,

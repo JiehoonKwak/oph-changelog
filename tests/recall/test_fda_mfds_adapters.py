@@ -1633,3 +1633,157 @@ def test_fda_medwatch_reconciles_generic_rss_redirect_and_url_only_table_slug_re
     assert u3["new_or_changed_signals"] == []
     assert all(row["url"] != old_kit_url for row in u3["signals"])
 
+
+def test_fda_medwatch_preserves_uuid_when_attribute_drops_and_surfaces_rss_update_without_rollover_flap(
+    monkeypatch, tmp_path
+):
+    iol_href = "/medical-devices/medical-device-recalls-and-early-alerts/early-alert-iol-injector"
+    iol_url = f"https://www.fda.gov{iol_href}"
+    _install_fda_opener(monkeypatch)
+
+    # 1. Table row losing its optional data-entity-uuid on Run 2 at the same URL MUST preserve
+    # the persisted UUID identity and surface Early Alert -> Recall Confirmed as 'changed'.
+    drop_uuid_state = tmp_path / "drop_uuid_state.json"
+    drop_phase = {"dropped": False}
+
+    def drop_uuid_pages(url, *, timeout=20.0, encoding="utf-8"):
+        status = (
+            "Recall Confirmed"
+            if drop_phase["dropped"]
+            else "Early Alert - FDA Collecting Information"
+        )
+        pages = _healthy_fda_pages(status, iol_href=iol_href)
+        if drop_phase["dropped"]:
+            pages[signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL] = pages[
+                signals.FDA_DEVICE_RECALLS_EARLY_ALERTS_URL
+            ].replace('data-entity-uuid="11111111-2222-3333-4444-555555555555" ', "")
+        pages[signals.FDA_MEDWATCH_RSS_URL] = (
+            "<rss><channel>"
+            "<item>"
+            "<title>Early Alert: Boston Scientific Removes WATCHMAN FLX Left Atrial Appendage Closure Device with Delivery System</title>"
+            "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-boston-scientific-removes-watchman-flx-left-atrial-appendage-closure-device-delivery</link>"
+            "<pubDate>Tue, 29 Dec 2026 00:00:00 EST</pubDate>"
+            "<description>Cardiology device early alert.</description>"
+            "</item>"
+            "</channel></rss>"
+        )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", drop_uuid_pages)
+    d1 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=drop_uuid_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 15, 0, 0, tzinfo=UTC),
+    )
+    assert d1["receipt"]["outcome"] == "no_change"
+
+    drop_phase["dropped"] = True
+    d2 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=drop_uuid_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 16, 0, 0, tzinfo=UTC),
+    )
+    assert [row["url"] for row in d2["new_or_changed_signals"]] == [iol_url]
+    assert (
+        d2["new_or_changed_signals"][0]["candidate_id"]
+        == "fda_medwatch:uuid:11111111-2222-3333-4444-555555555555"
+    )
+    assert d2["new_or_changed_signals"][0]["change_status"] == "changed"
+    assert d2["new_or_changed_signals"][0]["status"] == "Recall Confirmed"
+
+    d3 = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=drop_uuid_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 17, 0, 0, tzinfo=UTC),
+    )
+    assert d3["receipt"]["outcome"] == "no_change"
+
+    # 2. Baselined older table row receiving an in-window correlated RSS update (unchanged table
+    # row) MUST surface as 'changed', stay 'no_change' on repeat, and NOT flap when RSS rolls over.
+    rss_update_state = tmp_path / "rss_update_state.json"
+    rss_mode = {"mode": "initial"}
+
+    def rss_update_pages(url, *, timeout=20.0, encoding="utf-8"):
+        pages = _healthy_fda_pages("Early Alert - FDA Collecting Information", iol_href=iol_href)
+        if rss_mode["mode"] == "initial":
+            pages[signals.FDA_MEDWATCH_RSS_URL] = (
+                "<rss><channel>"
+                "<item>"
+                "<title>Toric Intraocular Lens Injector Recall (MedWatch summary)</title>"
+                f"<link>{iol_url}</link>"
+                "<pubDate>Mon, 28 Dec 2026 00:00:00 EST</pubDate>"
+                "<description>Initial MedWatch summary.</description>"
+                "</item>"
+                "</channel></rss>"
+            )
+        elif rss_mode["mode"] == "expanded":
+            pages[signals.FDA_MEDWATCH_RSS_URL] = (
+                "<rss><channel>"
+                "<item>"
+                "<title>Toric Intraocular Lens Injector Recall: Additional Lots Added</title>"
+                f"<link>{iol_url}</link>"
+                "<pubDate>Sat, 16 Jan 2027 00:00:00 EST</pubDate>"
+                "<description>Expanded lot scope in MedWatch RSS.</description>"
+                "</item>"
+                "</channel></rss>"
+            )
+        else:
+            pages[signals.FDA_MEDWATCH_RSS_URL] = (
+                "<rss><channel>"
+                "<item>"
+                "<title>Early Alert: Boston Scientific Removes WATCHMAN FLX Left Atrial Appendage Closure Device with Delivery System</title>"
+                "<link>https://www.fda.gov/medical-devices/medical-device-recalls-and-early-alerts/early-alert-boston-scientific-removes-watchman-flx-left-atrial-appendage-closure-device-delivery</link>"
+                "<pubDate>Fri, 22 Jan 2027 00:00:00 EST</pubDate>"
+                "<description>Cardiology device early alert.</description>"
+                "</item>"
+                "</channel></rss>"
+            )
+        return pages[url]
+
+    monkeypatch.setattr(signals, "_http_get", rss_update_pages)
+    r_base = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=rss_update_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 15, 0, 0, tzinfo=UTC),
+    )
+    assert r_base["receipt"]["outcome"] == "no_change"
+
+    rss_mode["mode"] = "expanded"
+    r_exp = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=rss_update_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 16, 0, 0, tzinfo=UTC),
+    )
+    assert [row["url"] for row in r_exp["new_or_changed_signals"]] == [iol_url]
+    sig = r_exp["new_or_changed_signals"][0]
+    assert sig["change_status"] == "changed"
+    assert sig["alert_kind"] == "device_recall_or_early_alert"
+    assert sig["rss_updated_at"] == "2027-01-16"
+    assert sig["rss_update_title"] == "Toric Intraocular Lens Injector Recall: Additional Lots Added"
+
+    # Repeat with same RSS update -> clean no_change
+    r_rep = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=rss_update_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 17, 0, 0, tzinfo=UTC),
+    )
+    assert r_rep["receipt"]["outcome"] == "no_change"
+    assert r_rep["new_or_changed_signals"] == []
+
+    # RSS rollover removing the item -> clean no_change (zero false flap)
+    rss_mode["mode"] = "rolled_off"
+    r_roll = signals.fetch_signals(
+        only={"fda_medwatch"},
+        state_path=rss_update_state,
+        overlap_days=2,
+        now=datetime(2027, 1, 25, 0, 0, tzinfo=UTC),
+    )
+    assert r_roll["receipt"]["outcome"] == "no_change"
+    assert r_roll["new_or_changed_signals"] == []
+
